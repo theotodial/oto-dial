@@ -1,7 +1,7 @@
 import { isComingSoonPlan } from './planDisplay';
 
 /** Plans paused for new purchases — still visible in catalog UI. */
-export const TEMPORARILY_UNAVAILABLE_PLAN_NAMES = new Set(['Basic Plan']);
+export const TEMPORARILY_UNAVAILABLE_PLAN_NAMES = new Set([]);
 
 /** When true, add-on packs remain visible but cannot be purchased. */
 export const ADDONS_TEMPORARILY_UNAVAILABLE = true;

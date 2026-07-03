@@ -33,8 +33,7 @@ const DEFAULT_MARKETING_PLANS = [
     ],
     cta: "Get Started Instantly",
     popular: false,
-    available: false,
-    temporarilyUnavailable: true,
+    available: true,
   },
   {
     name: "Super Plan",

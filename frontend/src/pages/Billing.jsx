@@ -222,8 +222,7 @@ function Billing() {
             limits: { creditsTotal: 1500, minutesTotal: 1500, smsTotal: 100 },
           }),
           popular: false,
-          temporarilyUnavailable: true,
-          available: false,
+          available: true,
         },
         {
           _id: 'fallback-super',
