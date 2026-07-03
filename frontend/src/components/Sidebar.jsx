@@ -3,17 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import PrefetchLink from './PrefetchLink';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import UserAvatar from './UserAvatar';
 import logo from '../assets/otodial-logo.png';
-
-function userInitials(u) {
-  if (!u) return 'U';
-  const f = u.firstName?.trim()?.[0];
-  const l = u.lastName?.trim()?.[0];
-  if (f && l) return `${f}${l}`.toUpperCase();
-  if (f) return f.toUpperCase();
-  const email = u.email || '';
-  return email.charAt(0).toUpperCase() || 'U';
-}
 
 // Icon components
 const DashboardIcon = () => (
@@ -150,23 +141,15 @@ function Sidebar({ mobileMenuOpen = false, setMobileMenuOpen = () => {} }) {
         <PrefetchLink
           to="/profile"
           onClick={() => setMobileMenuOpen(false)}
-          className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full
-                     bg-white/20 text-white shadow-sm ring-1 ring-white/35
-                     hover:bg-white/30 hover:ring-white/50 hover:scale-105 transition-all duration-200"
+          className="hover:scale-105 transition-all duration-200"
           title="Profile"
           aria-label="View profile"
         >
-          {display.profilePicture ? (
-            <img
-              src={display.profilePicture}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover object-center"
-            />
-          ) : (
-            <span className="relative z-10 text-xs font-bold leading-none drop-shadow-sm">
-              {userInitials(display)}
-            </span>
-          )}
+          <UserAvatar
+            user={display}
+            size="sm"
+            ringClassName="ring-1 ring-white/35 hover:ring-white/50"
+          />
         </PrefetchLink>
         <span className="text-[8px] mt-0.5 font-semibold uppercase tracking-wide text-white/75 text-center max-w-[4.5rem] truncate">
           Profile

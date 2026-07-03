@@ -32,7 +32,7 @@ router.get("/bootstrap", async (req, res) => {
 
     const [userDoc, latestSub] = await Promise.all([
       User.findById(userId)
-        .select("_id name email isEmailVerified features preferences mode allowedCallCountries identityVerification.status")
+        .select("_id name firstName lastName email profilePicture createdAt isEmailVerified features preferences mode allowedCallCountries identityVerification.status")
         .lean(),
       getLatestSubscription(userId),
     ]);
@@ -47,7 +47,11 @@ router.get("/bootstrap", async (req, res) => {
           _id: userDoc._id,
           id: userDoc._id,
           name: userDoc.name || "",
+          firstName: userDoc.firstName || "",
+          lastName: userDoc.lastName || "",
           email: userDoc.email,
+          profilePicture: userDoc.profilePicture || null,
+          createdAt: userDoc.createdAt || null,
           isEmailVerified: userDoc.isEmailVerified !== false,
           features: normalizeFeatures(userDoc),
           preferences: {
@@ -59,6 +63,7 @@ router.get("/bootstrap", async (req, res) => {
             : [],
           identityVerificationStatus:
             userDoc.identityVerification?.status || "not_submitted",
+          isIdentityVerified: userDoc.identityVerification?.status === "approved",
         }
       : null;
 

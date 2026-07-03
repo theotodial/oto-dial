@@ -76,7 +76,11 @@ function normalizeUserFromLoginOrMe(u) {
     _id: id,
     id: String(id),
     name: u.name || u.firstName || "",
+    firstName: u.firstName || "",
+    lastName: u.lastName || "",
     email: u.email,
+    profilePicture: u.profilePicture || null,
+    createdAt: u.createdAt || null,
     isEmailVerified: u.isEmailVerified !== false,
     features: normalizeClientFeatures(u),
     preferences: normalizeClientPreferences(u),
@@ -86,6 +90,10 @@ function normalizeUserFromLoginOrMe(u) {
       u.identityVerificationStatus ||
       u.identityVerification?.status ||
       "not_submitted",
+    isIdentityVerified:
+      u.isIdentityVerified === true ||
+      u.identityVerificationStatus === "approved" ||
+      u.identityVerification?.status === "approved",
   };
 }
 
@@ -270,12 +278,17 @@ export function AppStateProvider({ children }) {
 
     window.addEventListener(BOOTSTRAP_REFRESH_EVENT, handleBootstrapRefresh);
     window.addEventListener("storage", handleStorageRefresh);
+    const handleProfileUpdated = () => {
+      fetchBootstrap({ force: true }).catch(() => {});
+    };
+    window.addEventListener("oto-profile-updated", handleProfileUpdated);
 
     return () => {
       window.removeEventListener(BOOTSTRAP_REFRESH_EVENT, handleBootstrapRefresh);
       window.removeEventListener("storage", handleStorageRefresh);
+      window.removeEventListener("oto-profile-updated", handleProfileUpdated);
     };
-  }, [requestBootstrapRefresh, token]);
+  }, [requestBootstrapRefresh, fetchBootstrap, token]);
 
   useEffect(() => {
     const activeToken = localStorage.getItem("token");

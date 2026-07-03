@@ -1,8 +1,62 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { BadgeCheck, Clock3, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import API from '../api';
 import ProfilePictureCrop from '../components/ProfilePictureCrop';
+import UserAvatar, { isUserIdentityVerified } from '../components/UserAvatar';
+
+function formatMemberSince(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function verificationMeta(status, isVerified) {
+  if (isVerified || status === 'approved') {
+    return {
+      title: 'Identity verified',
+      description: 'Your government ID and selfie review passed. Your account meets telecom compliance requirements.',
+      pill: 'Verified',
+      pillClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
+      iconWrap: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300',
+      Icon: BadgeCheck,
+    };
+  }
+  if (status === 'rejected') {
+    return {
+      title: 'Verification not approved',
+      description: 'Your previous submission could not be approved. Update your documents and submit again.',
+      pill: 'Action required',
+      pillClass: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+      iconWrap: 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300',
+      Icon: ShieldAlert,
+    };
+  }
+  if (status === 'pending') {
+    return {
+      title: 'Review in progress',
+      description: 'Our compliance team is reviewing your submission. Most reviews complete within one business day.',
+      pill: 'In review',
+      pillClass: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
+      iconWrap: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+      Icon: Clock3,
+    };
+  }
+  return {
+    title: 'Verify your identity',
+    description: 'Complete a secure ID and selfie check to unlock full account features and meet carrier compliance rules.',
+    pill: 'Not started',
+    pillClass: 'bg-gray-100 text-gray-700 dark:bg-slate-700 dark:text-gray-200',
+    iconWrap: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300',
+    Icon: ShieldCheck,
+  };
+}
 
 const BackChevronIcon = () => (
   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -418,19 +472,12 @@ function Profile() {
                 Profile Picture
               </h2>
               <div className="flex items-center gap-6">
-                <div className="relative">
-                  {profilePicture ? (
-                    <img 
-                      src={profilePicture} 
-                      alt="Profile" 
-                      className="w-24 h-24 rounded-full object-cover border-4 border-indigo-500"
-                    />
-                  ) : (
-                    <div className="w-24 h-24 rounded-full bg-indigo-500 flex items-center justify-center text-white text-2xl font-bold border-4 border-indigo-500">
-                      {user?.name?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || 'U'}
-                    </div>
-                  )}
-                </div>
+                <UserAvatar
+                  user={user || authUser}
+                  profilePicture={profilePicture}
+                  size="lg"
+                  variant="profile"
+                />
                 <div className="flex-1">
                   <label className="block">
                     <input
@@ -592,84 +639,64 @@ function Profile() {
 
             {/* Identity Verification */}
             <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 shadow-lg border border-gray-200 dark:border-slate-700">
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">
-                Identity Verification
-              </h2>
-              
-              <div className="space-y-4">
-                {/* Verification Status */}
-                <div className={`p-4 rounded-xl border-2 ${
+              <div className="flex items-center justify-between gap-3 mb-5">
+                <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+                  Identity Verification
+                </h2>
+              </div>
+
+              {(() => {
+                const meta = verificationMeta(
+                  verificationData.verificationStatus,
                   verificationData.isVerified
-                    ? 'bg-green-50 dark:bg-green-900/20 border-green-500'
-                    : verificationData.verificationStatus === 'rejected'
-                      ? 'bg-red-50 dark:bg-red-900/20 border-red-500'
-                      : verificationData.verificationStatus === 'pending'
-                        ? 'bg-amber-50 dark:bg-amber-900/20 border-amber-500'
-                        : 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-500'
-                }`}>
-                  <div className="flex items-center">
-                    {verificationData.isVerified ? (
-                      <>
-                        <CheckIcon className="text-green-600 dark:text-green-400 mr-2" />
-                        <span className="font-semibold text-green-700 dark:text-green-400">
-                          Verified Account
-                        </span>
-                      </>
-                    ) : verificationData.verificationStatus === 'rejected' ? (
-                      <>
-                        <span className="font-semibold text-red-700 dark:text-red-400">
-                          Verification rejected
-                        </span>
-                      </>
-                    ) : verificationData.verificationStatus === 'pending' ? (
-                      <>
-                        <span className="font-semibold text-amber-800 dark:text-amber-200">
-                          Under review
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <svg className="w-5 h-5 text-yellow-600 dark:text-yellow-400 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span className="font-semibold text-yellow-700 dark:text-yellow-400">
-                          Not verified yet
-                        </span>
-                      </>
+                );
+                const StatusIcon = meta.Icon;
+                return (
+                  <div className="rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50/80 dark:bg-slate-900/50 p-5">
+                    <div className="flex items-start gap-4">
+                      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${meta.iconWrap}`}>
+                        <StatusIcon className="h-6 w-6" strokeWidth={2} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                            {meta.title}
+                          </h3>
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${meta.pillClass}`}>
+                            {meta.pill}
+                          </span>
+                        </div>
+                        <p className="text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+                          {verificationData.verificationStatus === 'rejected' && verificationData.rejectionReason
+                            ? `Reason: ${verificationData.rejectionReason}`
+                            : meta.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    {!verificationData.isVerified && (
+                      <div className="mt-5 pt-5 border-t border-gray-200 dark:border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => navigate('/identity-verification')}
+                          disabled={verificationData.verificationStatus === 'pending'}
+                          className={`w-full sm:w-auto py-2.5 px-5 rounded-xl font-semibold text-sm transition-all ${
+                            verificationData.verificationStatus === 'pending'
+                              ? 'bg-gray-200 dark:bg-slate-700 text-gray-500 dark:text-gray-400 cursor-not-allowed'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md hover:shadow-lg'
+                          }`}
+                        >
+                          {verificationData.verificationStatus === 'pending'
+                            ? 'Verification in progress'
+                            : verificationData.verificationStatus === 'rejected'
+                              ? 'Resubmit verification'
+                              : 'Start verification'}
+                        </button>
+                      </div>
                     )}
                   </div>
-                  <p className="text-sm mt-2 text-gray-600 dark:text-gray-400">
-                    {verificationData.isVerified
-                      ? 'Your identity has been verified successfully.'
-                      : verificationData.verificationStatus === 'rejected'
-                        ? verificationData.rejectionReason
-                          ? `Verification was not approved: ${verificationData.rejectionReason}`
-                          : 'Your previous submission could not be approved. You may submit again with updated documents.'
-                        : verificationData.verificationStatus === 'pending'
-                          ? 'Our compliance team is reviewing your submission. Reviews typically complete within 1 business day.'
-                          : 'Complete a secure identity review to unlock all account features and meet telecom compliance requirements.'}
-                  </p>
-                </div>
-
-                {!verificationData.isVerified && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/identity-verification')}
-                    disabled={verificationData.verificationStatus === 'pending'}
-                    className={`w-full py-3 px-4 rounded-xl font-semibold transition-all ${
-                      verificationData.verificationStatus === 'pending'
-                        ? 'bg-gray-100 dark:bg-slate-700 text-gray-500 dark:text-gray-400 cursor-not-allowed'
-                        : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg hover:shadow-xl'
-                    }`}
-                  >
-                    {verificationData.verificationStatus === 'pending'
-                      ? 'Verification in progress'
-                      : verificationData.verificationStatus === 'rejected'
-                        ? 'Resubmit verification'
-                        : 'Verify identity'}
-                  </button>
-                )}
-              </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -682,7 +709,7 @@ function Profile() {
                 <div className="flex justify-between items-center">
                   <span className="text-indigo-100">Member Since</span>
                   <span className="font-semibold">
-                    {user?.created_at ? new Date(user.created_at).toLocaleDateString() : 'N/A'}
+                    {formatMemberSince(user?.createdAt || user?.created_at || authUser?.createdAt)}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
@@ -692,7 +719,7 @@ function Profile() {
                 <div className="flex justify-between items-center">
                   <span className="text-indigo-100">Verification</span>
                   <span className={`font-semibold ${
-                    verificationData.isVerified
+                    verificationData.isVerified || isUserIdentityVerified(authUser)
                       ? 'text-green-200'
                       : verificationData.verificationStatus === 'rejected'
                         ? 'text-red-200'
