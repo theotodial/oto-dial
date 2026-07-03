@@ -6,6 +6,7 @@ import { createAdminNotification } from "../services/adminNotificationService.js
 import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
+import { repairBlogMediaUrl } from "../utils/blogImageRepair.js";
 
 const router = express.Router();
 const BLOG_IMAGE_MAX_BYTES = 8 * 1024 * 1024; // 8MB
@@ -20,21 +21,26 @@ function getBackendHostname() {
   }
 }
 
-function getPublicAssetUrl(relativePath) {
+function getPublicAssetUrl(relativePath, req) {
   const backendUrl = String(process.env.BACKEND_URL || "").trim().replace(/\/$/, "");
-  if (!backendUrl) return relativePath;
-
-  try {
-    const parsed = new URL(backendUrl);
-    const host = parsed.hostname.toLowerCase();
-    if (host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0") {
-      return relativePath;
+  if (backendUrl) {
+    try {
+      const parsed = new URL(backendUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== "localhost" && host !== "127.0.0.1" && host !== "0.0.0.0") {
+        return `${backendUrl}${relativePath}`;
+      }
+    } catch {
+      return `${backendUrl}${relativePath}`;
     }
-  } catch {
-    return relativePath;
   }
 
-  return `${backendUrl}${relativePath}`;
+  if (req?.get?.("host")) {
+    const proto = String(req.get("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim();
+    return `${proto}://${req.get("host")}${relativePath}`;
+  }
+
+  return relativePath;
 }
 
 function normalizeUploadUrl(rawUrl, req) {
@@ -101,7 +107,8 @@ function extractFirstContentImage(html) {
 function toPublicImageUrl(rawUrl, req) {
   if (!rawUrl || typeof rawUrl !== "string") return rawUrl || "";
 
-  const normalized = normalizeUploadUrl(rawUrl, req);
+  const repaired = repairBlogMediaUrl(rawUrl);
+  const normalized = normalizeUploadUrl(repaired, req);
   if (!normalized) return "";
 
   if (/^https?:\/\//i.test(normalized)) {
@@ -113,7 +120,7 @@ function toPublicImageUrl(rawUrl, req) {
       const path = parsed.pathname.startsWith("/api/uploads/")
         ? parsed.pathname
         : `/api${parsed.pathname}`;
-      return getPublicAssetUrl(`${path}${parsed.search || ""}`);
+      return getPublicAssetUrl(`${path}${parsed.search || ""}`, req);
     } catch {
       return normalized;
     }
@@ -121,7 +128,7 @@ function toPublicImageUrl(rawUrl, req) {
 
   if (normalized.startsWith("/api/uploads/") || normalized.startsWith("/uploads/")) {
     const path = normalized.startsWith("/api/uploads/") ? normalized : `/api${normalized}`;
-    return getPublicAssetUrl(path);
+    return getPublicAssetUrl(path, req);
   }
 
   return normalized;
@@ -374,9 +381,11 @@ router.post("/admin/upload-image", authenticateUser, requireAdmin, async (req, r
     const ext = rawExt.toLowerCase() === "jpeg" ? "jpg" : rawExt.toLowerCase();
     const safeName = String(fileName || "")
       .toLowerCase()
+      .replace(/\.(png|jpe?g|webp|gif)$/i, "")
       .replace(/[^a-z0-9._-]/g, "-")
       .replace(/-{2,}/g, "-")
       .replace(/(^-|-$)/g, "")
+      .replace(/\.{2,}/g, ".")
       .slice(0, 40);
 
     const uploadDir = path.join(process.cwd(), "uploads", "blog");
@@ -387,7 +396,7 @@ router.post("/admin/upload-image", authenticateUser, requireAdmin, async (req, r
     await fs.writeFile(fullPath, buffer);
 
     const relativeUrl = `/api/uploads/blog/${generatedName}`;
-    const imageUrl = getPublicAssetUrl(relativeUrl);
+    const imageUrl = getPublicAssetUrl(relativeUrl, req);
 
     return res.json({
       success: true,

@@ -2,10 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import API from '../api';
 import Navbar from '../components/Navbar';
-import {
-  resolveBlogFeaturedImage,
-  handleBlogImageError,
-} from '../utils/blogImageUrl';
+import BlogCoverImage from '../components/BlogCoverImage';
+import { resolveBlogFeaturedImage } from '../utils/blogImageUrl';
 
 function Blog() {
   const [blogs, setBlogs] = useState([]);
@@ -204,15 +202,10 @@ function Blog() {
                         className="block bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-shadow overflow-hidden h-fit"
                       >
                         {blog.featuredImage && (
-                          <img
+                          <BlogCoverImage
                             src={blog.featuredImage}
                             alt={blog.title}
-                            className="w-full h-48 object-cover bg-gray-100 dark:bg-slate-900/50"
-                            loading="lazy"
-                            data-original-src={blog.featuredImage}
-                            data-fallback-index="0"
-                            data-placeholder-applied="false"
-                            onError={handleBlogImageError}
+                            category={blog.category}
                           />
                         )}
                         <div className="p-6">

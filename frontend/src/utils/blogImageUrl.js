@@ -14,29 +14,78 @@ function isUploadPath(pathname = '') {
   return pathname.startsWith('/uploads/') || pathname.startsWith('/api/uploads/');
 }
 
+/** Repair legacy blog upload filenames (e.g. ".pn.png", "wm..png"). */
+export function repairUploadFilename(filename = '') {
+  let name = String(filename || '').trim();
+  if (!name) return name;
+
+  name = name.replace(/\.{2,}/g, '.');
+  name = name.replace(/\.pn\.(png|jpe?g|webp|gif)$/i, '.$1');
+  name = name.replace(/\.(png|jpe?g|webp|gif)\.\1$/i, '.$1');
+  name = name.replace(/\.p\.(png|jpe?g|webp|gif)$/i, '.$1');
+
+  return name;
+}
+
+export function repairBlogMediaUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  const value = url.trim();
+  if (!value || value.startsWith('data:')) return value;
+
+  if (value.startsWith('/')) {
+    const parts = value.split('/');
+    const base = parts.pop() || '';
+    const fixed = repairUploadFilename(base);
+    if (fixed !== base) {
+      parts.push(fixed);
+      return parts.join('/');
+    }
+    return value;
+  }
+
+  try {
+    const parsed = new URL(value);
+    const parts = parsed.pathname.split('/');
+    const base = parts.pop() || '';
+    const fixed = repairUploadFilename(base);
+    if (fixed !== base) {
+      parts.push(fixed);
+      parsed.pathname = parts.join('/');
+      return parsed.toString();
+    }
+    return value;
+  } catch {
+    const slash = value.lastIndexOf('/');
+    if (slash === -1) return repairUploadFilename(value);
+    const base = value.slice(slash + 1);
+    const fixed = repairUploadFilename(base);
+    return fixed !== base ? `${value.slice(0, slash + 1)}${fixed}` : value;
+  }
+}
+
 /**
  * Resolve blog cover / inline image URLs for the browser.
- * Relative /api/uploads paths are prefixed with the API origin when needed.
  */
 export function resolveBlogImageUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== 'string') return '';
-  const value = rawUrl.trim();
+  const value = repairBlogMediaUrl(rawUrl);
   if (!value) return '';
 
   if (value.startsWith('data:')) return value;
 
   const origin = apiOrigin();
+  const pageOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   if (value.startsWith('/')) {
     const path = toUploadPath(value);
-    if (isUploadPath(path) && origin) {
-      return `${origin.replace(/\/$/, '')}${path}`;
+    if (isUploadPath(path)) {
+      return `${(origin || pageOrigin).replace(/\/$/, '')}${path}`;
     }
     return path;
   }
 
   try {
     const parsed = new URL(value);
+
     if (!isUploadPath(parsed.pathname)) {
       return value;
     }
@@ -44,18 +93,25 @@ export function resolveBlogImageUrl(rawUrl) {
     const path = toUploadPath(parsed.pathname);
     const search = parsed.search || '';
 
-    if (origin) {
-      const originHost = new URL(origin).hostname.toLowerCase();
-      const host = parsed.hostname.toLowerCase();
-      const pageHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
-      if (
-        host === originHost ||
-        host === pageHost ||
-        host === 'localhost' ||
-        host === '127.0.0.1'
-      ) {
-        return `${origin.replace(/\/$/, '')}${path}${search}`;
-      }
+    // In dev, always load uploads through the Vite proxy on the page origin.
+    if (import.meta.env.DEV && pageOrigin) {
+      return `${pageOrigin.replace(/\/$/, '')}${path}${search}`;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    const originHost = origin ? new URL(origin).hostname.toLowerCase() : '';
+    const pageHost = pageOrigin ? new URL(pageOrigin).hostname.toLowerCase() : '';
+
+    if (
+      origin &&
+      (host === originHost || host === pageHost || host === 'localhost' || host === '127.0.0.1')
+    ) {
+      return `${origin.replace(/\/$/, '')}${path}${search}`;
+    }
+
+    // Production: same-site proxy when API is served under the page host.
+    if (pageOrigin && host === pageHost) {
+      return `${pageOrigin.replace(/\/$/, '')}${path}${search}`;
     }
 
     return value;
@@ -79,13 +135,8 @@ export function resolveBlogFeaturedImage(blog = {}) {
 }
 
 export function buildBlogImageFallbacks(url = '') {
-  const value = String(url || '').trim();
+  const value = repairBlogMediaUrl(String(url || '').trim());
   if (!value) return [];
-
-  const fixLegacyName = (input) =>
-    String(input || '')
-      .replace(/\.{2,}/g, '.')
-      .replace(/\.pn(\.[a-z0-9]+)(?=[?#]|$)/i, '$1');
 
   const candidates = new Set();
   const push = (candidate) => {
@@ -94,36 +145,37 @@ export function buildBlogImageFallbacks(url = '') {
   };
 
   const origin = apiOrigin();
+  const pageOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const addVariants = (input) => {
     push(input);
-    if (input.startsWith('/')) {
-      push(input.replace('/api/uploads/', '/uploads/'));
-      push(input.replace('/uploads/', '/api/uploads/'));
-      if (origin) {
-        push(`${origin.replace(/\/$/, '')}${input}`);
-        push(`${origin.replace(/\/$/, '')}${input.replace('/api/uploads/', '/uploads/')}`);
-        push(`${origin.replace(/\/$/, '')}${input.replace('/uploads/', '/api/uploads/')}`);
+    push(repairBlogMediaUrl(input));
+
+    try {
+      const parsed = new URL(input, pageOrigin || 'http://localhost');
+      if (isUploadPath(parsed.pathname)) {
+        const path = toUploadPath(parsed.pathname);
+        push(path);
+        push(`${pageOrigin}${path}`);
+        if (origin) push(`${origin.replace(/\/$/, '')}${path}`);
+        push(parsed.toString());
       }
-    } else {
-      push(input.replace('/api/uploads/', '/uploads/'));
-      push(input.replace('/uploads/', '/api/uploads/'));
+    } catch {
+      if (input.startsWith('/')) {
+        const path = toUploadPath(input);
+        push(path);
+        push(`${pageOrigin}${path}`);
+        if (origin) push(`${origin.replace(/\/$/, '')}${path}`);
+        push(input.replace('/api/uploads/', '/uploads/'));
+        push(input.replace('/uploads/', '/api/uploads/'));
+      }
     }
+
+    push(input.replace('/api/uploads/', '/uploads/'));
+    push(input.replace('/uploads/', '/api/uploads/'));
   };
 
   addVariants(value);
-  addVariants(fixLegacyName(value));
-
-  try {
-    const parsed = new URL(value);
-    if (isUploadPath(parsed.pathname)) {
-      const relative = toUploadPath(parsed.pathname);
-      addVariants(relative);
-      addVariants(fixLegacyName(relative));
-    }
-  } catch {
-    /* ignore */
-  }
 
   return Array.from(candidates);
 }
@@ -132,25 +184,14 @@ export function handleBlogImageError(event) {
   const img = event?.currentTarget;
   if (!img) return;
 
-  let fallbackList = [];
-  try {
-    fallbackList = JSON.parse(img.dataset.fallbackList || '[]');
-  } catch {
-    fallbackList = [];
-  }
+  const fallbacks = buildBlogImageFallbacks(img.dataset.originalSrc || img.src);
+  const nextIndex = Number(img.dataset.fallbackIndex || 0);
 
-  if (!Array.isArray(fallbackList) || fallbackList.length === 0) {
-    fallbackList = buildBlogImageFallbacks(img.dataset.originalSrc || img.currentSrc || img.src);
-  }
-
-  let nextIndex = Number(img.dataset.fallbackIndex || 0);
-  while (nextIndex < fallbackList.length) {
-    const nextCandidate = fallbackList[nextIndex];
-    nextIndex += 1;
-    if (nextCandidate && nextCandidate !== img.currentSrc && nextCandidate !== img.src) {
-      img.dataset.fallbackList = JSON.stringify(fallbackList);
-      img.dataset.fallbackIndex = String(nextIndex);
-      img.src = nextCandidate;
+  if (nextIndex < fallbacks.length) {
+    const next = fallbacks[nextIndex];
+    img.dataset.fallbackIndex = String(nextIndex + 1);
+    if (next && next !== img.src) {
+      img.src = next;
       return;
     }
   }

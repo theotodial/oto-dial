@@ -22,6 +22,7 @@ import passport from "passport";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { uploadPathVariants } from "./src/utils/blogImageRepair.js";
 import { Server as SocketIOServer } from "socket.io";
 
 import connectDB, { waitForMongooseConnectionLive } from "./config/db.js";
@@ -230,18 +231,23 @@ function findExistingUploadFile(relativePath) {
   const normalizedBaseName = baseName.replace(/\.{2,}/g, ".");
   const normalizedRelativePath = safeRelativePath.replace(/\.{2,}/g, ".");
   const candidateRelativePaths = Array.from(
-    new Set([
-      safeRelativePath,
-      normalizedRelativePath,
-      safeRelativePath.startsWith("blog/") ? baseName : `blog/${baseName}`,
-      normalizedRelativePath.startsWith("blog/") ? normalizedBaseName : `blog/${normalizedBaseName}`,
-      baseName,
-      normalizedBaseName,
-      `uploads/${safeRelativePath}`,
-      `uploads/${normalizedRelativePath}`,
-      `uploads/blog/${baseName}`,
-      `uploads/blog/${normalizedBaseName}`
-    ])
+    new Set(
+      uploadPathVariants(safeRelativePath).flatMap((variant) => {
+        const baseName = path.basename(variant);
+        const normalizedBaseName = baseName.replace(/\.{2,}/g, ".");
+        return [
+          variant,
+          variant.replace(/\.{2,}/g, "."),
+          variant.startsWith("blog/") ? baseName : `blog/${baseName}`,
+          variant.startsWith("blog/") ? normalizedBaseName : `blog/${normalizedBaseName}`,
+          baseName,
+          normalizedBaseName,
+          `uploads/${variant}`,
+          `uploads/blog/${baseName}`,
+          `uploads/blog/${normalizedBaseName}`
+        ];
+      })
+    )
   );
 
   for (const root of uploadSearchRoots) {

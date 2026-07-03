@@ -2,11 +2,11 @@ import { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import API from '../api';
 import Navbar from '../components/Navbar';
+import BlogCoverImage from '../components/BlogCoverImage';
 import '../styles/blog.css';
 import {
   resolveBlogImageUrl,
   resolveBlogFeaturedImage,
-  handleBlogImageError,
 } from '../utils/blogImageUrl';
 
 function BlogPost() {
@@ -202,15 +202,11 @@ function BlogPost() {
               <div className="flex gap-3 items-start">
                 {item.featuredImage ? (
                   <div className="w-20 h-16 shrink-0 rounded-md border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-900/50 overflow-hidden flex items-center justify-center">
-                    <img
+                    <BlogCoverImage
                       src={item.featuredImage}
                       alt={item.title}
                       className="w-full h-full object-contain"
-                      loading="lazy"
-                      data-original-src={item.featuredImage}
-                      data-fallback-index="0"
-                      data-placeholder-applied="false"
-                      onError={handleBlogImageError}
+                      category={item.category}
                     />
                   </div>
                 ) : (
@@ -305,15 +301,11 @@ function BlogPost() {
               {/* Featured Image */}
               {blog.featuredImage && (
                 <div className="mb-8 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800/50 p-3">
-                  <img
+                  <BlogCoverImage
                     src={blog.featuredImage}
                     alt={blog.title}
                     className="w-full max-h-[560px] h-auto object-contain rounded-lg"
-                    loading="lazy"
-                    data-original-src={blog.featuredImage}
-                    data-fallback-index="0"
-                    data-placeholder-applied="false"
-                    onError={handleBlogImageError}
+                    category={blog.category}
                   />
                 </div>
               )}
@@ -363,15 +355,11 @@ function BlogPost() {
                         className="block bg-white dark:bg-slate-800 rounded-lg border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-shadow overflow-hidden h-fit"
                       >
                         {related.featuredImage && (
-                          <img
+                          <BlogCoverImage
                             src={related.featuredImage}
                             alt={related.title}
                             className="w-full h-auto object-contain bg-gray-50 dark:bg-slate-900/50"
-                            loading="lazy"
-                            data-original-src={related.featuredImage}
-                            data-fallback-index="0"
-                            data-placeholder-applied="false"
-                            onError={handleBlogImageError}
+                            category={related.category}
                           />
                         )}
                         <div className="p-4">
