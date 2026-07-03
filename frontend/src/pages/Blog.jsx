@@ -206,6 +206,7 @@ function Blog() {
                             src={blog.featuredImage}
                             alt={blog.title}
                             category={blog.category}
+                            className="w-full h-auto object-contain bg-gray-50 dark:bg-slate-900/50"
                           />
                         )}
                         <div className="p-6">

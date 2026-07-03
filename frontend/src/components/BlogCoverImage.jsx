@@ -7,7 +7,7 @@ import {
 export default function BlogCoverImage({
   src,
   alt = '',
-  className = 'w-full h-48 object-cover bg-gray-100 dark:bg-slate-900/50',
+  className = 'w-full h-auto object-contain bg-gray-100 dark:bg-slate-900/50',
   category = '',
 }) {
   const fallbacks = useMemo(() => {
@@ -32,7 +32,7 @@ export default function BlogCoverImage({
   if (failed || !currentSrc) {
     return (
       <div
-        className={`${className} flex items-center justify-center bg-gradient-to-br from-indigo-500/20 via-violet-500/15 to-slate-200 dark:to-slate-800 px-4`}
+        className={`${className} min-h-32 flex items-center justify-center bg-gradient-to-br from-indigo-500/20 via-violet-500/15 to-slate-200 dark:to-slate-800 px-4`}
         aria-hidden="true"
       >
         <div className="text-center">
