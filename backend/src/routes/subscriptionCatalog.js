@@ -5,6 +5,7 @@ import {
   areAddonsPurchasable,
   isTemporarilyUnavailablePlan,
 } from "../config/catalogAvailability.js";
+import { isComingSoonPlan } from "../config/planCatalogPolicy.js";
 
 /**
  * Public catalog routes (no auth) — mounted before protected /api/subscription
@@ -36,7 +37,7 @@ router.get("/plans", async (req, res) => {
         stripeProductId: plan.stripeProductId,
         stripePriceId: plan.stripePriceId,
         smsCampaignPlan: Boolean(plan.smsCampaignPlan),
-        comingSoon: Boolean(plan.comingSoon),
+        comingSoon: isComingSoonPlan(plan),
         temporarilyUnavailable: isTemporarilyUnavailablePlan(plan),
       })),
     });

@@ -31,13 +31,17 @@ export function isSmsCampaignCatalogPlan(plan) {
 }
 
 /** Plans paused / not yet purchasable (e.g. Unlimited Call, Enterprise). */
+const COMING_SOON_PLAN_NAMES = new Set(['Unlimited Call', 'Enterprise']);
+
 export function isComingSoonPlan(plan) {
   if (!plan) return false;
   if (plan.comingSoon === true) return true;
-  const t = String(plan.type || "").toLowerCase();
-  if (t === "enterprise") return true;
-  const n = String(plan.name || "").toLowerCase();
-  return n.includes("enterprise");
+  const name = String(plan.name || plan.planName || '').trim();
+  if (COMING_SOON_PLAN_NAMES.has(name)) return true;
+  const t = String(plan.type || '').toLowerCase();
+  if (t === 'enterprise') return true;
+  const n = name.toLowerCase();
+  return n.includes('enterprise');
 }
 
 /** Telecom credits included by a plan (handles new credit plans + legacy fallbacks). */

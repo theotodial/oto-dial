@@ -208,8 +208,9 @@ function Billing() {
             displayUnlimited: true,
             limits: {},
           }),
-          popular: true,
-          available: true,
+          popular: false,
+          comingSoon: true,
+          available: false,
         },
         {
           _id: 'fallback-basic',

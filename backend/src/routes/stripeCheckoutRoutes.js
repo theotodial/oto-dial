@@ -14,6 +14,7 @@ import {
   isTemporarilyUnavailablePlan,
   UNAVAILABLE_CHECKOUT_ERROR,
 } from "../config/catalogAvailability.js";
+import { isComingSoonPlan } from "../config/planCatalogPolicy.js";
 import { getLatestSubscription } from "../services/subscriptionService.js";
 
 const router = express.Router();
@@ -51,7 +52,7 @@ router.post("/checkout", authenticateUser, async (req, res) => {
       });
     }
 
-    if (plan.comingSoon) {
+    if (isComingSoonPlan(plan)) {
       return res.status(403).json({
         error: "This plan is coming soon and not yet available for purchase."
       });

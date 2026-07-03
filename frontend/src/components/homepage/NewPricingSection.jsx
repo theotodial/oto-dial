@@ -61,6 +61,7 @@ const DEFAULT_MARKETING_PLANS = [
     ],
     cta: 'Coming Soon',
     popular: false,
+    comingSoon: true,
     available: false,
   },
   {
