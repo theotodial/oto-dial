@@ -29,9 +29,11 @@ function NewFooter() {
               credit billing — built for cold callers, freelancers, remote teams, and sales agencies.
             </p>
             <ul className="space-y-1.5 text-xs text-gray-500 mb-5">
-              <li>· US virtual phone numbers</li>
-              <li>· Browser-based softphone &amp; cloud dialer</li>
-              <li>· Outbound calling &amp; online SMS platform</li>
+              <li>· <PrefetchLink to="/free-us-virtual-number" className="hover:text-gray-300 transition-colors">Free US virtual number included</PrefetchLink></li>
+              <li>· <PrefetchLink to="/" className="hover:text-gray-300 transition-colors">Browser-based softphone &amp; cloud dialer</PrefetchLink></li>
+              <li>· <PrefetchLink to="/" className="hover:text-gray-300 transition-colors">Outbound calling &amp; online SMS platform</PrefetchLink></li>
+              <li>· <PrefetchLink to="/free-us-virtual-number" className="hover:text-gray-300 transition-colors">No VPN · no documentation · no SIM</PrefetchLink></li>
+              <li>· <PrefetchLink to="/billing" className="hover:text-gray-300 transition-colors">Telecom credits &amp; Unlimited calling</PrefetchLink></li>
             </ul>
             <div className="flex space-x-3">
               <a
@@ -74,10 +76,13 @@ function NewFooter() {
             <h4 className="font-semibold text-lg mb-4">Product</h4>
             <ul className="space-y-3">
               <li><PrefetchLink to="/billing" className="text-gray-400 hover:text-white transition-colors">Pricing &amp; Plans</PrefetchLink></li>
-              <li><PrefetchLink to="/billing" className="text-gray-400 hover:text-white transition-colors">Free US Virtual Number</PrefetchLink></li>
+              <li><PrefetchLink to="/free-us-virtual-number" className="text-gray-400 hover:text-white transition-colors font-medium text-gray-300">Free US Virtual Number</PrefetchLink></li>
+              <li><PrefetchLink to="/" className="text-gray-400 hover:text-white transition-colors">Browser Cloud Dialer</PrefetchLink></li>
+              <li><PrefetchLink to="/" className="text-gray-400 hover:text-white transition-colors">Cold Calling Software</PrefetchLink></li>
               <li><PrefetchLink to={billingPlanUrl('Unlimited Call')} className="text-gray-400 hover:text-white transition-colors">Unlimited Calling Plan</PrefetchLink></li>
-              <li><a href="#telecom-credits" className="text-gray-400 hover:text-white transition-colors">Telecom Credits</a></li>
-              <li><a href="#faq" className="text-gray-400 hover:text-white transition-colors">FAQ</a></li>
+              <li><PrefetchLink to="/" className="text-gray-400 hover:text-white transition-colors">Telecom Credits</PrefetchLink></li>
+              <li><PrefetchLink to="/free-us-virtual-number" className="text-gray-400 hover:text-white transition-colors">Google Voice Alternative</PrefetchLink></li>
+              <li><PrefetchLink to="/free-us-virtual-number" className="text-gray-400 hover:text-white transition-colors">TextNow Alternative</PrefetchLink></li>
             </ul>
           </div>
 

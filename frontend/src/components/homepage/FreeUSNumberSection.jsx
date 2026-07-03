@@ -116,6 +116,12 @@ function FreeUSNumberSection() {
                 </svg>
               </PrefetchLink>
               <PrefetchLink
+                to="/free-us-virtual-number"
+                className="inline-flex items-center justify-center px-6 py-3.5 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold border border-gray-200 dark:border-slate-700 hover:border-indigo-500 transition-all"
+              >
+                Free US number guide
+              </PrefetchLink>
+              <PrefetchLink
                 to="/billing"
                 className="inline-flex items-center justify-center px-6 py-3.5 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold border border-gray-200 dark:border-slate-700 hover:border-indigo-500 transition-all"
               >

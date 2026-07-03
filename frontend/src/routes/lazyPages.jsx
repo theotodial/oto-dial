@@ -64,3 +64,6 @@ export const SiteSeo = lazy(() => import('../pages/admin/site/SiteSeo.jsx'));
 /** Marketing blog */
 export const Blog = lazy(() => import('../pages/Blog.jsx'));
 export const BlogPost = lazy(() => import('../pages/BlogPost.jsx'));
+
+/** SEO landing pages */
+export const FreeUsVirtualNumber = lazy(() => import('../pages/FreeUsVirtualNumber.jsx'));

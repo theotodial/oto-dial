@@ -145,6 +145,12 @@ router.get("/sitemap.xml", async (_req, res) => {
     const posts = await Blog.find({ status: "published" }).select("slug updatedAt publishedAt").lean();
     const urls = [
       { loc: `${baseUrl}/`, changefreq: "daily", priority: "1.0" },
+      {
+        loc: `${baseUrl}/free-us-virtual-number`,
+        changefreq: "weekly",
+        priority: "0.9",
+        lastmod: new Date().toISOString()
+      },
       { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.8" }
     ];
     for (const post of posts || []) {

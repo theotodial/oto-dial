@@ -138,12 +138,15 @@ export function applySeoSettingsToDocument(seo = {}, context = {}) {
   setMetaTag("description", meta.description);
   if (combinedKeywords.length) setMetaTag("keywords", combinedKeywords.join(", "));
   setCanonicalUrl(meta.canonicalUrl);
+  setMetaTag("robots", meta.robots || "index, follow");
 
   // Open Graph
   setMetaTag("og:title", meta.ogTitle || meta.title, { attr: "property" });
   setMetaTag("og:description", meta.ogDescription || meta.description, { attr: "property" });
   setMetaTag("og:image", meta.ogImage, { attr: "property" });
   setMetaTag("og:url", meta.canonicalUrl, { attr: "property" });
+  setMetaTag("og:type", meta.ogType || "website", { attr: "property" });
+  setMetaTag("og:site_name", meta.ogSiteName || "OTODIAL", { attr: "property" });
 
   // Twitter
   setMetaTag("twitter:title", meta.twitterTitle || meta.title);
@@ -173,5 +176,14 @@ export function applySeoSettingsToDocument(seo = {}, context = {}) {
       // ignore invalid JSON-LD
     }
   }
+  const additional = Array.isArray(schema?.additionalJsonLd) ? schema.additionalJsonLd : [];
+  additional.forEach((item, index) => {
+    try {
+      const parsed = typeof item === "string" ? JSON.parse(item) : item;
+      upsertJsonLd(`additional-${index}`, parsed);
+    } catch {
+      // ignore invalid JSON-LD
+    }
+  });
 }
 

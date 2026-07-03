@@ -68,6 +68,7 @@ import {
   SiteSeo,
   Blog,
   BlogPost,
+  FreeUsVirtualNumber,
 } from '../routes/lazyPages';
 
 function HomeOrRedirect() {
@@ -139,6 +140,17 @@ export default function AppShell() {
               <Navbar />
               <Suspense fallback={<RouteFallback belowNav />}>
                 <Contact />
+              </Suspense>
+            </>
+          }
+        />
+        <Route
+          path="/free-us-virtual-number"
+          element={
+            <>
+              <Navbar />
+              <Suspense fallback={<RouteFallback belowNav />}>
+                <FreeUsVirtualNumber />
               </Suspense>
             </>
           }
