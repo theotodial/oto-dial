@@ -220,6 +220,12 @@ function Home() {
             >
               View Pricing
             </PrefetchLink>
+            <PrefetchLink
+              to="/free-us-virtual-number"
+              className="inline-flex items-center justify-center px-8 py-4 bg-transparent text-white font-semibold rounded-xl border-2 border-white/80 hover:bg-white hover:text-indigo-800 transition-all duration-200"
+            >
+              Free US Virtual Number
+            </PrefetchLink>
           </div>
         </div>
       </section>

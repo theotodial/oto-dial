@@ -268,7 +268,14 @@ function NewHeroSection() {
             <p className="text-lg md:text-xl text-gray-600 dark:text-gray-300 leading-relaxed max-w-2xl mx-auto lg:mx-0">
               OTODIAL is a browser-based outbound calling SaaS powered by telecom credits—built for freelancers, remote
               teams, and sales callers. Make web based calling with no SIM card required: a cloud dialer inside your
-              browser, a VoIP dialer that feels like desk hardware, and a free US virtual number on every paid plan.
+              browser, a VoIP dialer that feels like desk hardware, and a{' '}
+              <PrefetchLink
+                to="/free-us-virtual-number"
+                className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Free US Virtual Number
+              </PrefetchLink>{' '}
+              on every paid plan.
             </p>
 
             <ul className="flex flex-wrap gap-2 justify-center lg:justify-start">
@@ -300,6 +307,12 @@ function NewHeroSection() {
                 className="inline-flex items-center justify-center px-7 py-3.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold rounded-xl border border-gray-200 dark:border-slate-700 hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300 transition-all duration-200"
               >
                 View Pricing
+              </PrefetchLink>
+              <PrefetchLink
+                to="/free-us-virtual-number"
+                className="inline-flex items-center justify-center px-7 py-3.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold rounded-xl border border-indigo-200 dark:border-indigo-500/40 hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300 transition-all duration-200"
+              >
+                Free US Virtual Number Plan
               </PrefetchLink>
             </div>
 

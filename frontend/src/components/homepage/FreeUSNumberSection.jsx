@@ -76,8 +76,13 @@ function FreeUSNumberSection() {
 
             <p className="text-base md:text-lg text-gray-600 dark:text-gray-400 leading-relaxed mb-5">
               When we say{' '}
-              <span className="font-semibold text-gray-800 dark:text-gray-200">free US virtual number</span>, we mean it
-              is included with each active paid plan—a virtual US phone number you can activate for outbound calling &
+              <PrefetchLink
+                to="/free-us-virtual-number"
+                className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Free US Virtual Number
+              </PrefetchLink>
+              , we mean it is included with each active paid plan—a virtual US phone number you can activate for outbound calling &amp;
               inbound SMS workflows without layering hidden carrier rents.
             </p>
 
@@ -119,7 +124,7 @@ function FreeUSNumberSection() {
                 to="/free-us-virtual-number"
                 className="inline-flex items-center justify-center px-6 py-3.5 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold border border-gray-200 dark:border-slate-700 hover:border-indigo-500 transition-all"
               >
-                Free US number guide
+                Free US Virtual Number Plan
               </PrefetchLink>
               <PrefetchLink
                 to="/billing"

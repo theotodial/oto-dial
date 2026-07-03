@@ -23,9 +23,9 @@ const PANELS = [
     title: 'US virtual phone inventory — intentionally focused',
     body:
       'We provision US numbers only today. OTODIAL is not a marketplace for worldwide local numbers — it is an outbound-focused cloud phone system and remote sales dialer for US dialing with transparent billing.',
-    href: '#pricing',
-    cta: 'View pricing',
-    isHash: true,
+    href: '/free-us-virtual-number',
+    cta: 'Free US Virtual Number Plan',
+    isHash: false,
   },
 ];
 
