@@ -212,7 +212,7 @@ function Blog() {
                             data-original-src={blog.featuredImage}
                             data-fallback-index="0"
                             data-placeholder-applied="false"
-                            onError={handleImageError}
+                            onError={handleBlogImageError}
                           />
                         )}
                         <div className="p-6">

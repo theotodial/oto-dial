@@ -210,7 +210,7 @@ function BlogPost() {
                       data-original-src={item.featuredImage}
                       data-fallback-index="0"
                       data-placeholder-applied="false"
-                      onError={handleImageError}
+                      onError={handleBlogImageError}
                     />
                   </div>
                 ) : (
@@ -313,7 +313,7 @@ function BlogPost() {
                     data-original-src={blog.featuredImage}
                     data-fallback-index="0"
                     data-placeholder-applied="false"
-                    onError={handleImageError}
+                    onError={handleBlogImageError}
                   />
                 </div>
               )}
@@ -371,7 +371,7 @@ function BlogPost() {
                             data-original-src={related.featuredImage}
                             data-fallback-index="0"
                             data-placeholder-applied="false"
-                            onError={handleImageError}
+                            onError={handleBlogImageError}
                           />
                         )}
                         <div className="p-4">
