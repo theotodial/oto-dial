@@ -87,17 +87,60 @@ function normalizeBlogContentUrls(content, req) {
   }
 
   return content.replace(/(src|href)=(["'])([^"']+)\2/gi, (full, attr, quote, urlValue) => {
-    const normalizedUrl = normalizeUploadUrl(urlValue, req);
+    const normalizedUrl = toPublicImageUrl(urlValue, req);
     return `${attr}=${quote}${normalizedUrl}${quote}`;
   });
+}
+
+function extractFirstContentImage(html) {
+  if (!html || typeof html !== "string") return "";
+  const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+  return match?.[1] || "";
+}
+
+function toPublicImageUrl(rawUrl, req) {
+  if (!rawUrl || typeof rawUrl !== "string") return rawUrl || "";
+
+  const normalized = normalizeUploadUrl(rawUrl, req);
+  if (!normalized) return "";
+
+  if (/^https?:\/\//i.test(normalized)) {
+    try {
+      const parsed = new URL(normalized);
+      if (!parsed.pathname.startsWith("/uploads/") && !parsed.pathname.startsWith("/api/uploads/")) {
+        return normalized;
+      }
+      const path = parsed.pathname.startsWith("/api/uploads/")
+        ? parsed.pathname
+        : `/api${parsed.pathname}`;
+      return getPublicAssetUrl(`${path}${parsed.search || ""}`);
+    } catch {
+      return normalized;
+    }
+  }
+
+  if (normalized.startsWith("/api/uploads/") || normalized.startsWith("/uploads/")) {
+    const path = normalized.startsWith("/api/uploads/") ? normalized : `/api${normalized}`;
+    return getPublicAssetUrl(path);
+  }
+
+  return normalized;
+}
+
+function resolveFeaturedImage(blog, req) {
+  const featured = toPublicImageUrl(blog?.featuredImage, req);
+  if (featured) return featured;
+  const og = toPublicImageUrl(blog?.ogImage, req);
+  if (og) return og;
+  return toPublicImageUrl(extractFirstContentImage(blog?.content), req) || "";
 }
 
 function normalizeBlogForResponse(blog, req) {
   if (!blog) return blog;
   const plain = typeof blog.toObject === "function" ? blog.toObject() : { ...blog };
 
-  plain.featuredImage = normalizeUploadUrl(plain.featuredImage, req);
-  plain.ogImage = normalizeUploadUrl(plain.ogImage, req);
+  plain.featuredImage = resolveFeaturedImage(plain, req);
+  plain.ogImage = toPublicImageUrl(plain.ogImage, req);
   plain.content = normalizeBlogContentUrls(plain.content, req);
   return plain;
 }
@@ -126,15 +169,42 @@ router.get("/", async (req, res) => {
       ];
     }
 
+    const total = await Blog.countDocuments(query);
+
     const blogs = await Blog.find(query)
       .populate("author", "name email")
       .sort({ publishedAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
-      .select("-content"); // Don't send full content in listing
+      .select("-content")
+      .lean();
 
-    const total = await Blog.countDocuments(query);
-    const normalizedBlogs = blogs.map((blog) => normalizeBlogForResponse(blog, req));
+    const blogsWithCovers = (() => {
+      const missingIds = blogs
+        .filter((blog) => !blog.featuredImage && !blog.ogImage)
+        .map((blog) => blog._id);
+      return { blogs, missingIds };
+    })();
+
+    let contentById = new Map();
+    if (blogsWithCovers.missingIds.length > 0) {
+      const rows = await Blog.find({ _id: { $in: blogsWithCovers.missingIds } })
+        .select("_id content")
+        .lean();
+      contentById = new Map(rows.map((row) => [String(row._id), row.content]));
+    }
+
+    const enrichedBlogs = blogsWithCovers.blogs.map((blog) => {
+      if (blog.featuredImage || blog.ogImage) return blog;
+      const content = contentById.get(String(blog._id));
+      return content ? { ...blog, content } : blog;
+    });
+
+    const normalizedBlogs = enrichedBlogs.map((blog) => {
+      const normalized = normalizeBlogForResponse(blog, req);
+      delete normalized.content;
+      return normalized;
+    });
 
     res.json({
       success: true,
