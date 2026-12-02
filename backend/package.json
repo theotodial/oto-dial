@@ -42,7 +42,8 @@
     "validate:sms-billing": "node scripts/validateSmsBilling.mjs",
     "analyze:failures": "node scripts/analyzeProductionFailures.mjs",
     "rc3:validate": "node scripts/rc3FinalValidation.mjs",
-    "rc4:audit": "node scripts/rc4CustomerIntegrityAudit.mjs"
+    "rc4:audit": "node scripts/rc4CustomerIntegrityAudit.mjs",
+    "m81:isolation-worker": "node scripts/m81MutationIsolationWorker.mjs"
   },
   "keywords": [],
   "author": "",

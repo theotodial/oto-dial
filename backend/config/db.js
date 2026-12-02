@@ -1,6 +1,13 @@
 import dns from "dns";
 import mongoose from "mongoose";
 import { convertMongoSrvToDirectUri } from "./mongoSrvDoh.js";
+import {
+  installM81PrivilegeReconnectHooks,
+  runM81PrivilegeVerificationSerialized,
+  isIsolationRequired,
+  isIsolationWorkerProcess,
+  assertProductionIsolationDeploymentGuard,
+} from "../src/services/m81MutationIsolation/index.js";
 
 /**
  * Forcing public DNS breaks on networks that block 8.8.8.8 / 1.1.1.1 (common corporate VPNs).
@@ -84,6 +91,55 @@ const connectDB = async () => {
     console.log(`[MongoDB] Connecting (${label}):`, redactUri(uri));
     await mongoose.connect(uri, getMongoClientOptions());
     console.log("MongoDB Connected");
+
+    // M8.1: production must not silently run MODE=off (legacy same-process).
+    const prodIso = assertProductionIsolationDeploymentGuard(process.env);
+    if (!prodIso.ok) {
+      const err = new Error(
+        `m81_production_isolation_guard:${prodIso.reason || "forbidden"}`
+      );
+      err.code = "M81_PRODUCTION_ISOLATION_GUARD";
+      throw err;
+    }
+
+    // M8.1 privilege boundary: install reconnect hooks once; verify when isolation required/worker.
+    try {
+      installM81PrivilegeReconnectHooks({ connection: mongoose.connection });
+      if (isIsolationRequired() || isIsolationWorkerProcess()) {
+        const priv = await runM81PrivilegeVerificationSerialized({
+          connection: mongoose.connection,
+        });
+        if (!priv.ok) {
+          console.error(
+            "[M8.1] Mongo privilege boundary verification FAILED:",
+            priv.reason || "unknown"
+          );
+          const err = new Error(
+            `m81_privilege_boundary_failed:${priv.reason || "unknown"}`
+          );
+          err.code = "M81_PRIVILEGE_BOUNDARY_FAILED";
+          throw err;
+        }
+        console.log(
+          "[M8.1] Mongo privilege boundary verified:",
+          priv.profile || "ok"
+        );
+      }
+    } catch (privErr) {
+      if (privErr?.code === "M81_PRIVILEGE_BOUNDARY_FAILED") throw privErr;
+      if (privErr?.code === "M81_PRODUCTION_ISOLATION_GUARD") throw privErr;
+      if (isIsolationRequired() || isIsolationWorkerProcess()) {
+        const err = new Error(
+          `m81_privilege_boundary_failed:${privErr?.message || privErr}`
+        );
+        err.code = "M81_PRIVILEGE_BOUNDARY_FAILED";
+        throw err;
+      }
+      console.warn(
+        "[M8.1] Privilege boundary hook skipped (mode=off):",
+        privErr?.message || privErr
+      );
+    }
   };
 
   const urisToTry = [];

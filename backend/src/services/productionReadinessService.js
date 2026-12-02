@@ -125,6 +125,45 @@ export async function runProductionReadinessChecks(opts = {}) {
       overall = maxSeverity(overall, "critical");
     }
 
+    // M8.1 privilege boundary (required mode only) — safe reason codes only
+    try {
+      const {
+        isIsolationRequired,
+        describeM81PrivilegeBoundaryForHealth,
+        runM81PrivilegeVerificationSerialized,
+      } = await import("./m81MutationIsolation/index.js");
+      if (isIsolationRequired()) {
+        const verified = await runM81PrivilegeVerificationSerialized({
+          connection: mongoose.connection,
+        });
+        const health = describeM81PrivilegeBoundaryForHealth();
+        dbDetails.m81PrivilegeBoundary = {
+          ok: verified.ok === true && health.ok === true,
+          reason: verified.ok ? health.reason : verified.reason,
+          canCloseM81: false,
+          canaryExecutionAllowed: false,
+          operationallyVerified: false,
+        };
+        if (!dbDetails.m81PrivilegeBoundary.ok) {
+          sections.database.status = "critical";
+          overall = maxSeverity(overall, "critical");
+        }
+      }
+    } catch (privErr) {
+      dbDetails.m81PrivilegeBoundary = {
+        ok: false,
+        reason: "privilege_readiness_probe_failed",
+        canCloseM81: false,
+      };
+      if (
+        String(process.env.M81_MUTATION_ISOLATION_MODE || "").toLowerCase() ===
+        "required"
+      ) {
+        sections.database.status = "critical";
+        overall = maxSeverity(overall, "critical");
+      }
+    }
+
     dbDetails.journalCreditLedgerAccessible = await safeCount(CreditLedger, {}, 6000) != null;
     dbDetails.journalBillingEventAccessible = await safeCount(BillingEventJournal, {}, 6000) != null;
     dbDetails.journalEconomicTimelineAccessible = await safeCount(EconomicTimeline, {}, 6000) != null;

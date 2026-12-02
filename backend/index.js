@@ -553,8 +553,29 @@ async function handleApiHealthStatus(req, res) {
     }
   }
 
+  let m81PrivilegeBoundary = null;
+  try {
+    const { describeM81PrivilegeBoundaryForHealth, isIsolationRequired } =
+      await import("./src/services/m81MutationIsolation/index.js");
+    if (isIsolationRequired()) {
+      m81PrivilegeBoundary = describeM81PrivilegeBoundaryForHealth();
+    }
+  } catch {
+    m81PrivilegeBoundary = {
+      enforced: true,
+      ok: false,
+      reason: "privilege_health_probe_failed",
+      canCloseM81: false,
+    };
+  }
+
+  const privilegeBlocks =
+    m81PrivilegeBoundary &&
+    m81PrivilegeBoundary.enforced &&
+    m81PrivilegeBoundary.ok !== true;
+
   const payload = {
-    status: mongoOk ? "ok" : "degraded",
+    status: !mongoOk || privilegeBlocks ? "degraded" : "ok",
     redis: redisOk,
     mongodb: mongoOk,
     uptime: process.uptime(),
@@ -562,6 +583,17 @@ async function handleApiHealthStatus(req, res) {
     success: true,
     build: String(process.env.BUILD_VERSION || process.env.GIT_SHA || "").trim() || undefined,
   };
+  if (m81PrivilegeBoundary) {
+    // Safe projection only — no credentials or privilege dumps
+    payload.m81PrivilegeBoundary = {
+      ok: m81PrivilegeBoundary.ok === true,
+      reason: m81PrivilegeBoundary.reason || null,
+      mode: m81PrivilegeBoundary.mode || null,
+      canCloseM81: false,
+      canaryExecutionAllowed: false,
+      operationallyVerified: false,
+    };
+  }
   if (!payload.build) delete payload.build;
 
   return res.status(200).json(payload);

@@ -13,6 +13,14 @@ const rootEnvPath = path.resolve(path.join(backendRoot, "..", ".env"));
 const cwdEnvPath = path.resolve(path.join(process.cwd(), ".env"));
 
 /**
+ * Snapshot process.env before any .env mutation. Disposable runners and
+ * CLI subprocesses inject NODE_ENV / test-only gates into the child environment;
+ * .env must not clobber those explicit values (e.g. NODE_ENV=test → production).
+ * File-to-file priority below still applies for keys that were unset at start.
+ */
+const preexistingEnv = { ...process.env };
+
+/**
  * Lower-priority .env first, then backend/.env last with override so values in
  * backend/.env always win over repo-root or cwd .env (fixes empty TEST_EMAIL_TO
  * when root `.env` defines TEST_EMAIL_TO= with no value).
@@ -42,6 +50,11 @@ if (loaded.length === 0) {
   );
 } else {
   console.log("📂 Loaded .env (backend wins):", loaded.join(" → "));
+}
+
+// Restore explicitly provided process env (spawn / shell / disposable child).
+for (const [k, v] of Object.entries(preexistingEnv)) {
+  if (v !== undefined) process.env[k] = v;
 }
 
 /** Strip wrapping quotes (common mistake: RESEND_API_KEY="re_...") */
