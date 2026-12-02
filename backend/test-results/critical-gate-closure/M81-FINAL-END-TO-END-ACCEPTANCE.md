@@ -20,7 +20,7 @@ operationallyVerified = false;
 | Baseline branch (pre-preservation) | `main` |
 | Baseline HEAD | `e3556cff593afc2f182519d8291355f0b4770aba` (2026-07-03) |
 | Preservation branch | `preserve/m81-final-e2e-acceptance` |
-| Preservation commit | *(filled after commit — see §1b)* |
+| Preservation commit | `bd94bcc83acec04200ecdfec9a7948c29897f52e` |
 | Working tree at proof time | Dirty — large unrelated modified/untracked set; M8.1 stack was largely untracked vs HEAD |
 
 ### Working-tree vs reconciliation
@@ -31,9 +31,11 @@ Current working-tree M8.1 isolation / privilege / reservation implementation mat
 
 | Field | Value |
 |-------|-------|
-| Commit hash | `PENDING_COMMIT` |
-| Included file count | `PENDING_COUNT` |
-| Exact file list | See commit (`git show --name-only --pretty=format: PENDING_COMMIT`) |
+| Commit hash | `bd94bcc83acec04200ecdfec9a7948c29897f52e` |
+| Included file count | 149 |
+| Exact file list | `git show --name-only --pretty=format: bd94bcc83acec04200ecdfec9a7948c29897f52e` |
+
+Mixed tracked files (`db.js`, `index.js`, `productionReadinessService.js`, `package.json`, `loadEnv.js`) were committed with **M8.1-only surgical hunks** derived from HEAD. Unrelated working-tree edits in those files were restored after the commit and remain uncommitted local dirt.
 
 ---
 
