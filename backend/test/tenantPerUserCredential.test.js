@@ -168,3 +168,16 @@ test("per-user inbound connection detection", () => {
   assert.equal(isPerUserInboundConnection("2879954700558402724", env), false);
   assert.equal(isPerUserInboundConnection(null, env), false);
 });
+
+test("inbound call-record upsert never sets the same path in $set and $setOnInsert", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/routes/webhooks/telnyxVoice.js", import.meta.url), "utf8");
+  const fn = src.slice(src.indexOf("async function handleInboundCall"), src.indexOf("function logCallEvent"));
+  const blocks = [...fn.matchAll(/\$setOnInsert:\s*\{([\s\S]*?)\},\s*\$set:\s*\{([\s\S]*?)\}/g)];
+  assert.ok(blocks.length >= 2);
+  for (const [, ins, set] of blocks) {
+    const keys = (b) => new Set([...b.matchAll(/^\s*([A-Za-z_]+):/gm)].map((m) => m[1]));
+    const a = keys(ins), b = keys(set);
+    for (const k of a) assert.ok(!b.has(k), `path ${k} in both $setOnInsert and $set`);
+  }
+});

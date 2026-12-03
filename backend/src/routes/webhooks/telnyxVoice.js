@@ -177,11 +177,6 @@ async function handleInboundCall(payload = {}, { telnyxEventId = null } = {}) {
           $setOnInsert: {
             user: resolvedUserId,
             ownedNumberId: ownedNumber?._id || null,
-            phoneNumber: from || to || "unknown",
-            fromNumber: from || null,
-            toNumber: to || null,
-            direction: "inbound",
-            source: "voice_api",
             status: "ringing",
             telnyxCallControlId: callControlId,
             telnyxCallSessionId: payload?.call_session_id || null,
@@ -217,11 +212,6 @@ async function handleInboundCall(payload = {}, { telnyxEventId = null } = {}) {
           $setOnInsert: {
             user: null,
             ownedNumberId: null,
-            phoneNumber: from || to || "unknown",
-            fromNumber: from || null,
-            toNumber: to || null,
-            direction: "inbound",
-            source: "voice_api",
             status: "ringing",
             telnyxCallControlId: callControlId,
             telnyxCallSessionId: payload?.call_session_id || null,
