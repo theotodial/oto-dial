@@ -98,7 +98,12 @@ export async function resolveInboundDeliveryDestination({
   }
 
   const userId = String(ownership.resolvedUserId);
-  const user = await findUser(userId);
+  // Ring-time critical: run the independent lookups concurrently (each is a Mongo round trip).
+  const [user, sub, cred] = await Promise.all([
+    findUser(userId),
+    Promise.resolve(loadSubscription(userId)).catch(() => null),
+    findCredential(userId),
+  ]);
   if (!user || user.status !== "active") {
     return {
       ok: false,
@@ -108,7 +113,6 @@ export async function resolveInboundDeliveryDestination({
     };
   }
 
-  const sub = await loadSubscription(userId);
   if (sub && sub.isCallEnabled === false) {
     return {
       ok: false,
@@ -118,7 +122,6 @@ export async function resolveInboundDeliveryDestination({
     };
   }
 
-  const cred = await findCredential(userId);
   if (!cred) {
     return { ok: false, reason: "credential_missing", ownership, userId };
   }

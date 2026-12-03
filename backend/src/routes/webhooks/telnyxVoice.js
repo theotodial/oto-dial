@@ -36,10 +36,12 @@ import {
 import { applyCallTransition } from "../../services/callTransitionService.js";
 import { telecomStructuredLog } from "../../utils/telecomStructuredLog.js";
 import { resolveInboundOwner } from "../../utils/inboundOwnership.js";
+import { recordUserTelecomSignal } from "../../services/hotUserIsolationService.js";
 import {
   deliverInboundToOwnerCredential,
   isPerUserInboundConnection,
 } from "../../services/perUserInboundDelivery.js";
+import { resolveInboundDeliveryDestination } from "../../services/inboundDeliveryDestination.js";
 import {
   billConnectedDurationIntervals,
   chargeProviderAcceptedAttempt,
@@ -78,13 +80,18 @@ const TELNYX_VOICE_API = "https://api.telnyx.com/v2";
 
 function trackVoiceWebhookUserSignals(call, callControlId, callSessionId) {
   if (!call?.user) return;
-  recordUserTelecomSignal(call.user, { webhookHits: 1 });
-  recordWebhookBurstSample({
-    provider: "telnyx:voice",
-    userId: String(call.user),
-    callKey: callControlId || callSessionId || "_",
-    duplicate: false,
-  });
+  // Telemetry only — must never break call lifecycle processing (answered/hangup → Recents).
+  try {
+    recordUserTelecomSignal(call.user, { webhookHits: 1 });
+    recordWebhookBurstSample({
+      provider: "telnyx:voice",
+      userId: String(call.user),
+      callKey: callControlId || callSessionId || "_",
+      duplicate: false,
+    });
+  } catch (err) {
+    console.warn("[VOICE WEBHOOK] user signal tracking failed (ignored):", err?.message || err);
+  }
 }
 
 async function speakSafetyMessage(callControlId, message) {
@@ -161,6 +168,19 @@ async function handleInboundCall(payload = {}, { telnyxEventId = null } = {}) {
     accepted: ownership.ok === true,
     rejectionReason: ownership.ok ? null : ownership.reason || "unknown",
   });
+
+  // Ring-time critical: for per-user Call Control inbound, resolve the owner's delivery
+  // destination concurrently with the call-row write (both are Mongo round trips).
+  const perUserInbound = ownership.ok && isPerUserInboundConnection(payload?.connection_id);
+  const destinationPromise = perUserInbound
+    ? resolveInboundDeliveryDestination({
+        rawCalledNumber: payload?.to,
+        callControlId,
+        resolvedUserId: ownership.resolvedUserId,
+        ownedNumber: ownership.ownedNumber,
+        ownershipAlreadyResolved: true,
+      }).catch((err) => ({ ok: false, reason: `destination_error:${err?.message || err}` }))
+    : null;
 
   try {
     if (resolvedUserId) {
@@ -297,28 +317,32 @@ async function handleInboundCall(payload = {}, { telnyxEventId = null } = {}) {
     // TENANT ISOLATION: deliver ONLY to the DID owner's own telephony credential.
     // Exactly-once delivery: Telnyx may deliver call.initiated more than once (retries /
     // duplicate subscriptions). Only the request that claims the row may transfer.
-    const claimRes = await Call.updateOne(
+    const claimed = await Call.findOneAndUpdate(
       { telnyxCallControlId: callControlId, inboundDeliveryClaimedAt: { $exists: false } },
-      { $set: { inboundDeliveryClaimedAt: new Date() } }
-    ).catch(() => null);
-    const rowExists = claimRes?.modifiedCount === 1
-      ? true
-      : Boolean(await Call.exists({ telnyxCallControlId: callControlId }).catch(() => null));
-    // No row at all (record write failed) → cannot dedupe; still deliver to the owner.
-    if (rowExists && claimRes?.modifiedCount !== 1) {
-      console.log("[INBOUND PER-USER] delivery already claimed; skipping duplicate", {
-        callControlId,
-      });
-      return;
-    }
-    const existingRow = await Call.findOne({ telnyxCallControlId: callControlId })
-      .select("_id")
+      { $set: { inboundDeliveryClaimedAt: new Date() } },
+      { new: true, projection: { _id: 1 } }
+    )
       .lean()
       .catch(() => null);
+    // Not claimed: either another request already claimed it (skip) or no row exists at all
+    // (record write failed → cannot dedupe; still deliver to the owner).
+    if (!claimed) {
+      const rowExists = Boolean(
+        await Call.exists({ telnyxCallControlId: callControlId }).catch(() => null)
+      );
+      if (rowExists) {
+        console.log("[INBOUND PER-USER] delivery already claimed; skipping duplicate", {
+          callControlId,
+        });
+        return;
+      }
+    }
+    const existingRow = claimed;
     const delivery = await deliverInboundToOwnerCredential({
       payload,
       callId: existingRow?._id || null,
       ownership,
+      deps: destinationPromise ? { resolveDestination: () => destinationPromise } : {},
     });
     if (!delivery.ok && existingRow?._id) {
       await Call.updateOne(

@@ -181,3 +181,49 @@ test("inbound call-record upsert never sets the same path in $set and $setOnInse
     for (const k of a) assert.ok(!b.has(k), `path ${k} in both $setOnInsert and $set`);
   }
 });
+
+test("telnyxVoice imports recordUserTelecomSignal (answered/hangup must not throw ReferenceError)", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/routes/webhooks/telnyxVoice.js", import.meta.url), "utf8");
+  assert.match(src, /import\s*\{\s*recordUserTelecomSignal\s*\}\s*from\s*"\.\.\/\.\.\/services\/hotUserIsolationService\.js"/);
+});
+
+test("inbound destination lookups run concurrently and still enforce owner rules", async () => {
+  const { resolveInboundDeliveryDestination } = await import("../src/services/inboundDeliveryDestination.js");
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const slow = (v) => async () => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((r) => setTimeout(r, 20));
+    inFlight -= 1;
+    return v;
+  };
+  const uid = "695fb4573925f8cf08a60ff2";
+  const res = await resolveInboundDeliveryDestination({
+    rawCalledNumber: "+18334932923",
+    resolvedUserId: uid,
+    ownedNumber: { userId: uid, phoneNumber: "+18334932923" },
+    ownershipAlreadyResolved: true,
+    deps: {
+      findUser: slow({ _id: uid, status: "active" }),
+      loadSubscription: slow({ isCallEnabled: true }),
+      findCredential: slow({ userId: uid, status: "ready", telnyxCredentialId: "c1", sipUsername: "gencredABC123" }),
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(maxInFlight, 3);
+  const bad = await resolveInboundDeliveryDestination({
+    rawCalledNumber: "+18334932923",
+    resolvedUserId: uid,
+    ownedNumber: { userId: uid, phoneNumber: "+18334932923" },
+    ownershipAlreadyResolved: true,
+    deps: {
+      findUser: slow({ _id: uid, status: "suspended" }),
+      loadSubscription: slow(null),
+      findCredential: slow({ userId: uid, status: "ready", telnyxCredentialId: "c1", sipUsername: "gencredABC123" }),
+    },
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.reason, "owner_ineligible");
+});
