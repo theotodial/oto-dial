@@ -1140,12 +1140,28 @@ router.post("/", async (req, res) => {
             lastProcessedEventAt: new Date(occurredAtMs),
           },
         });
-        if (answeredRes.ok) {
+        if (answeredRes.ok && answeredRes.call) {
           fresh = answeredRes.call;
         } else {
-          fresh = await Call.findById(call._id);
+          fresh = (await Call.findById(call._id)) || fresh;
+        }
+        // The ANSWERED transition can be rejected when the row is already in-progress
+        // (call.bridged arrived first). Still persist the answer timestamp, otherwise the
+        // hangup is mapped to "failed" and Recents shows an answered call as failed.
+        if (fresh && !fresh.callAnsweredAt) {
+          await Call.updateOne(
+            { _id: call._id, callAnsweredAt: null },
+            {
+              $set: {
+                callAnsweredAt: answeredTs,
+                ...(fresh.callStartedAt ? {} : { callStartedAt: answeredTs }),
+              },
+            }
+          ).catch(() => null);
+          fresh = (await Call.findById(call._id)) || fresh;
         }
       }
+      if (!fresh) fresh = call;
       await transitionCallStatus({
         call: fresh,
         toStatus: CALL_STATES.ACTIVE,

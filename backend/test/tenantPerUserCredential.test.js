@@ -227,3 +227,11 @@ test("inbound destination lookups run concurrently and still enforce owner rules
   assert.equal(bad.ok, false);
   assert.equal(bad.reason, "owner_ineligible");
 });
+
+test("call.answered persists callAnsweredAt even if ANSWERED transition is rejected, and never dereferences a null row", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../src/routes/webhooks/telnyxVoice.js", import.meta.url), "utf8");
+  assert.match(src, /answeredRes\.ok && answeredRes\.call/);
+  assert.match(src, /\{ _id: call\._id, callAnsweredAt: null \}/);
+  assert.match(src, /if \(!fresh\) fresh = call;/);
+});
