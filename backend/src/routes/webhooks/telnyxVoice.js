@@ -295,6 +295,22 @@ async function handleInboundCall(payload = {}, { telnyxEventId = null } = {}) {
 
   if (isPerUserInboundConnection(payload?.connection_id)) {
     // TENANT ISOLATION: deliver ONLY to the DID owner's own telephony credential.
+    // Exactly-once delivery: Telnyx may deliver call.initiated more than once (retries /
+    // duplicate subscriptions). Only the request that claims the row may transfer.
+    const claimRes = await Call.updateOne(
+      { telnyxCallControlId: callControlId, inboundDeliveryClaimedAt: { $exists: false } },
+      { $set: { inboundDeliveryClaimedAt: new Date() } }
+    ).catch(() => null);
+    const rowExists = claimRes?.modifiedCount === 1
+      ? true
+      : Boolean(await Call.exists({ telnyxCallControlId: callControlId }).catch(() => null));
+    // No row at all (record write failed) → cannot dedupe; still deliver to the owner.
+    if (rowExists && claimRes?.modifiedCount !== 1) {
+      console.log("[INBOUND PER-USER] delivery already claimed; skipping duplicate", {
+        callControlId,
+      });
+      return;
+    }
     const existingRow = await Call.findOne({ telnyxCallControlId: callControlId })
       .select("_id")
       .lean()

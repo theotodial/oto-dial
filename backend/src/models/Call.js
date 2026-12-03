@@ -3,6 +3,8 @@ import { mongoPerformancePlugin } from "../utils/mongoPerformancePlugin.js";
 
 const callSchema = new mongoose.Schema(
   {
+    /** Set once when the backend claims server-side inbound delivery (exactly-once transfer). */
+    inboundDeliveryClaimedAt: { type: Date },
     telnyxCallControlId: {
       type: String,
       default: null
