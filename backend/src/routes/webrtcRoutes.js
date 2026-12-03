@@ -18,6 +18,10 @@ import {
 import { telecomStructuredLog } from "../utils/telecomStructuredLog.js";
 import { isRatingV1Enabled, rateCallEvent, CALL_BILLING_EVENT } from "../services/telecomRatingEngine.js";
 import { checkNanpDestination } from "../utils/nanpPolicy.js";
+import {
+  isPerUserTelephonyCredentialsEnabled,
+  mintLoginTokenForUser,
+} from "../services/userTelephonyCredentialService.js";
 
 const router = express.Router();
 const TELNYX_API_BASE_URL = "https://api.telnyx.com/v2";
@@ -432,6 +436,45 @@ router.get("/token", async (req, res) => {
     }
 
     const callerIdNumber = numbers[0].phoneNumber;
+
+    // TENANT ISOLATION: per-user Telnyx telephony credential. The browser logs in with a
+    // short-lived JWT minted for THIS user's own credential; the shared SIP login/password
+    // is never returned. Inbound calls are delivered server-side to this credential only.
+    if (isPerUserTelephonyCredentialsEnabled(process.env, req.userId)) {
+      try {
+        const minted = await mintLoginTokenForUser(req.userId);
+        const ownedNumbersPerUser = await listOwnedNumbersForUser(req.userId);
+        res.set("Cache-Control", "no-store");
+        console.log("[WebRTC token] per-user ok", {
+          userId: String(req.userId),
+          ms: Date.now() - t0,
+        });
+        return res.json({
+          success: true,
+          credentials: {
+            sipUsername: minted.sipUsername,
+            loginToken: minted.loginToken,
+            connectionId: minted.connectionId,
+            callerIdNumber,
+            userId: req.userId.toString(),
+            ownedNumbers: ownedNumbersPerUser,
+            isolationMode: "per_user_credential",
+          },
+        });
+      } catch (credErr) {
+        console.error("[WebRTC token] per-user credential failed", {
+          userId: String(req.userId),
+          code: credErr?.code || null,
+          message: credErr?.message || String(credErr),
+        });
+        // Fail closed: never fall back to the shared credential.
+        return res.status(credErr?.httpStatus || 503).json({
+          error: "Calling is temporarily unavailable. Please retry in a moment.",
+          code: credErr?.code || "telephony_credential_unavailable",
+        });
+      }
+    }
+
     const sipUsername = cleanEnvStr(process.env.TELNYX_SIP_USERNAME);
     const sipPasswordServer = cleanEnvStr(process.env.TELNYX_SIP_PASSWORD);
     const connectionId = cleanEnvStr(process.env.TELNYX_CONNECTION_ID);

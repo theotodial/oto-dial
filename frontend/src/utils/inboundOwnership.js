@@ -87,6 +87,28 @@ export function extractCalledNumberFromIncomingCall(call) {
 }
 
 /**
+ * Per-user credential mode: the backend transfers inbound PSTN calls to the DID owner's own
+ * telephony credential and stamps the called DID in the `X-Oto-Called-Number` SIP header.
+ * @param {object|null|undefined} call
+ * @returns {string|null}
+ */
+export function extractOtoCalledNumberHeader(call) {
+  if (!call) return null;
+  const opts = call.options || {};
+  const lists = [opts.customHeaders, opts.custom_headers, call.customHeaders];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const h of list) {
+      const name = String(h?.name || '').toLowerCase();
+      if (name === 'x-oto-called-number' && h?.value != null && String(h.value).trim()) {
+        return String(h.value).trim();
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Synchronous local check against the ownedNumbers list returned from
  * /api/webrtc/token. This is the fast-path that runs BEFORE we present the
  * incoming-call UI. The backend `/api/webrtc/verify-inbound-ownership` is

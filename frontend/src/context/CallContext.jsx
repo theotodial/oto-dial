@@ -5,6 +5,7 @@ import soundManager from '../utils/sounds';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { telecomStructuredLog } from '../utils/telecomStructuredLog.js';
 import {
+  extractOtoCalledNumberHeader,
   checkCalledNumberAgainstOwnedList,
   extractCalledNumberFromIncomingCall,
   logTenantSecurityClient,
@@ -1818,18 +1819,24 @@ export const CallProvider = ({ children }) => {
     // MUST confirm that the called-party number on this INVITE is
     // actually owned by the authenticated user. Failure is closed.
     // ============================================================
-    const destinationNumber = extractCalledNumberFromIncomingCall(call);
-    const canonicalDestination = normalizeInboundNumberStrict(destinationNumber);
     // Read from the ref — `handleIncomingCallEvent` is intentionally a stable
     // useCallback with empty deps, so we cannot rely on the React state copy.
     const credsSnapshot = latestWebrtcCredsRef.current;
+    const perUserCredentialMode = credsSnapshot?.isolationMode === 'per_user_credential';
+    // Per-user mode: the server already delivered this INVITE to THIS user's own credential
+    // after a DID-owner lookup; the called DID rides in the X-Oto-Called-Number header.
+    const headerCalledNumber = perUserCredentialMode ? extractOtoCalledNumberHeader(call) : null;
+    const destinationNumber = perUserCredentialMode
+      ? headerCalledNumber
+      : extractCalledNumberFromIncomingCall(call);
+    const canonicalDestination = normalizeInboundNumberStrict(destinationNumber);
     const ownedNumbers = Array.isArray(credsSnapshot?.ownedNumbers)
       ? credsSnapshot.ownedNumbers
       : [];
-    const ownershipCheck = checkCalledNumberAgainstOwnedList(
-      destinationNumber,
-      ownedNumbers
-    );
+    const ownershipCheck =
+      perUserCredentialMode && !headerCalledNumber
+        ? { ok: true, canonical: null, serverRouted: true }
+        : checkCalledNumberAgainstOwnedList(destinationNumber, ownedNumbers);
     const callControlIdForLog = call?.callControlId || call?.options?.callControlId || null;
     if (!ownershipCheck.ok) {
       logTenantSecurityClient('critical', {
@@ -1852,14 +1859,16 @@ export const CallProvider = ({ children }) => {
     // Local check passed. Kick off an authoritative server check in
     // parallel; if the server contradicts the local cache (e.g. the
     // number was released mid-session) we tear the UI down.
-    verifyInboundOwnershipServer({
+    (ownershipCheck.serverRouted
+      ? Promise.resolve({ ok: true })
+      : verifyInboundOwnershipServer({
       calledNumber: destinationNumber,
       callerNumber:
         call?.options?.remoteCallerNumber ??
         call?.options?.callerNumber ??
         null,
       callControlId: callControlIdForLog,
-    })
+    }))
       .then((verdict) => {
         if (verdict?.ok === true) return;
         logTenantSecurityClient('critical', {
@@ -2123,10 +2132,18 @@ export const CallProvider = ({ children }) => {
           hasServerSipPassword: !!String(creds.sipPassword || '').trim(),
         });
 
-        const sipPassword =
-          (creds.sipPassword || import.meta.env.VITE_TELNYX_SIP_PASSWORD || '').trim();
-        // Prefer SIP whenever we have a password (server or Vite). JWT only if no SIP secret anywhere.
-        const loginToken = sipPassword ? null : creds.loginToken || null;
+        // TENANT ISOLATION: per-user credential mode → log in ONLY with this user's own JWT.
+        // Never fall back to the legacy shared SIP password in that mode.
+        const perUserCredential = creds.isolationMode === 'per_user_credential';
+        const sipPassword = perUserCredential
+          ? ''
+          : (creds.sipPassword || import.meta.env.VITE_TELNYX_SIP_PASSWORD || '').trim();
+        // Legacy mode: prefer SIP whenever we have a password. JWT only if no SIP secret anywhere.
+        const loginToken = perUserCredential
+          ? creds.loginToken || null
+          : sipPassword
+            ? null
+            : creds.loginToken || null;
         if (!loginToken && !sipPassword) {
           webrtcCredentialsReadyRef.current = false;
           console.error(

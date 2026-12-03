@@ -37,6 +37,10 @@ import { applyCallTransition } from "../../services/callTransitionService.js";
 import { telecomStructuredLog } from "../../utils/telecomStructuredLog.js";
 import { resolveInboundOwner } from "../../utils/inboundOwnership.js";
 import {
+  deliverInboundToOwnerCredential,
+  isPerUserInboundConnection,
+} from "../../services/perUserInboundDelivery.js";
+import {
   billConnectedDurationIntervals,
   chargeProviderAcceptedAttempt,
   chargeCallLifecycleEvent,
@@ -104,7 +108,13 @@ async function speakSafetyMessage(callControlId, message) {
 function isInboundInitiatedPayload(payload = {}) {
   const declaredDirection = payload?.direction;
   if (typeof declaredDirection === "string" && declaredDirection.trim() !== "") {
-    return declaredDirection.trim().toLowerCase() === "inbound";
+    const d = declaredDirection.trim().toLowerCase();
+    if (d === "inbound") return true;
+    // Telnyx Call Control reports PSTN→DID legs as "incoming". Only trust that on the
+    // dedicated inbound Call Control app: on credential connections, browser-originated
+    // outbound legs are also "incoming" and must never be treated as PSTN inbound.
+    if (d === "incoming" && isPerUserInboundConnection(payload?.connection_id)) return true;
+    return false;
   }
   return payload?.to !== payload?.from;
 }
@@ -289,6 +299,31 @@ async function handleInboundCall(payload = {}, { telnyxEventId = null } = {}) {
         "❌ FALLBACK SPEAK FAILED:",
         error?.response?.data || error?.message || error
       );
+    }
+    return;
+  }
+
+  if (isPerUserInboundConnection(payload?.connection_id)) {
+    // TENANT ISOLATION: deliver ONLY to the DID owner's own telephony credential.
+    const existingRow = await Call.findOne({ telnyxCallControlId: callControlId })
+      .select("_id")
+      .lean()
+      .catch(() => null);
+    const delivery = await deliverInboundToOwnerCredential({
+      payload,
+      callId: existingRow?._id || null,
+      ownership,
+    });
+    if (!delivery.ok && existingRow?._id) {
+      await Call.updateOne(
+        { _id: existingRow._id },
+        {
+          $set: {
+            failReason: `inbound-delivery:${delivery.reason || "unknown"}`,
+            hangupCause: "inbound-delivery-failed",
+          },
+        }
+      ).catch(() => {});
     }
     return;
   }
