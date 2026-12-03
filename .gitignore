@@ -77,3 +77,14 @@ backend/otodial-*.json
 backend/scripts/billing-matrix-report.json
 backend/scripts/production-readiness-report.json
 
+
+# Local scratch / agent artifacts (never commit)
+.tmp-*
+backend/.tmp-*
+backend/.tmp-mongod/
+backend.zip
+backend/test-results/
+
+# Local debug screenshots and one-off outputs at repo root
+/oto*.png
+/oto*.out
