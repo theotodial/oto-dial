@@ -5,6 +5,7 @@ import {
   isDestinationAllowedForCountries,
   resolveDestinationCountry,
 } from "../utils/telecomDestinationPolicy.js";
+import { checkNanpDestination } from "../utils/nanpPolicy.js";
 
 async function getUserCallCountryPolicy(userId) {
   const user = await User.findById(userId).select("allowedCallCountries").lean();
@@ -37,6 +38,25 @@ export async function getEffectiveTelecomPolicy(userId) {
 }
 
 export async function enforceTelecomPolicy({ userId, channel, destinationNumber }) {
+  // Hard server-side +1 US/CA gate (TELECOM_NANP_ONLY, default on). Runs before any DB lookups.
+  if (channel === "call" || channel === "sms") {
+    const nanp = checkNanpDestination(destinationNumber);
+    if (!nanp.allowed) {
+      console.warn("[TELECOM POLICY] blocked non-+1 destination", {
+        userId: userId ? String(userId) : null,
+        channel,
+        destinationPrefix: String(destinationNumber ?? "").slice(0, 5),
+      });
+      return {
+        allowed: false,
+        error: nanp.error,
+        destinationCountry: null,
+        countryRestricted: true,
+        nanpBlocked: true,
+      };
+    }
+  }
+
   const userCallCountryPolicy = await getUserCallCountryPolicy(userId);
   const policy = await getEffectiveTelecomPolicy(userId);
   const destinationCountry = resolveDestinationCountry(destinationNumber);

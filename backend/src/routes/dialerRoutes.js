@@ -29,9 +29,29 @@ router.post("/hangup", async (req, res) => {
     const callId = String(req.body?.callId || "").trim();
     const apiKey = process.env.TELNYX_API_KEY?.trim();
 
+    // Tenant isolation: only calls owned by the authenticated user may be hung up.
+    // A raw callControlId is accepted only when it maps to one of this user's Call rows.
     let record = null;
     if (callId) {
       record = await Call.findOne({ _id: callId, user: req.userId });
+    } else if (callControlId) {
+      record = await Call.findOne({
+        user: req.userId,
+        $or: [
+          { telnyxCallControlId: callControlId },
+          { telnyxLegControlIds: callControlId },
+          { webrtcParkPstnCallControlId: callControlId },
+        ],
+      });
+    }
+
+    if ((callId || callControlId) && !record) {
+      console.warn("[TENANT SECURITY] dialer hangup rejected: call not owned by user", {
+        userId: String(req.userId),
+        hasCallId: Boolean(callId),
+        hasCallControlId: Boolean(callControlId),
+      });
+      return res.status(404).json({ success: false, error: "Call not found" });
     }
 
     if (!callControlId && record?.telnyxCallControlId) {

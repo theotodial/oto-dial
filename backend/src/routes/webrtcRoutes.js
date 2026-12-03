@@ -17,6 +17,7 @@ import {
 } from "../utils/inboundOwnership.js";
 import { telecomStructuredLog } from "../utils/telecomStructuredLog.js";
 import { isRatingV1Enabled, rateCallEvent, CALL_BILLING_EVENT } from "../services/telecomRatingEngine.js";
+import { checkNanpDestination } from "../utils/nanpPolicy.js";
 
 const router = express.Router();
 const TELNYX_API_BASE_URL = "https://api.telnyx.com/v2";
@@ -594,6 +595,24 @@ router.post("/verify-inbound-ownership", async (req, res) => {
   }
 });
 
+/** Returns the canonical owned E.164 when `raw` is an active PhoneNumber of `userId`, else null. */
+async function findActiveOwnedNumberForUser(userId, raw) {
+  const s = String(raw || "").trim();
+  if (!s || /^sips?:/i.test(s)) return null;
+  const digits = s.replace(/\D/g, "");
+  if (!digits) return null;
+  const candidates = new Set([`+${digits}`]);
+  if (digits.length === 10) candidates.add(`+1${digits}`);
+  const row = await PhoneNumber.findOne({
+    userId,
+    status: "active",
+    phoneNumber: { $in: [...candidates] },
+  })
+    .select("phoneNumber")
+    .lean();
+  return row?.phoneNumber ? String(row.phoneNumber) : null;
+}
+
 /**
  * POST /api/webrtc/repair-outbound
  * Best-effort: ensures the credential connection has a usable outbound voice profile
@@ -647,8 +666,43 @@ router.post("/repair-outbound", async (req, res) => {
     }
 
     const destinationNumber = String(req.body?.destinationNumber || "").trim() || null;
-    const callerNumber = String(req.body?.callerNumber || "").trim() || null;
-    const forceSyncCallerConnectionId = req.body?.forceSyncCallerConnectionId === true;
+    const callerNumberRaw = String(req.body?.callerNumber || "").trim() || null;
+    // SECURITY: never let a customer request re-point Telnyx number routing on the shared
+    // connection. The env flag (TELNYX_SYNC_CALLER_CONNECTION_ID) remains the only switch.
+    const forceSyncCallerConnectionId = false;
+
+    // SECURITY: this route mutates the SHARED production credential connection / outbound
+    // voice profile. Only +1 US/CA destinations may influence it (never whitelist other
+    // countries from user input), and the caller number must belong to this user.
+    if (destinationNumber) {
+      const nanp = checkNanpDestination(destinationNumber);
+      if (!nanp.allowed) {
+        console.warn("[TENANT SECURITY] repair-outbound rejected non-+1 destination", {
+          rid,
+          userId: String(req.userId),
+        });
+        return res.status(403).json({
+          success: false,
+          error: nanp.error,
+          countryRestricted: true,
+        });
+      }
+    }
+    let callerNumber = null;
+    if (callerNumberRaw) {
+      const ownedCaller = await findActiveOwnedNumberForUser(req.userId, callerNumberRaw);
+      if (!ownedCaller) {
+        console.warn("[TENANT SECURITY] repair-outbound rejected unowned callerNumber", {
+          rid,
+          userId: String(req.userId),
+        });
+        return res.status(403).json({
+          success: false,
+          error: "Caller number is not an active number on your account.",
+        });
+      }
+      callerNumber = ownedCaller;
+    }
     const destinationCountry = destinationNumber ? resolveTelnyxDestinationCountry(destinationNumber) : null;
 
     const result = {
