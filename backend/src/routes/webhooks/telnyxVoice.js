@@ -43,6 +43,10 @@ import {
 } from "../../services/perUserInboundDelivery.js";
 import { resolveInboundDeliveryDestination } from "../../services/inboundDeliveryDestination.js";
 import {
+  evaluateOutboundCallerId,
+  isPerUserCredentialConnection,
+} from "../../services/outboundCallerIdGuard.js";
+import {
   billConnectedDurationIntervals,
   chargeProviderAcceptedAttempt,
   chargeCallLifecycleEvent,
@@ -660,6 +664,35 @@ router.post("/", async (req, res) => {
     // ===============================
     // call.initiated — INBOUND; outbound parked WebRTC → Dial PSTN (Call Control)
     // ===============================
+    if (event === "call.initiated" && isPerUserCredentialConnection(callPayload.connection_id)) {
+      // Browser outbound leg on the per-user credential connection: enforce caller ID server-side.
+      console.log("[OUTBOUND CALLER-ID] per-user leg", {
+        callControlId,
+        from: callPayload.from ?? null,
+        to: callPayload.to ?? null,
+        direction: callPayload.direction ?? null,
+        keys: Object.keys(callPayload || {}).join(","),
+      });
+      const verdict = await evaluateOutboundCallerId(callPayload).catch((err) => ({
+        allow: true,
+        reason: `guard_error:${err?.message || err}`,
+      }));
+      if (!verdict.allow) {
+        console.warn("[TENANT SECURITY] outbound caller ID rejected", {
+          callControlId,
+          reason: verdict.reason,
+          from: verdict.from || null,
+          credentialUserId: verdict.userId || null,
+        });
+        try {
+          await hangupTelnyxCallLeg(callControlId, process.env.TELNYX_API_KEY?.trim());
+        } catch (e) {
+          console.error("[OUTBOUND CALLER-ID] hangup failed:", e?.message || e);
+        }
+        return res.sendStatus(200);
+      }
+    }
+
     if (event === "call.initiated") {
       const toNumber = callPayload.to;
       const fromNumber = callPayload.from;

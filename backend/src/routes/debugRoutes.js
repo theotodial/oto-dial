@@ -11,6 +11,29 @@ import {
 
 const router = express.Router();
 
+/**
+ * TENANT ISOLATION: debug snapshots expose email, plan and usage. Only the user themself
+ * or an active admin may read another user's snapshot.
+ */
+async function requireSelfOrAdmin(req, res, next) {
+  try {
+    const target = String(req.params.userId || "");
+    if (target && req.userId && target === String(req.userId)) return next();
+    const me = req.user?._id ? req.user : await User.findById(req.userId).select("role status").lean();
+    if (me && me.role === "admin" && me.status === "active") return next();
+    console.warn("[TENANT SECURITY] debug route cross-user access denied", {
+      userId: req.userId ? String(req.userId) : null,
+      target,
+      path: req.originalUrl,
+    });
+    return res.status(403).json({ success: false, error: "Forbidden" });
+  } catch {
+    return res.status(403).json({ success: false, error: "Forbidden" });
+  }
+}
+
+router.param("userId", (req, res, next) => requireSelfOrAdmin(req, res, next));
+
 router.get("/subscription/:userId", async (req, res) => {
   try {
     const { userId } = req.params;

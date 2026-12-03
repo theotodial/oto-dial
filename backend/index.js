@@ -73,6 +73,7 @@ import Call from "./src/models/Call.js";
 
 import authenticateUser from "./src/middleware/authenticateUser.js";
 import requireAdmin from "./src/middleware/requireAdmin.js";
+import { createTelnyxWebhookVerifier } from "./src/middleware/verifyTelnyxWebhook.js";
 import loadSubscription from "./src/middleware/loadSubscription.js";
 import {
   requireVoiceEnabled,
@@ -338,7 +339,16 @@ app.use(
 );
 app.use("/api/webhooks", stripeEmailWebhook);
 
-app.use(express.json({ limit: REQUEST_BODY_LIMIT }));
+app.use(
+  express.json({
+    limit: REQUEST_BODY_LIMIT,
+    // Keep the exact bytes for Telnyx Ed25519 webhook signature verification.
+    verify: (req, _res, buf) => {
+      const u = req.originalUrl || req.url || "";
+      if (u.includes("/webhooks/telnyx")) req.rawBody = Buffer.from(buf);
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: REQUEST_BODY_LIMIT }));
 
 // Response-time logging (subscription / me are hot paths for perf tuning)
@@ -473,6 +483,10 @@ app.get("/api/uploads/*", uploadsFallbackHandler);
 // ========================
 // WEBHOOKS
 // ========================
+const verifyTelnyxVoiceWebhook = createTelnyxWebhookVerifier({ label: "voice" });
+const verifyTelnyxSmsWebhook = createTelnyxWebhookVerifier({ label: "sms" });
+app.use(["/api/webhooks/telnyx/voice", "/webhooks/telnyx/voice"], verifyTelnyxVoiceWebhook);
+app.use(["/api/webhooks/telnyx/sms", "/webhooks/telnyx/sms", "/webhooks/telnyx"], verifyTelnyxSmsWebhook);
 app.use("/api/webhooks/telnyx/voice", telnyxVoiceWebhook);
 app.use("/webhooks/telnyx/voice", telnyxVoiceWebhook);
 app.use("/api/webhooks/telnyx/sms", telnyxSmsWebhook);

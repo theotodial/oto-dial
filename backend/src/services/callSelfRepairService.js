@@ -99,6 +99,13 @@ async function ensureCallerOnConnection({ headers, connectionId, callerNumber })
     if (String(row.connection_id || "") === String(connectionId)) {
       return { ok: true, unchanged: true };
     }
+    // TENANT ISOLATION: never move a number that already has a voice connection. Inbound
+    // routing (e.g. per-user delivery via the Call Control app) depends on it; moving it to the
+    // shared credential connection would ring every shared-login dialer. Outbound caller ID
+    // does not require the number to sit on the dialing connection.
+    if (row.connection_id) {
+      return { ok: true, skipped: true, reason: "number_already_assigned" };
+    }
     await axios.patch(
       `${TELNYX_API_BASE_URL}/phone_numbers/${encodeURIComponent(row.id)}`,
       { connection_id: String(connectionId) },

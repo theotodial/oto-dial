@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Subscription from "../models/Subscription.js";
 import { getCanonicalUsage } from "../services/usage/getCanonicalUsage.js";
+import { invalidateComputedUsage } from "../services/usageComputationService.js";
 import { evaluateCallAuthoritativeEmit, recordAuthoritativeEmitDelivered } from "../services/socketThrottleService.js";
 
 /** Internal hook for tests or workers (optional). */
@@ -58,6 +59,7 @@ export async function emitSmsUsageUpdated(userId, messageId) {
   const nsp = userNamespace();
   if (!nsp) return;
 
+  invalidateComputedUsage(userId);
   const sub = await Subscription.findOne({ userId }).sort({ createdAt: -1 }).lean();
   const canonical = await getCanonicalUsage(userId, sub);
   if (!canonical) return;

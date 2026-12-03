@@ -66,7 +66,42 @@ export async function computeSmsCreditsUsed(userId, opts = {}) {
  * Authoritative usage from Mongo collections only (not User, not subscription.usage).
  * SMS: `sms` collection, field `user`. Call: `calls` collection; billable seconds prefer `billedSeconds`, else `durationSeconds`.
  */
+const USAGE_CACHE_TTL_MS = Math.max(0, Number(process.env.USAGE_COMPUTE_CACHE_MS ?? 2000));
+const usageInflight = new Map();
+const usageCache = new Map();
+
+/** Drop cached usage for a user (call after writes that change usage, if needed). */
+export function invalidateComputedUsage(userId) {
+  if (!userId) return;
+  usageCache.delete(String(userId));
+}
+
+/**
+ * Hot path (every authenticated request via loadSubscription): concurrent requests for the
+ * same user share one Mongo round trip, and results are reused for a short TTL. This removed
+ * the 2–4 s `messages.aggregate` pile-ups that delayed inbound call delivery.
+ */
 export async function computeUsage(userId) {
+  if (!userId) return computeUsageUncached(userId);
+  const key = String(userId);
+  const now = Date.now();
+  const hit = usageCache.get(key);
+  if (hit && now - hit.at < USAGE_CACHE_TTL_MS) return { ...hit.value };
+  if (usageInflight.has(key)) return { ...(await usageInflight.get(key)) };
+  const p = computeUsageUncached(userId)
+    .then((value) => {
+      if (USAGE_CACHE_TTL_MS > 0) {
+        usageCache.set(key, { at: Date.now(), value });
+        if (usageCache.size > 5000) usageCache.delete(usageCache.keys().next().value);
+      }
+      return value;
+    })
+    .finally(() => usageInflight.delete(key));
+  usageInflight.set(key, p);
+  return { ...(await p) };
+}
+
+export async function computeUsageUncached(userId) {
   if (!userId) {
     return { smsUsed: 0, minutesUsed: 0, secondsUsed: 0 };
   }
