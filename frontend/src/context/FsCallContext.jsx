@@ -440,7 +440,7 @@ export const FsCallProvider = ({ children }) => {
         const session = uaRef.current.call(`sip:${to}@${c.domain}`, {
           extraHeaders: [`X-Oto-Call-Id: ${call._id}`, `X-Oto-From: ${from}`],
           mediaConstraints: { audio: true, video: false },
-          pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require', bundlePolicy: 'max-bundle' },
+          pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require' }, // no max-bundle: FreeSWITCH SDP has no BUNDLE group (Chrome rejects it)
           rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false },
           eventHandlers: {
             peerconnection: (e) => attachRemoteAudio(e.peerconnection),
@@ -475,7 +475,7 @@ export const FsCallProvider = ({ children }) => {
     try {
       s.answer({
         mediaConstraints: { audio: true, video: false },
-        pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require', bundlePolicy: 'max-bundle' },
+        pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require' }, // no max-bundle: FreeSWITCH SDP has no BUNDLE group (Chrome rejects it)
       });
       attachRemoteAudio(s.connection);
       setCallPhaseLabel('Connecting...');
