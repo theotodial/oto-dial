@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { inboundAllowNegative, isInboundBillingActiveFor } from "./inboundBillingPolicy.js";
 import SMS from "../models/SMS.js";
 import User from "../models/User.js";
 import Subscription from "../models/Subscription.js";
@@ -373,7 +374,11 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
         messageId: String(oid),
         source: options.source ?? undefined,
       });
-      if (direction === "outbound") {
+      const inbound = direction === "inbound";
+      // pt32u: inbound SMS is billed per segment like outbound (Telnyx charges for both),
+      // but only for messages created after TELECOM_INBOUND_BILLING_START (no retroactive billing).
+      const billInbound = inbound && isInboundBillingActiveFor(options.createdAt || new Date());
+      if (direction === "outbound" || billInbound) {
         // v1 rating: per-segment credits (GSM-7 15/segment, Unicode 20/segment).
         // Legacy flat charge only applies when TELECOM_RATING_V1=false.
         const v1 = isRatingV1Enabled();
@@ -384,7 +389,7 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
           userId: uid,
           amount: -smsCredits,
           type: "sms_charge",
-          reason: "outbound_sms_send",
+          reason: inbound ? "inbound_sms_received" : "outbound_sms_send",
           smsId: oid,
           direction,
           metadata: {
@@ -396,7 +401,9 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
             previousSmsQuotaCharge: billedParts,
           },
           idempotencyKey: `sms:${String(oid)}:charge`,
-          allowNegative: false,
+          // Inbound zero-balance rule: the message is always delivered; its charge may take the
+          // balance below zero. Outbound keeps the pre-send guard + no-negative rule.
+          allowNegative: inbound && inboundAllowNegative(),
           sourceService: "smsBillingService.finalizeAfterSuccess",
         });
         if (!ledgerResult?.ok && ledgerResult?.code === "INSUFFICIENT_CREDITS") {

@@ -14,7 +14,7 @@ const CREDIT_CARDS = [
     title: 'Connected Call',
     badge: 'Usage-based',
     description:
-      'Connected outbound calls consume cloud dialer credits dynamically based on usage — VoIP billing that reflects real conversations, not a flat timer.',
+      'Connected calls — outbound and inbound — consume credits for answered talk time in 6-second increments. Inbound calls you do not answer are free; there is no connect fee on inbound.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path
@@ -30,7 +30,7 @@ const CREDIT_CARDS = [
     title: 'SMS Usage',
     badge: 'Per message',
     description:
-      'Two-way SMS from your US virtual number is metered separately from voice — virtual phone credits for messaging do not silently drain your call pool.',
+      'Two-way SMS from your US virtual number is billed per message segment from the same credit balance as calls — sent and received messages are charged the same way.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
@@ -64,7 +64,7 @@ const CREDIT_CARDS = [
 
 const PRINCIPLES = [
   '1 telecom credit is not the same as 1 minute — credits flex with real telephony usage so outbound call billing stays affordable.',
-  'Short or rejected attempts consume fewer resources; connected calls consume credits dynamically as conversations progress.',
+  'Short or rejected attempts consume fewer resources; connected inbound and outbound calls consume credits as conversations progress.',
   'Designed for cold callers and outbound teams who place hundreds of US attempts per day without surprise carrier-style surcharges.',
   'Smarter than fixed minute bundles, with fair-use billing that avoids expensive hidden telecom fee patterns common on rigid plans.',
 ];
@@ -156,7 +156,7 @@ function TelecomCreditsSection() {
               {[
                 { label: 'Outbound attempts', value: '184', sub: 'lighter usage', pct: '22%' },
                 { label: 'Connected calls', value: '46', sub: 'dynamic metering', pct: '58%' },
-                { label: 'Outbound SMS', value: '38', sub: 'per message', pct: '14%' },
+                { label: 'SMS sent & received', value: '38', sub: 'per segment', pct: '14%' },
                 { label: 'Reservations released', value: '46 / 46', sub: 'auto-released', pct: '100%' },
               ].map((row) => (
                 <div key={row.label}>

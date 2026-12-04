@@ -7,7 +7,7 @@ const FAQS = [
   },
   {
     q: 'How does telecom credit billing work?',
-    a: 'OTODIAL metered plans use telecom credits instead of pretending every event equals one minute. Outbound attempts, connected calls, reservations, and SMS each draw from the appropriate bucket so cold calling lists stay economically honest. Credits flex with outcomes: quick hang-ups skim less usage than lengthy live conversations.',
+    a: 'OTODIAL metered plans use telecom credits instead of pretending every event equals one minute. Outbound attempts, answered talk time on inbound and outbound calls (in 6-second increments), and sent and received SMS (per segment) all draw from your credit balance. Credits flex with outcomes: quick hang-ups skim less usage than lengthy live conversations.',
   },
   {
     q: 'Does OTODIAL require a VPN?',

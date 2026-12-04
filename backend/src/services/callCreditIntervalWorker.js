@@ -6,6 +6,27 @@ import {
 } from "./callCreditBillingService.js";
 import { recoverActiveCallEconomics } from "./economicRecoveryService.js";
 import { setBillingWorkerTickHint } from "./telecomBackpressureService.js";
+import { getInboundBillingStart } from "./inboundBillingPolicy.js";
+
+/**
+ * Active connected calls to bill each tick. Outbound as before; inbound (pt32u) only when
+ * answered by the user and created after TELECOM_INBOUND_BILLING_START (no retroactive billing).
+ */
+export function activeCallBillingQuery(env = process.env) {
+  const base = {
+    status: { $in: ["answered", "in-progress"] },
+    source: { $ne: BILLING_MATRIX_CALL_SOURCE },
+  };
+  const start = getInboundBillingStart(env);
+  if (!start) return { ...base, direction: "outbound" };
+  return {
+    ...base,
+    $or: [
+      { direction: "outbound" },
+      { direction: "inbound", callAnsweredAt: { $ne: null }, createdAt: { $gte: start } },
+    ],
+  };
+}
 
 const TICK_MS = Number(process.env.CALL_CREDIT_TICK_MS || 6000);
 const MAX_ACTIVE_CALLS_PER_TICK = Number(process.env.CALL_CREDIT_MAX_CALLS || 200);
@@ -38,13 +59,9 @@ export function startCallCreditIntervalWorker() {
     }
 
     try {
-      const activeCalls = await Call.find({
-        direction: "outbound",
-        status: { $in: ["answered", "in-progress"] },
-        source: { $ne: BILLING_MATRIX_CALL_SOURCE },
-      })
+      const activeCalls = await Call.find(activeCallBillingQuery())
         .select(
-          "_id user status direction callAnsweredAt callStartedAt durationCreditsCharged attemptChargedAt creditReservationHeld updatedAt"
+          "_id user status direction callAnsweredAt callStartedAt callEndedAt createdAt durationCreditsCharged attemptChargedAt creditReservationHeld updatedAt"
         )
         .sort({ updatedAt: -1 })
         .limit(MAX_ACTIVE_CALLS_PER_TICK);

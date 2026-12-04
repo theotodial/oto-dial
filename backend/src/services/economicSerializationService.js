@@ -8,6 +8,11 @@
  * always delegate to applyBillingEvent() for actual debits/credits.
  */
 
+import {
+  connectedBillingWindow,
+  inboundAllowNegative,
+  isInboundBillingActiveFor,
+} from "./inboundBillingPolicy.js";
 import { randomUUID, createHash } from "crypto";
 import mongoose from "mongoose";
 import EconomicTimeline from "../models/EconomicTimeline.js";
@@ -708,7 +713,9 @@ async function applyEconomicMutationOnce(session, params) {
         ...(payload.metadata || {}),
       },
       idempotencyKey: key,
-      allowNegative: false,
+      // Inbound zero-balance rule: an answered inbound call is never dropped for credits;
+      // its buckets are still charged (balance may go negative). Outbound keeps the old rule.
+      allowNegative: callLean.direction === "inbound" && inboundAllowNegative(),
       ...billingOpts,
     });
     if (!r.ok && r.code === "INSUFFICIENT_CREDITS") {
@@ -1044,17 +1051,19 @@ async function runIntervalBillingBatch(session, call) {
   const uid = call.user;
   const fresh = await Call.findById(cid)
     .select(
-      "user status direction callAnsweredAt callStartedAt durationCreditsCharged attemptChargedAt creditReservationHeld"
+      "user status direction callAnsweredAt callStartedAt callEndedAt createdAt durationCreditsCharged attemptChargedAt creditReservationHeld"
     )
     .session(session || null)
     .lean();
   if (!fresh) return { ok: false, code: "CALL_NOT_FOUND" };
 
-  const answeredAt = fresh.callAnsweredAt || fresh.callStartedAt;
-  const elapsedSeconds = Math.max(
-    0,
-    Math.floor((Date.now() - new Date(answeredAt).getTime()) / 1000)
-  );
+  if (fresh.direction === "inbound" && !isInboundBillingActiveFor(fresh.createdAt)) {
+    // No retroactive billing: inbound calls created before the cutover stay unbilled.
+    return { ok: true, skipped: true, reason: "inbound_billing_not_active" };
+  }
+  const window = connectedBillingWindow(fresh);
+  if (!window) return { ok: true, skipped: true, reason: "not_answered" };
+  const elapsedSeconds = window.elapsedSeconds;
   const maxIdx = maxCompletedBillableIntervalIndex(elapsedSeconds, CREDIT_RULES.connectedIntervalSeconds);
 
   let timeline = await ensureTimeline(session, uid, cid, fresh);

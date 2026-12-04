@@ -32,7 +32,7 @@ const PAGE_SEO = {
     'best calling software with free virtual number',
     'cloud phone subscription with free us number',
     'sales dialer with included us virtual number',
-    'outbound calling app with free inbound number',
+    'outbound calling app with a free US virtual number',
     'browser dialer with free phone number',
     'virtual sales phone with free us line',
     'business calling app with free phone number',
@@ -212,7 +212,7 @@ const BUNDLED_USE_CASES = [
   },
   {
     title: 'Remote & virtual sales',
-    body: 'Remote sales app, virtual sales phone, and outbound calling app with free inbound number on the same US identity.',
+    body: 'Remote sales app, virtual sales phone, and outbound calling app with a free US virtual number on the same US identity.',
     accent: 'sky',
   },
   {

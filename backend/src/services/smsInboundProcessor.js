@@ -74,6 +74,7 @@ export async function processInboundSms(payload) {
       await applySmsDeduction(userId, sms._id, messageText, {
         direction: "inbound",
         source: "webhook",
+        createdAt: sms.createdAt || new Date(),
       });
     } catch (billErr) {
       console.warn("[smsInboundProcessor] applySmsDeduction:", billErr?.message || billErr);

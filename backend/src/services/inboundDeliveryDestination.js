@@ -7,6 +7,7 @@ import User from "../models/User.js";
 import UserTelephonyCredential from "../models/UserTelephonyCredential.js";
 import { resolveInboundOwner } from "../utils/inboundOwnership.js";
 import { loadUserSubscription } from "./subscriptionService.js";
+import { evaluateInboundCallCreditGate } from "./inboundBillingPolicy.js";
 
 const SIP_HOST = "sip.telnyx.com";
 
@@ -117,6 +118,24 @@ export async function resolveInboundDeliveryDestination({
     return {
       ok: false,
       reason: "voice_disabled",
+      ownership,
+      userId,
+    };
+  }
+
+  // pt32u zero-balance rule: inbound is billed, so only ring the browser when the owner can
+  // cover at least one 6-second bucket. Otherwise the call is recorded as missed (not dropped
+  // mid-call). Fails open when the balance is unknown.
+  const creditGate = (deps?.evaluateCreditGate || evaluateInboundCallCreditGate)(sub);
+  if (!creditGate.ok) {
+    console.warn("[INBOUND BILLING] not delivering: insufficient credits", {
+      userId,
+      available: creditGate.available,
+      required: creditGate.required,
+    });
+    return {
+      ok: false,
+      reason: "insufficient_credits",
       ownership,
       userId,
     };

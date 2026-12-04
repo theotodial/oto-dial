@@ -78,7 +78,9 @@ export async function finalizeTelecomCallAccounting(callId, context = {}) {
     return { ok: true, skipped: true, reason: "not_terminal" };
   }
 
-  if (call.direction === "outbound" && isTerminalStatus(status)) {
+  // Final partial-tick catch-up for both directions (inbound gated inside the serializer by
+  // TELECOM_INBOUND_BILLING_START and callAnsweredAt; elapsed capped at callEndedAt).
+  if ((call.direction === "outbound" || call.direction === "inbound") && isTerminalStatus(status)) {
     await billConnectedDurationIntervals(call).catch(() => {});
     await stopCallDurationBilling(call._id).catch(() => {});
   }
