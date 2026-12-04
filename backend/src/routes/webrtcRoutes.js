@@ -555,8 +555,16 @@ router.get("/token", async (req, res) => {
       }
     }
 
+    // SECURITY: the shared SIP connection's password is never returned to a browser. Users without a
+    // per-user Telnyx credential get a fail-closed 503 (FreeSWITCH is the default engine).
+    if (String(process.env.TELNYX_ALLOW_SHARED_SIP_LOGIN || "").trim().toLowerCase() !== "true") {
+      return res.status(503).json({
+        error: "Calling is temporarily unavailable. Please reload the page.",
+        code: "shared_sip_login_disabled",
+      });
+    }
     const sipUsername = cleanEnvStr(process.env.TELNYX_SIP_USERNAME);
-    const sipPasswordServer = cleanEnvStr(process.env.TELNYX_SIP_PASSWORD);
+    const sipPasswordServer = null;
     const connectionId = cleanEnvStr(process.env.TELNYX_CONNECTION_ID);
 
     if (!sipUsername || !connectionId) {

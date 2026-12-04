@@ -2088,7 +2088,6 @@ export const CallProvider = ({ children }) => {
           hasCreds: !!(response.data?.credentials && response.data.credentials.sipUsername),
           hasLoginTokenField: !!response.data?.credentials?.loginToken,
           hasSipPasswordField: !!response.data?.credentials?.sipPassword,
-          viteSipPasswordEnv: !!String(import.meta.env.VITE_TELNYX_SIP_PASSWORD || '').trim(),
         });
 
         const httpOk =
@@ -2143,7 +2142,7 @@ export const CallProvider = ({ children }) => {
         const perUserCredential = creds.isolationMode === 'per_user_credential';
         const sipPassword = perUserCredential
           ? ''
-          : (creds.sipPassword || import.meta.env.VITE_TELNYX_SIP_PASSWORD || '').trim();
+          : ''; // The shared SIP password is never used or shipped in the bundle.
         // Legacy mode: prefer SIP whenever we have a password. JWT only if no SIP secret anywhere.
         const loginToken = perUserCredential
           ? creds.loginToken || null
