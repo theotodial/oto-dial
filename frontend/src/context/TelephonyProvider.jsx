@@ -38,6 +38,11 @@ export const TelephonyProvider = ({ children }) => {
         try {
           localStorage.setItem(KEY, next);
         } catch {}
+        if (typeof window !== 'undefined' && window.__otodialCallActive) {
+          // Engine changed while a call is live: switch only once the call has ended.
+          if (!retry) retry = setTimeout(() => { retry = null; check(); }, 15000);
+          return;
+        }
         setEngine(next);
       } catch {
         /* keep the cached engine on network/auth errors */

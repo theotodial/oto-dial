@@ -433,6 +433,17 @@ router.get("/token", async (req, res) => {
     if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
       return res.status(403).json({ error: "No subscription found" });
     }
+    // Telnyx WebRTC (and its Call Control charges) only for users still on the Telnyx engine
+    // (rollback list or pre-cutover). Stale tabs get a clear reload hint instead of a Telnyx login.
+    if (
+      String(process.env.FREESWITCH_BLOCK_TELNYX_TOKENS || "").trim().toLowerCase() === "true" &&
+      isFreeswitchEnabledForUser(req.userId)
+    ) {
+      return res.status(409).json({
+        error: "Calling moved to the new dialer. Please reload the page.",
+        engine: "freeswitch",
+      });
+    }
 
     const unlimitedGate = await checkUnlimitedUsageBeforeAction({
       subscriptionId: req.subscription.id,

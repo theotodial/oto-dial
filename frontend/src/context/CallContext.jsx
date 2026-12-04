@@ -542,6 +542,12 @@ export const CallProvider = ({ children }) => {
     callState === CALL_STATES.DIALING ||
     callState === CALL_STATES.CONNECTING;
   useWakeLock(isActiveCall);
+  // TelephonyProvider must never swap engines under a live call.
+  useEffect(() => {
+    try {
+      window.__otodialCallActive = callState !== CALL_STATES.IDLE;
+    } catch {}
+  }, [callState]);
 
   // Refs
   const telnyxClientRef = useRef(null);

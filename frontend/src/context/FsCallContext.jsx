@@ -91,6 +91,13 @@ export const FsCallProvider = ({ children }) => {
     setCallState(s);
   }, []);
 
+  // TelephonyProvider must never swap engines under a live call.
+  useEffect(() => {
+    try {
+      window.__otodialCallActive = callState !== CALL_STATES.IDLE;
+    } catch {}
+  }, [callState]);
+
   // Remote audio element
   useEffect(() => {
     const audio = document.createElement('audio');
