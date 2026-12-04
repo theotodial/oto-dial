@@ -396,6 +396,26 @@ router.get("/fs-credentials", async (req, res) => {
 });
 
 /**
+ * POST /api/webrtc/fs-client-log
+ * FreeSWITCH dialer timeline (answer/ICE/SDP/failure events) mirrored into the server log as
+ * [FS-CLIENT] so call setup problems can be diagnosed without the user's browser console.
+ */
+router.post("/fs-client-log", (req, res) => {
+  try {
+    const events = Array.isArray(req.body?.events) ? req.body.events.slice(-40) : [];
+    for (const ev of events) {
+      if (!ev || typeof ev !== "object") continue;
+      const clean = {};
+      for (const [k, v] of Object.entries(ev).slice(0, 12)) {
+        clean[String(k).slice(0, 40)] = typeof v === "string" ? v.slice(0, 300) : typeof v === "number" || typeof v === "boolean" || v === null ? v : String(v).slice(0, 120);
+      }
+      console.log("[FS-CLIENT]", String(req.userId), JSON.stringify(clean));
+    }
+  } catch {}
+  return res.status(204).end();
+});
+
+/**
  * GET /api/webrtc/token
  * Generates a JWT token for Telnyx WebRTC client authentication
  */

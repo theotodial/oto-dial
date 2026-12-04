@@ -26,9 +26,24 @@ function toNanpE164(raw) {
   return `+1${ten}`;
 }
 
+// Client-side call timeline, mirrored to the backend log ([FS-CLIENT]) so failures can be diagnosed
+// without the user's browser console.
+const fsLogQueue = [];
+let fsLogTimer = null;
 function fsLog(stage, fields = {}) {
   try {
     console.log('[FS DIALER]', stage, fields);
+  } catch {}
+  try {
+    fsLogQueue.push({ t: new Date().toISOString(), stage, ...fields });
+    if (fsLogQueue.length > 40) fsLogQueue.splice(0, fsLogQueue.length - 40);
+    if (!fsLogTimer) {
+      fsLogTimer = setTimeout(() => {
+        fsLogTimer = null;
+        const events = fsLogQueue.splice(0);
+        if (events.length) API.post('/api/webrtc/fs-client-log', { events }).catch(() => {});
+      }, 1500);
+    }
   } catch {}
 }
 
@@ -61,6 +76,7 @@ export const FsCallProvider = ({ children }) => {
   const notificationRef = useRef(null);
   const aliveRef = useRef(true);
   const pendingRefreshRef = useRef(false);
+  const answeringRef = useRef(false);
 
   useWakeLock(
     callState === CALL_STATES.ACTIVE ||
@@ -135,6 +151,7 @@ export const FsCallProvider = ({ children }) => {
         notificationRef.current = null;
       }
       const wasLive = callStateRef.current !== CALL_STATES.IDLE;
+      answeringRef.current = false;
       sessionRef.current = null;
       dbCallIdRef.current = null;
       setIncomingCall(null);
@@ -169,11 +186,21 @@ export const FsCallProvider = ({ children }) => {
       session.on('icecandidate', (e) => {
         if (e?.candidate?.type === 'srflx') {
           if (iceTimer) clearTimeout(iceTimer);
+          fsLog('ice_ready', { via: 'srflx', direction });
           e.ready();
         } else if (!iceTimer) {
-          iceTimer = setTimeout(() => e.ready(), 1500);
+          iceTimer = setTimeout(() => {
+            fsLog('ice_ready', { via: 'timeout', direction });
+            e.ready();
+          }, 1500);
         }
       });
+      session.on('peerconnection', () => fsLog('peerconnection', { direction }));
+      session.on('sdp', (e) => fsLog('sdp', { originator: e?.originator, type: e?.type, direction }));
+      session.on('getusermediafailed', (err) => fsLog('getusermedia_failed', { error: err?.name || err?.message || String(err) }));
+      session.on('peerconnection:setremotedescriptionfailed', (err) => fsLog('set_remote_failed', { error: err?.message || String(err) }));
+      session.on('peerconnection:createanswerfailed', (err) => fsLog('create_answer_failed', { error: err?.message || String(err) }));
+      session.on('peerconnection:createofferfailed', (err) => fsLog('create_offer_failed', { error: err?.message || String(err) }));
       session.on('progress', (e) => {
         if (direction !== 'outbound') return;
         const code = e?.response?.status_code;
@@ -183,6 +210,8 @@ export const FsCallProvider = ({ children }) => {
         else soundManager.startRingback();
       });
       session.on('accepted', () => {
+        fsLog('accepted', { direction });
+        answeringRef.current = false;
         soundManager.stopRingback();
         soundManager.stopRingtone();
         soundManager.playConnected();
@@ -198,6 +227,7 @@ export const FsCallProvider = ({ children }) => {
       session.on('failed', (e) => {
         const cause = e?.cause || '';
         const code = e?.message?.status_code;
+        fsLog('failed', { direction, cause, code: code || null, originator: e?.originator || null });
         if (direction === 'outbound' && !['Canceled', 'Terminated'].includes(cause)) {
           if (cause === 'Busy') setError('The number is busy.');
           else if (cause === 'Rejected' || code === 403 || code === 603) setError('Call was rejected.');
@@ -467,10 +497,22 @@ export const FsCallProvider = ({ children }) => {
     [attachRemoteAudio, bindSession, initializeClient, setState]
   );
 
+  // Idempotent: answer() moves the JsSIP session to ANSWERED (status 5) immediately while it gets the
+  // mic, builds the SDP and gathers ICE; a second click used to throw "Invalid status: 5" and leave the
+  // UI stuck on the incoming screen. Switch the UI to "Connecting..." at once and ignore repeat clicks.
   const answerCall = useCallback(() => {
     const s = sessionRef.current;
-    if (!s) return;
+    if (!s || s.isEnded?.()) return;
+    if (answeringRef.current || callStateRef.current !== CALL_STATES.INCOMING) {
+      fsLog('answer_ignored', { state: callStateRef.current, answering: answeringRef.current });
+      return;
+    }
+    answeringRef.current = true;
     soundManager.stopRingtone();
+    setError(null);
+    setState(CALL_STATES.CONNECTING);
+    setCallPhaseLabel('Connecting...');
+    fsLog('answer_click', {});
     const c = credsRef.current || {};
     try {
       s.answer({
@@ -478,11 +520,16 @@ export const FsCallProvider = ({ children }) => {
         pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require' }, // no max-bundle: FreeSWITCH SDP has no BUNDLE group (Chrome rejects it)
       });
       attachRemoteAudio(s.connection);
-      setCallPhaseLabel('Connecting...');
     } catch (e) {
-      setError(e?.message || 'Could not answer the call');
+      const msg = e?.message || String(e);
+      fsLog('answer_threw', { error: msg, status: e?.status ?? null });
+      if (e?.name === 'INVALID_STATE_ERROR' || /Invalid status/i.test(msg)) return; // already answering
+      answeringRef.current = false;
+      setState(CALL_STATES.INCOMING);
+      setCallPhaseLabel(null);
+      setError(msg || 'Could not answer the call');
     }
-  }, [attachRemoteAudio]);
+  }, [attachRemoteAudio, setState]);
 
   const rejectCall = useCallback(() => {
     const s = sessionRef.current;
