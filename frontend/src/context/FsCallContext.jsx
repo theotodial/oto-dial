@@ -273,6 +273,9 @@ export const FsCallProvider = ({ children }) => {
         JsSIP.debug?.disable?.('JsSIP:*');
         stopUa();
         const socket = new JsSIP.WebSocketInterface(c.wssUrl);
+        // nginx terminates TLS and proxies plain WS to FreeSWITCH; sofia rejects a Via whose
+        // transport (WSS) does not match the connection it arrived on (WS).
+        socket.via_transport = 'WS';
         const ua = new JsSIP.UA({
           sockets: [socket],
           uri: c.sipUri,
