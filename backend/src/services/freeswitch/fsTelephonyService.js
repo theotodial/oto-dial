@@ -261,10 +261,32 @@ async function onAnswered(callId, ev, direction) {
     "_id user status direction callAnsweredAt callStartedAt durationCreditsCharged attemptChargedAt creditReservationHeld billedCallEvents createdAt callEndedAt"
   );
   if (isRatingV1Enabled() && direction === "outbound") {
-    await chargeCallLifecycleEvent(latest, CALL_BILLING_EVENT.ROUTED, { sourcePath: "fs:answer", eventType: "fs.answer" });
-    await chargeCallLifecycleEvent(latest, CALL_BILLING_EVENT.ANSWERED, { sourcePath: "fs:answer", eventType: "fs.answer" });
+    await withLockRetry("routed charge", () =>
+      chargeCallLifecycleEvent(latest, CALL_BILLING_EVENT.ROUTED, { sourcePath: "fs:answer", eventType: "fs.answer" })
+    );
+    await withLockRetry("answered charge", () =>
+      chargeCallLifecycleEvent(latest, CALL_BILLING_EVENT.ANSWERED, { sourcePath: "fs:answer", eventType: "fs.answer" })
+    );
   }
-  await billConnectedDurationIntervals(latest);
+  await withLockRetry("interval billing", () => billConnectedDurationIntervals(latest));
+}
+
+
+/** Billing steps can lose the per-call economic lock to a concurrent worker; retry instead of
+ *  silently skipping (a skipped release leaves a held reservation, which blocks startup readiness). */
+async function withLockRetry(label, fn, tries = 6) {
+  let r;
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      r = await fn();
+    } catch (e) {
+      r = { ok: false, code: e?.message || String(e) };
+    }
+    if (!/lock/i.test(JSON.stringify(r?.code || r?.reason || ""))) return r;
+    await new Promise((res) => setTimeout(res, 400 * (i + 1)));
+  }
+  warn(`${label}: economic lock still busy after retries`, { result: r });
+  return r;
 }
 
 async function finalize(callId, ev, { direction, did }) {
@@ -330,7 +352,9 @@ async function finalize(callId, ev, { direction, did }) {
   } catch (e) {
     warn("terminal billing failed", { callId: String(callId), error: e?.message });
   }
-  await releaseUnusedCallReservation(call).catch((e) => warn("release failed", { error: e?.message }));
+  // Catch up every completed 6 s bucket before the timeline is finalized.
+  await withLockRetry("final interval billing", () => billConnectedDurationIntervals(call));
+  await withLockRetry("reservation release", async () => releaseUnusedCallReservation(await Call.findById(call._id)));
   await finalizeTelecomCallAccounting(call._id, {
     sourcePath: "fs:hangup",
     terminationSource: SOURCE,
