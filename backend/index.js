@@ -1,5 +1,8 @@
 // Env must load before any route/service reads process.env (see loadEnv.js — dotenv + multi-path .env).
 import "./loadEnv.js";
+import freeswitchInternalRoutes from "./src/routes/freeswitchInternal.js";
+import { startFreeswitchEngine } from "./src/services/freeswitch/fsTelephonyService.js";
+import { isFreeswitchMasterEnabled } from "./src/services/freeswitch/fsSettings.js";
 
 process.on("uncaughtException", (err) => {
   console.error("[fatal] uncaughtException:", err?.stack || err?.message || err);
@@ -487,6 +490,7 @@ const verifyTelnyxVoiceWebhook = createTelnyxWebhookVerifier({ label: "voice" })
 const verifyTelnyxSmsWebhook = createTelnyxWebhookVerifier({ label: "sms" });
 app.use(["/api/webhooks/telnyx/voice", "/webhooks/telnyx/voice"], verifyTelnyxVoiceWebhook);
 app.use(["/api/webhooks/telnyx/sms", "/webhooks/telnyx/sms", "/webhooks/telnyx"], verifyTelnyxSmsWebhook);
+app.use("/api/internal/freeswitch", freeswitchInternalRoutes);
 app.use("/api/webhooks/telnyx/voice", telnyxVoiceWebhook);
 app.use("/webhooks/telnyx/voice", telnyxVoiceWebhook);
 app.use("/api/webhooks/telnyx/sms", telnyxSmsWebhook);
@@ -837,6 +841,11 @@ async function startServer() {
       console.error("⚠️ System health service failed to start:", healthErr.message);
     }
 
+    try {
+      if (isFreeswitchMasterEnabled()) startFreeswitchEngine();
+    } catch (fsErr) {
+      console.error("⚠️ FreeSWITCH engine failed to start:", fsErr.message);
+    }
     try {
       startCallHeartbeatMonitor();
     } catch (hbErr) {

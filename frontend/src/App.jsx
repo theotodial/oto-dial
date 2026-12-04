@@ -4,7 +4,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { AppStateProvider } from './context/AppStateContext';
 import { AuthProvider } from './context/AuthContext';
 import { SubscriptionProvider } from './context/SubscriptionContext';
-import { CallProvider } from './context/CallContext';
+import { TelephonyProvider } from './context/TelephonyProvider';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppShell from './components/AppShell';
 import { ensureOtodialDebug } from './utils/otodialDebug';
@@ -63,9 +63,9 @@ function App() {
           <AppStateProvider>
             <AuthProvider>
               <SubscriptionProvider>
-                <CallProvider>
+                <TelephonyProvider>
                   <AppShell />
-                </CallProvider>
+                </TelephonyProvider>
               </SubscriptionProvider>
             </AuthProvider>
           </AppStateProvider>

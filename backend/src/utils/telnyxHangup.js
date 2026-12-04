@@ -4,6 +4,10 @@ import axios from "axios";
  * Best-effort hangup: try primary call_control_id first, then leg ids (A/B-leg mismatch).
  */
 export async function hangupTelnyxByCallDoc(callDoc, apiKey) {
+  if (callDoc?.provider === "freeswitch") {
+    const { hangupFsCall } = await import("../services/freeswitch/fsTelephonyService.js");
+    return hangupFsCall(callDoc);
+  }
   if (!apiKey || !callDoc) {
     return { ok: false, error: "missing_api_key_or_call" };
   }

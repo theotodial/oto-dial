@@ -1,4 +1,6 @@
 import express from "express";
+import { isFreeswitchEnabledForUser } from "../services/freeswitch/fsSettings.js";
+import { authorizeFsOutboundCall } from "../services/freeswitch/fsTelephonyService.js";
 import axios from "axios";
 import requireActiveSubscription from "../middleware/requireActiveSubscription.js";
 import Call from "../models/Call.js";
@@ -623,6 +625,31 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
       }
     }
 
+    // FreeSWITCH engine: authorize exactly this INVITE (callId + SIP user + to + caller ID),
+    // consumed once by the FS dialplan. No Telnyx Voice API involvement.
+    let fsOutbound = null;
+    if (
+      direction === "outbound" &&
+      req.body?.engine === "freeswitch" &&
+      isFreeswitchEnabledForUser(req.userId)
+    ) {
+      try {
+        fsOutbound = await authorizeFsOutboundCall(call);
+      } catch (fsErr) {
+        console.warn("[FS] outbound authorization failed", {
+          callId: String(call._id),
+          userId: String(req.userId),
+          error: fsErr?.message || String(fsErr),
+        });
+        await releaseUnusedCallReservation(call).catch(() => {});
+        await Call.deleteOne({ _id: call._id }).catch(() => {});
+        return res.status(fsErr?.httpStatus || 503).json({
+          success: false,
+          error: fsErr?.httpStatus ? fsErr.message : "Calling is temporarily unavailable. Please retry.",
+        });
+      }
+    }
+
     logCallFlow({
       userId: String(req.userId),
       from: normalizeThreadPhone(fromNumber),
@@ -660,7 +687,7 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
       direction,
       status: call?.status || null,
     });
-    res.json({ success: true, call });
+    res.json({ success: true, call, ...(fsOutbound ? { fsOutbound } : {}) });
   } catch (err) {
     billingTrace("callRoutes.POST /api/calls", "EXCEPTION", {
       userId: req.userId ? String(req.userId) : null,

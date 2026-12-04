@@ -1,4 +1,5 @@
 import express from "express";
+import { telephonyEngineForUser, isFreeswitchEnabledForUser, mintSipCredential } from "../services/freeswitch/fsSettings.js";
 import jwt from "jsonwebtoken";
 import axios from "axios";
 import PhoneNumber from "../models/PhoneNumber.js";
@@ -345,6 +346,54 @@ async function retrieveTelnyxConnection({ connectionId, headers }) {
     throw err;
   }
 }
+
+/**
+ * GET /api/webrtc/engine
+ * Which telephony engine this user's dialer must use: "freeswitch" (SIP over WSS to our own
+ * FreeSWITCH + Telnyx SIP trunk) or "telnyx" (legacy @telnyx/webrtc). Per-user flag.
+ */
+router.get("/engine", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  return res.json({ success: true, engine: telephonyEngineForUser(req.userId) });
+});
+
+/**
+ * GET /api/webrtc/fs-credentials
+ * Short-lived SIP credential for the FreeSWITCH WSS endpoint (username = userId).
+ */
+router.get("/fs-credentials", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    if (req.user?.mode === "campaign") {
+      return res.status(403).json({ error: "CALLING_DISABLED_FOR_PLAN" });
+    }
+    if (!isFreeswitchEnabledForUser(req.userId)) {
+      return res.status(409).json({ error: "engine_not_freeswitch", engine: "telnyx" });
+    }
+    if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
+      return res.status(403).json({ error: "No subscription found" });
+    }
+    const ownedNumbers = await listOwnedNumbersForUser(req.userId);
+    const phoneNumbers = await PhoneNumber.find({ userId: req.userId, status: "active" })
+      .select("phoneNumber")
+      .lean();
+    const callerIdNumber = phoneNumbers[0]?.phoneNumber || null;
+    const cred = mintSipCredential(req.userId);
+    return res.json({
+      success: true,
+      engine: "freeswitch",
+      credentials: {
+        ...cred,
+        callerIdNumber,
+        ownedNumbers,
+        userId: String(req.userId),
+      },
+    });
+  } catch (e) {
+    console.error("[FS] fs-credentials failed", e?.message || e);
+    return res.status(503).json({ error: "Calling is temporarily unavailable. Please retry in a moment." });
+  }
+});
 
 /**
  * GET /api/webrtc/token

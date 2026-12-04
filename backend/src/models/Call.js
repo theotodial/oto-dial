@@ -3,6 +3,13 @@ import { mongoPerformancePlugin } from "../utils/mongoPerformancePlugin.js";
 
 const callSchema = new mongoose.Schema(
   {
+    /** Telephony engine that carried the call: Telnyx WebRTC/Call Control or self-hosted FreeSWITCH. */
+    provider: { type: String, enum: ["telnyx", "freeswitch"], default: "telnyx" },
+    /** FreeSWITCH A-leg channel uuid (browser leg for outbound, trunk leg for inbound). */
+    fsCallUuid: { type: String, default: undefined },
+    /** FreeSWITCH B-leg channel uuid (trunk leg for outbound). */
+    fsBLegUuid: { type: String, default: null },
+    fsHangupCause: { type: String, default: null },
     /** Set once when the backend claims server-side inbound delivery (exactly-once transfer). */
     inboundDeliveryClaimedAt: { type: Date },
     telnyxCallControlId: {
@@ -422,6 +429,10 @@ callSchema.index({ user: 1, createdAt: -1 });
 callSchema.index({ user: 1, phoneNumber: 1, createdAt: -1 });
 callSchema.index({ user: 1, toNumber: 1, createdAt: -1 });
 callSchema.index({ user: 1, fromNumber: 1, createdAt: -1 });
+callSchema.index(
+  { fsCallUuid: 1 },
+  { unique: true, partialFilterExpression: { fsCallUuid: { $type: "string" } } }
+);
 callSchema.index(
   { telnyxCallControlId: 1 },
   {
