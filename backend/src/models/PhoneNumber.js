@@ -37,6 +37,10 @@ const phoneNumberSchema = new mongoose.Schema(
       default: null
     },
 
+    // Set when the number is released (admin release, or reconcile found it gone from Telnyx)
+    releasedAt: { type: Date, default: null },
+    releasedReason: { type: String, default: null },
+
     // Region information from Telnyx
     country: {
       type: String,

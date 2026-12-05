@@ -5,6 +5,10 @@ import Subscription from "../../models/Subscription.js";
 import PhoneNumber from "../../models/PhoneNumber.js";
 import Plan from "../../models/Plan.js";
 import getTelnyxClient from "../../services/telnyxService.js";
+import {
+  releaseNumberEverywhere,
+  reconcileNumbersWithTelnyx
+} from "../../services/telnyxNumberSyncService.js";
 import Stripe from "stripe";
 import { getCanonicalPlanPriceId } from "../../config/stripeCatalog.js";
 import {
@@ -1020,19 +1024,18 @@ router.post("/telnyx/release-number", requireAdmin, async (req, res) => {
       });
     }
 
-    // Mark as released in database
-    phoneNumber.status = "released";
-    await phoneNumber.save();
+    if (phoneNumber.status === "released" && phoneNumber.isActive === false) {
+      return res.json({ success: true, message: "Phone number already released" });
+    }
 
-    // Optionally release from Telnyx (uncomment if needed)
-    // const telnyx = getTelnyxClient();
-    // if (telnyx) {
-    //   await telnyx.phoneNumbers.delete(phoneNumber.phoneNumber);
-    // }
+    // Delete on Telnyx first (stops number billing), then mark released + refresh routing.
+    // Fails (without touching the DB) if Telnyx refuses, so we never hide a still-billed number.
+    const { telnyxDeleted } = await releaseNumberEverywhere(phoneNumber, "released_by_admin");
 
     res.json({
       success: true,
-      message: "Phone number released successfully"
+      message: "Phone number released successfully",
+      telnyxDeleted
     });
   } catch (err) {
     console.error("Release number error:", err);
@@ -1040,6 +1043,24 @@ router.post("/telnyx/release-number", requireAdmin, async (req, res) => {
       success: false,
       error: "Failed to release phone number"
     });
+  }
+});
+
+/**
+ * POST /api/admin/actions/telnyx/reconcile-numbers
+ * Body: { dryRun?: boolean, force?: boolean } — mark numbers missing from Telnyx as released.
+ */
+router.post("/telnyx/reconcile-numbers", requireAdmin, async (req, res) => {
+  try {
+    const result = await reconcileNumbersWithTelnyx({
+      dryRun: req.body?.dryRun !== false, // safe default: preview only; send {"dryRun":false} to apply
+      force: Boolean(req.body?.force),
+      log: (sev, ev, d) => console.log("[NUMBER-SYNC]", sev, ev, d)
+    });
+    res.json({ success: true, result });
+  } catch (err) {
+    console.error("Reconcile numbers error:", err);
+    res.status(500).json({ success: false, error: "Failed to reconcile numbers" });
   }
 });
 

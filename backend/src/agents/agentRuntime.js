@@ -8,6 +8,7 @@ import { webhookIntegrityAgent } from "./webhooks/webhookIntegrityAgent.js";
 import { callLifecycleAgent } from "./calls/callLifecycleAgent.js";
 import { callGlobalReconciliationJob } from "./calls/callGlobalReconciliationJob.js";
 import { liveStateSyncAgent } from "./sync/liveStateSyncAgent.js";
+import { telnyxNumberReconcileAgent } from "./sync/telnyxNumberReconcileAgent.js";
 import { deploymentSafetyAgent } from "./deployment/deploymentSafetyAgent.js";
 import { profitProtectionAgent } from "./telecom/profitProtectionAgent.js";
 import { ledgerConsistencyAgent } from "./telecom/ledgerConsistencyAgent.js";
@@ -33,6 +34,7 @@ const registeredAgents = [
   callLifecycleAgent,
   callGlobalReconciliationJob,
   liveStateSyncAgent,
+  telnyxNumberReconcileAgent,
   deploymentSafetyAgent,
   profitProtectionAgent,
   ledgerConsistencyAgent,
@@ -55,6 +57,7 @@ const AGENT_TELECOM_PRIORITY = {
   "profit-protection-agent": TELECOM_PRIORITY.LOW,
   "deployment-safety-agent": TELECOM_PRIORITY.MEDIUM,
   "live-state-sync-agent": TELECOM_PRIORITY.HIGH,
+  "telnyx-number-reconcile-agent": TELECOM_PRIORITY.LOW,
   "multi-tenant-isolation-agent": TELECOM_PRIORITY.HIGH,
   "queue-recovery-agent": TELECOM_PRIORITY.HIGH,
   "telecom-chaos-agent": TELECOM_PRIORITY.CRITICAL,
