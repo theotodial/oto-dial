@@ -23,13 +23,25 @@ function authHeaders() {
   return { Authorization: `Bearer ${key}`, Accept: "application/json" };
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** fetch with auth, timeout, and polite retry on 429/5xx (Telnyx rate-limits bursts). */
 async function telnyxFetch(path, init = {}) {
-  const res = await fetch(`${TELNYX_API}${path}`, {
-    ...init,
-    headers: { ...authHeaders(), ...(init.headers || {}) },
-    signal: AbortSignal.timeout(20_000),
-  });
-  return res;
+  let attempt = 0;
+  for (;;) {
+    attempt += 1;
+    const res = await fetch(`${TELNYX_API}${path}`, {
+      ...init,
+      headers: { ...authHeaders(), ...(init.headers || {}) },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+      const retryAfter = Number(res.headers.get("retry-after"));
+      await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 20) * 1000 : 1500 * attempt);
+      continue;
+    }
+    return res;
+  }
 }
 
 /** Full inventory as Map<e164, {id,status}>. Throws on any non-2xx / malformed response. */
@@ -154,6 +166,7 @@ export async function reconcileNumbersWithTelnyx({
   }
 
   for (const doc of missing) {
+    await sleep(Number(process.env.NUMBER_SYNC_CONFIRM_DELAY_MS || 700));
     let confirmed;
     try {
       confirmed = await lookupTelnyxNumber(doc.phoneNumber);
