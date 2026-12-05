@@ -10,6 +10,12 @@ import { sendSupportAdminReplyEmail } from "../../services/supportReplyEmailServ
 
 const router = express.Router();
 
+// Admin ticket data must never be served from a browser/proxy cache.
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
 function serializeSupportReply(reply) {
   return {
     id: reply._id,

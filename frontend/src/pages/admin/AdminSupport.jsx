@@ -75,6 +75,7 @@ export default function AdminSupport() {
   const [adminReply, setAdminReply] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [repairingSubscription, setRepairingSubscription] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
 
   const authHeaders = useMemo(
     () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('adminToken')}` } }),
@@ -92,9 +93,10 @@ export default function AdminSupport() {
     }
   }, [authHeaders]);
 
-  const fetchTickets = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const fetchTickets = useCallback(async (opts) => {
+    const silent = opts?.silent === true;
+    if (!silent) setLoading(true);
+    if (!silent) setError('');
     try {
       const params = new URLSearchParams();
       params.append('page', page);
@@ -113,6 +115,7 @@ export default function AdminSupport() {
         setTickets(response.data.tickets || []);
         setTotalPages(response.data.pagination?.pages || 1);
         setTotalTickets(response.data.pagination?.total || 0);
+        setLastUpdatedAt(new Date());
       } else {
         setError('Failed to load tickets');
       }
@@ -120,11 +123,11 @@ export default function AdminSupport() {
       if (err.response?.status === 401) {
         localStorage.removeItem('adminToken');
         navigate('/adminbobby');
-      } else {
+      } else if (!silent) {
         setError(err.response?.data?.error || 'Failed to load tickets');
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [authHeaders, filters, navigate, page]);
 
@@ -165,6 +168,24 @@ export default function AdminSupport() {
   useEffect(() => {
     if (activeTab === 'tickets') fetchTickets();
   }, [activeTab, fetchTickets]);
+
+  // Keep the list and counters live: poll while the tab is visible and refresh when the admin returns to it.
+  useEffect(() => {
+    if (activeTab !== 'tickets') return undefined;
+    const refreshNow = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      fetchTickets({ silent: true });
+      fetchStats();
+    };
+    const interval = setInterval(refreshNow, 30000);
+    document.addEventListener('visibilitychange', refreshNow);
+    window.addEventListener('focus', refreshNow);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshNow);
+      window.removeEventListener('focus', refreshNow);
+    };
+  }, [activeTab, fetchTickets, fetchStats]);
 
   useEffect(() => {
     const ticketId = searchParams.get('ticket');
@@ -301,7 +322,24 @@ export default function AdminSupport() {
               Triage tickets, view customer accounts, and resolve billing or number issues.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'tickets' && (
+              <>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {lastUpdatedAt ? `Updated ${lastUpdatedAt.toLocaleTimeString()}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    fetchTickets({ silent: true });
+                    fetchStats();
+                  }}
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700"
+                >
+                  Refresh
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => switchTab('tickets')}
