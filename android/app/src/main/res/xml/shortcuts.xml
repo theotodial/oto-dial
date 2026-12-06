@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="keypad" android:enabled="true" android:icon="@drawable/ic_shortcut_dial"
+        android:shortcutShortLabel="@string/shortcut_keypad" android:shortcutLongLabel="@string/shortcut_keypad">
+        <intent android:action="com.otodial.app.KEYPAD" android:targetPackage="com.otodial.app" android:targetClass="com.otodial.app.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="recents" android:enabled="true" android:icon="@drawable/ic_shortcut_recents"
+        android:shortcutShortLabel="@string/shortcut_recents" android:shortcutLongLabel="@string/shortcut_recents">
+        <intent android:action="com.otodial.app.OPEN_RECENTS" android:targetPackage="com.otodial.app" android:targetClass="com.otodial.app.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="message" android:enabled="true" android:icon="@drawable/ic_shortcut_message"
+        android:shortcutShortLabel="@string/shortcut_message" android:shortcutLongLabel="@string/shortcut_message">
+        <intent android:action="com.otodial.app.NEW_MESSAGE" android:targetPackage="com.otodial.app" android:targetClass="com.otodial.app.MainActivity" />
+    </shortcut>
+</shortcuts>

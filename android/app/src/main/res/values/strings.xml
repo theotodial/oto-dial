@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Otodial</string>
+    <string name="ch_incoming">Incoming calls</string>
+    <string name="ch_incoming_desc">Rings when someone calls your Otodial number</string>
+    <string name="ch_ongoing">Ongoing call</string>
+    <string name="ch_service">Line status</string>
+    <string name="ch_service_desc">Shown while Otodial stays connected to receive calls</string>
+    <string name="ch_missed">Missed calls</string>
+    <string name="incoming_text">Incoming call · %1$s</string>
+    <string name="ongoing_active">Otodial call</string>
+    <string name="ongoing_dialing">Calling…</string>
+    <string name="line_ready_title">Ready for calls</string>
+    <string name="line_ready_text">Otodial is connected and will ring for incoming calls</string>
+    <string name="missed_title">Missed call</string>
+    <string name="on_hold">On hold</string>
+    <string name="ringing">Ringing…</string>
+    <string name="call_back">Call back</string>
+    <string name="message">Message</string>
+    <string name="tile_label">Otodial</string>
+    <string name="shortcut_keypad">Keypad</string>
+    <string name="shortcut_recents">Recent calls</string>
+    <string name="shortcut_message">New message</string>
+</resources>

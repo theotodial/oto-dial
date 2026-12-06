@@ -1,0 +1,59 @@
+package com.otodial.app
+
+import android.content.Context
+
+/** Small native-side store: auth token (for push registration / decline), UI theme, keep-alive mode. */
+object Prefs {
+    private const val FILE = "otodial_native"
+    private fun sp(c: Context) = c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun authToken(c: Context): String? = sp(c).getString("auth_token", null)
+    fun setAuthToken(c: Context, token: String?) = sp(c).edit().apply {
+        if (token.isNullOrBlank()) remove("auth_token") else putString("auth_token", token)
+    }.apply()
+
+    fun fcmToken(c: Context): String? = sp(c).getString("fcm_token", null)
+    fun setFcmToken(c: Context, t: String?) = sp(c).edit().putString("fcm_token", t).apply()
+
+    fun registeredFcmToken(c: Context): String? = sp(c).getString("fcm_registered", null)
+    fun setRegisteredFcmToken(c: Context, t: String?) = sp(c).edit().putString("fcm_registered", t).apply()
+
+    /** "always" = keep a foreground service + SIP registration alive; "push" = rely on FCM. */
+    fun keepAlive(c: Context): Boolean = sp(c).getBoolean("keep_alive", !BuildConfig.HAS_FCM)
+    fun setKeepAlive(c: Context, on: Boolean) = sp(c).edit().putBoolean("keep_alive", on).apply()
+
+
+    fun vibrateOnRing(c: Context) = sp(c).getBoolean("vibrate_ring", true)
+    fun setVibrateOnRing(c: Context, on: Boolean) = sp(c).edit().putBoolean("vibrate_ring", on).apply()
+
+    fun haptics(c: Context) = sp(c).getBoolean("haptics", true)
+    fun setHaptics(c: Context, on: Boolean) = sp(c).edit().putBoolean("haptics", on).apply()
+
+    fun appLock(c: Context) = sp(c).getBoolean("app_lock", false)
+    fun setAppLock(c: Context, on: Boolean) = sp(c).edit().putBoolean("app_lock", on).apply()
+
+    /** "system" | "light" | "dark" */
+    fun themeMode(c: Context) = sp(c).getString("theme_mode", "system") ?: "system"
+    fun setThemeMode(c: Context, m: String) = sp(c).edit().putString("theme_mode", m).apply()
+
+    fun onboarded(c: Context) = sp(c).getBoolean("onboarded", false)
+    fun setOnboarded(c: Context, on: Boolean) = sp(c).edit().putBoolean("onboarded", on).apply()
+
+    fun userJson(c: Context): String? = sp(c).getString("user_json", null)
+    fun setUserJson(c: Context, j: String?) = sp(c).edit().putString("user_json", j).apply()
+
+    fun useTelecom(c: Context) = sp(c).getBoolean("use_telecom", true)
+    fun setUseTelecom(c: Context, on: Boolean) = sp(c).edit().putBoolean("use_telecom", on).apply()
+
+    /** Speed dial: digit (2-9) -> "name|number" */
+    fun speedDial(c: Context, digit: Int): String? = sp(c).getString("speed_$digit", null)
+    fun setSpeedDial(c: Context, digit: Int, v: String?) = sp(c).edit().apply { if (v == null) remove("speed_$digit") else putString("speed_$digit", v) }.apply()
+
+    fun favorites(c: Context): String = sp(c).getString("favorites", "[]") ?: "[]"
+    fun setFavorites(c: Context, json: String) = sp(c).edit().putString("favorites", json).apply()
+
+    fun lastDialed(c: Context): String? = sp(c).getString("last_dialed", null)
+    fun setLastDialed(c: Context, n: String) = sp(c).edit().putString("last_dialed", n).apply()
+
+    fun loggedIn(c: Context) = !authToken(c).isNullOrBlank()
+}

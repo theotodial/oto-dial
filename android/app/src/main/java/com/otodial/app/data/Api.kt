@@ -1,0 +1,80 @@
+package com.otodial.app.data
+
+import android.content.Context
+import com.otodial.app.BuildConfig
+import com.otodial.app.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class ApiResult(val code: Int, val json: JSONObject?, val error: String?) {
+    val ok get() = code in 200..299 && error == null
+    val offline get() = code == 0
+    val unauthorized get() = code == 401
+}
+
+/** Otodial REST client (same endpoints as the web app). */
+class Api(private val app: Context) {
+    private val base = BuildConfig.API_ORIGIN
+
+    suspend fun request(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, auth: Boolean = true): ApiResult =
+        withContext(Dispatchers.IO) {
+            try {
+                val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = minOf(timeoutMs, 12_000)
+                    readTimeout = timeoutMs
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Cache-Control", "no-store")
+                    setRequestProperty("User-Agent", "OtodialAndroid/${BuildConfig.VERSION_NAME}")
+                    if (auth) Prefs.authToken(app)?.let { setRequestProperty("Authorization", "Bearer $it") }
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        outputStream.use { it.write(body.toString().toByteArray()) }
+                    }
+                }
+                val code = conn.responseCode
+                val text = (if (code >= 400) conn.errorStream else conn.inputStream)?.bufferedReader()?.use { it.readText() } ?: ""
+                conn.disconnect()
+                val json = try { if (text.isNotBlank()) JSONObject(text) else null } catch (_: Exception) { null }
+                val err = if (code >= 400) (json?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: json?.optString("message")?.takeIf { it.isNotBlank() } ?: "Request failed ($code)") else null
+                ApiResult(code, json, err)
+            } catch (e: Exception) {
+                ApiResult(0, null, "Can't reach Otodial. Check your connection.")
+            }
+        }
+
+    private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    suspend fun login(email: String, password: String) =
+        request("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password), auth = false)
+
+    suspend fun register(name: String, email: String, password: String) =
+        request("POST", "/api/auth/register", JSONObject().put("name", name).put("email", email).put("password", password), 30_000, auth = false)
+
+    suspend fun bootstrap() = request("GET", "/api/app/bootstrap", timeoutMs = 15_000)
+    suspend fun numbers() = request("GET", "/api/numbers", timeoutMs = 15_000)
+    suspend fun calls(limit: Int = 20) = request("GET", "/api/calls?limit=$limit")
+    suspend fun deleteCall(id: String) = request("DELETE", "/api/calls/${q(id)}")
+    suspend fun contacts(page: Int) = request("GET", "/api/contacts?page=$page&limit=100")
+    suspend fun addContact(name: String, phone: String) =
+        request("POST", "/api/contacts", JSONObject().put("name", name).put("phoneNumber", phone))
+    suspend fun threads() = request("GET", "/api/messages/threads?limit=60")
+    suspend fun messages(thread: String) = request("GET", "/api/messages?thread=${q(thread)}&limit=100")
+    suspend fun markRead(phone: String) = request("POST", "/api/messages/read-state", JSONObject().put("phoneNumber", phone))
+    suspend fun unreadCounts() = request("GET", "/api/messages/unread-counts")
+    suspend fun sendSms(to: String, text: String) = request(
+        "POST", "/api/sms/send",
+        JSONObject().put("to", to).put("text", text).put("idempotencyKey", "android-${System.currentTimeMillis()}-${(1000..9999).random()}"),
+        90_000,
+    )
+}
+
+fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
