@@ -77,3 +77,12 @@ backend/otodial-*.json
 backend/scripts/billing-matrix-report.json
 backend/scripts/production-readiness-report.json
 
+
+# Worktree symlinks + Android app secrets (keystore, Firebase server key) never go to git
+node_modules
+**/fcm-service-account*.json
+**/*service-account*.json
+android/app/google-services.json
+*.keystore
+*.jks
+frontend/dist-mobile/

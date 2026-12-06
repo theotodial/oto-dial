@@ -25,10 +25,15 @@ import { finalizeTelecomCallAccounting } from "../telecomCallAccountingService.j
 import { isRatingV1Enabled, CALL_BILLING_EVENT } from "../telecomRatingEngine.js";
 import { resolveInboundOwner } from "../../utils/inboundOwnership.js";
 import { loadUserSubscription } from "../subscriptionService.js";
+import { pushToUser, userHasPushDevices, isFcmConfigured } from "../push/fcmPushService.js";
+import MobileDevice from "../../models/MobileDevice.js";
 
 const SOURCE = "freeswitch_esl";
 const DID_REALM = "otodial_did";
 const AUTH_REALM = "otodial_auth";
+// Users with a native app that can be woken by FCM; otodial_inbound.lua waits briefly for the app to
+// register before ringing (only when this flag is set, so web-only users see no change).
+const PUSH_REALM = "otodial_push";
 
 let esl = null;
 let didSyncTimer = null;
@@ -100,6 +105,52 @@ export async function syncDidOwners() {
   state.lastDidSync = { at: new Date().toISOString(), numbers: owners.size, upserts, deletes, ambiguous: dupes.size };
   if (upserts || deletes || dupes.size) log("DID owner sync", state.lastDidSync);
   return state.lastDidSync;
+}
+
+// ---------------------------------------------------------------------------
+// Native app push flags (mod_db realm otodial_push: userId -> 1)
+// ---------------------------------------------------------------------------
+export async function refreshPushFlagForUser(userId) {
+  if (!esl?.connected || !isObjectIdString(String(userId))) return;
+  const uid = String(userId);
+  const on = isFcmConfigured() && (await userHasPushDevices(uid));
+  if (on) await fsApi(`db insert/${PUSH_REALM}/${uid}/1`);
+  else await fsApi(`db delete/${PUSH_REALM}/${uid}`);
+}
+
+export async function syncPushFlags() {
+  if (!esl?.connected) return null;
+  const want = new Set();
+  if (isFcmConfigured()) {
+    const ids = await MobileDevice.distinct("user", { disabledAt: null }).catch(() => []);
+    for (const id of ids) if (id) want.add(String(id));
+  }
+  const listing = await fsApi(`db list/${PUSH_REALM}`).catch(() => "");
+  const have = new Set(listing.split(/[,\n]/).map((x) => x.trim()).filter((x) => isObjectIdString(x)));
+  let changes = 0;
+  for (const uid of want) if (!have.has(uid)) { await fsApi(`db insert/${PUSH_REALM}/${uid}/1`); changes += 1; }
+  for (const uid of have) if (!want.has(uid)) { await fsApi(`db delete/${PUSH_REALM}/${uid}`); changes += 1; }
+  if (changes) log("push flag sync", { users: want.size, changes });
+  return { users: want.size, changes };
+}
+
+/** Phone tapped Decline: reject the ringing inbound call for this user only. */
+export async function declineInboundCallForUser(uuid, userId) {
+  const call = await Call.findOne({ fsCallUuid: uuid, user: userId }).select("_id status callAnsweredAt").lean();
+  if (!call) return { ok: false, status: 404, reason: "not_found" };
+  if (call.callAnsweredAt || isTerminalStatus(call.status)) return { ok: false, status: 409, reason: "not_ringing" };
+  await fsApi(`uuid_kill ${uuid} USER_BUSY`);
+  log("inbound declined from mobile", { uuid, userId: String(userId) });
+  return { ok: true };
+}
+
+function pushCallEvent(uid, data) {
+  if (!uid || !isFcmConfigured()) return;
+  pushToUser(uid, { ...data, ts: Date.now() }, { ttlSeconds: 30, collapseKey: `call_${data.uuid}` })
+    .then((r) => {
+      if (r.devices) log("call push", { type: data.type, uuid: data.uuid, userId: String(uid), sent: r.sent, devices: r.devices });
+    })
+    .catch((e) => warn("call push failed", { error: e?.message }));
 }
 
 // ---------------------------------------------------------------------------
@@ -432,11 +483,14 @@ async function onInboundRing(ev) {
           { $set: { failReason: "inbound-delivery:insufficient_credits" } }
         );
         await fsApi(`uuid_kill ${uuid} NO_USER_RESPONSE`).catch(() => {});
+        return;
       }
     }
   } catch (e) {
     warn("inbound credit gate error (fail-open)", { error: e?.message });
   }
+  // Wake the owner's phone app (FCM). Fire-and-forget; no-op without FCM config / devices.
+  pushCallEvent(uid, { type: "incoming_call", uuid, caller: from || "", did });
 }
 
 async function handleEvent(ev) {
@@ -471,10 +525,14 @@ async function handleEvent(ev) {
 
   if (leg === "pstn_in") {
     return serialize(uuid, async () => {
-      const call = await Call.findOne({ fsCallUuid: uuid }).select("_id").lean();
+      const call = await Call.findOne({ fsCallUuid: uuid }).select("_id user").lean();
       if (!call) return;
-      if (name === "CHANNEL_ANSWER") return onAnswered(call._id, ev, "inbound");
+      if (name === "CHANNEL_ANSWER") {
+        pushCallEvent(call.user, { type: "call_cancel", uuid, reason: "answered" });
+        return onAnswered(call._id, ev, "inbound");
+      }
       if (name === "CHANNEL_HANGUP_COMPLETE") {
+        pushCallEvent(call.user, { type: "call_cancel", uuid, reason: "ended" });
         return finalize(call._id, ev, { direction: "inbound", did: v(ev, "otodial_did") });
       }
     });
@@ -510,6 +568,7 @@ export function startFreeswitchEngine({ env = process.env } = {}) {
       state.lastError = `did_sync:${e?.message}`;
       warn("DID sync failed", { error: e?.message });
     });
+    syncPushFlags().catch((e) => warn("push flag sync failed", { error: e?.message }));
   });
   esl.on("disconnected", () => warn("ESL disconnected (will reconnect)"));
   esl.on("event", (ev) => {
@@ -522,6 +581,7 @@ export function startFreeswitchEngine({ env = process.env } = {}) {
   if (!didSyncTimer) {
     didSyncTimer = setInterval(() => {
       if (esl?.connected) syncDidOwners().catch((e) => warn("DID sync failed", { error: e?.message }));
+      if (esl?.connected) syncPushFlags().catch((e) => warn("push flag sync failed", { error: e?.message }));
     }, Number(env.FREESWITCH_DID_SYNC_MS || 120000));
     didSyncTimer.unref?.();
   }
