@@ -3,6 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import API from '../api';
 import { fetchAllContacts } from '../utils/fetchAllContacts';
 import { useAuth } from '../context/AuthContext';
+import { formatPhonePretty, toDialE164 } from '../utils/phoneFormat';
+import { notifyContactsChanged, primeContactDirectory } from '../utils/contactDirectory';
+import CallerAvatar from '../components/dialer/CallerAvatar';
+import { MessageIcon, PhoneGlyph } from '../components/dialer/icons';
 
 // Helper function to generate avatar initials
 const getInitials = (name) => {
@@ -31,17 +35,6 @@ const getAvatarColor = (name) => {
   return colors[index];
 };
 
-const Avatar = ({ name, phoneNumber, size = 'w-10 h-10', className = '' }) => {
-  const displayName = name || phoneNumber || 'Unknown';
-  const initials = getInitials(displayName);
-  const colorClass = getAvatarColor(displayName);
-  
-  return (
-    <div className={`${size} ${colorClass} rounded-full flex items-center justify-center text-white font-medium text-sm flex-shrink-0 ${className}`}>
-      {initials}
-    </div>
-  );
-};
 
 const EditIcon = () => (
   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -79,6 +72,7 @@ function Contacts() {
     try {
       setLoading(true);
       const list = await fetchAllContacts();
+      primeContactDirectory(list);
 
       if (!isMountedRef.current) return;
 
@@ -111,6 +105,7 @@ function Contacts() {
       if (response.error) {
         alert(response.error);
       } else {
+        notifyContactsChanged();
         await fetchContacts();
         setEditingContact(null);
         setEditName('');
@@ -132,6 +127,7 @@ function Contacts() {
       if (response.error) {
         alert(response.error);
       } else {
+        notifyContactsChanged();
         await fetchContacts();
         setDeleteContactId(null);
       }
@@ -197,11 +193,16 @@ function Contacts() {
             <p className="text-base sm:text-lg text-gray-500 dark:text-gray-400 mb-2">
               {searchQuery ? 'No contacts found' : 'No contacts saved yet'}
             </p>
+            {!searchQuery && (
+              <p className="text-sm text-gray-400 dark:text-gray-500 max-w-xs mx-auto">
+                Type a number in the dialer and tap “Add to contacts”, or save one from your recent calls.
+              </p>
+            )}
             <button
-              onClick={() => navigate('/recents')}
+              onClick={() => navigate('/recents', { state: { tab: 'dialer' } })}
               className="mt-4 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm sm:text-base font-medium transition-colors active:scale-95"
             >
-              Go to Voice to add contacts
+              Open dialer
             </button>
           </div>
         ) : (
@@ -216,7 +217,7 @@ function Contacts() {
                 return (
                   <div key={contactId} className="p-3 sm:p-4 hover:bg-gray-50 dark:hover:bg-slate-700/50 active:bg-gray-100 dark:active:bg-slate-700 transition-colors">
                     <div className="flex items-center gap-3 sm:gap-4">
-                      <Avatar name={name} phoneNumber={phone} size="w-12 h-12 sm:w-10 sm:h-10" />
+                      <CallerAvatar name={contact.name} number={phone} size="w-12 h-12 sm:w-10 sm:h-10" />
                       <div className="flex-1 min-w-0">
                         {isEditing ? (
                           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -248,12 +249,28 @@ function Contacts() {
                         ) : (
                           <>
                             <div className="font-medium text-sm sm:text-base text-gray-900 dark:text-white truncate">{name}</div>
-                            <div className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate">{phone}</div>
+                            <div className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate tabular-nums">{formatPhonePretty(phone) || phone}</div>
                           </>
                         )}
                       </div>
                       {!isEditing && (
                         <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
+                          <button
+                            onClick={() => navigate('/recents', { state: { dial: toDialE164(phone, '+1') || phone } })}
+                            className="p-2.5 rounded-full text-white bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition-all touch-manipulation"
+                            title="Call"
+                            aria-label={`Call ${name}`}
+                          >
+                            <PhoneGlyph className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => navigate('/recents', { state: { chat: toDialE164(phone, '+1') || phone } })}
+                            className="p-2 sm:p-2.5 rounded-full text-indigo-600 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 active:scale-95 transition-all touch-manipulation"
+                            title="Message"
+                            aria-label={`Message ${name}`}
+                          >
+                            <MessageIcon className="w-5 h-5" />
+                          </button>
                           <button
                             onClick={() => handleEdit(contact)}
                             className="p-2 sm:p-2.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 active:scale-95 transition-all touch-manipulation"

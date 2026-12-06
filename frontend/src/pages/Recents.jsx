@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import API from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useCall } from '../context/CallContext';
@@ -13,8 +13,32 @@ import { OTODIAL_SMS_OUTBOUND_EVENT } from '../constants/smsOutboundEvents';
 import { loadSmsFavorites, addSmsFavorite, removeSmsFavorite } from '../utils/smsFavoritesStorage';
 import { loadArchivedPhones, archiveSmsChat, unarchiveSmsChat } from '../utils/smsChatArchiveStorage';
 import { getDialCountriesForUser, validateOutboundDestination } from '../utils/callingCountries';
-import DialCountryFlags from '../components/DialCountryFlags';
 import { fetchProjectedBalance } from '../services/projectedCreditService';
+import DialPad from '../components/dialer/DialPad';
+import CallerAvatar from '../components/dialer/CallerAvatar';
+import { formatPhonePretty, samePhone, toDialE164 } from '../utils/phoneFormat';
+import { notifyContactsChanged, primeContactDirectory } from '../utils/contactDirectory';
+import { BOOTSTRAP_PENDING_USER_ID } from '../context/AppStateContext';
+
+/** Missed = inbound that never connected. Failed = outbound that never connected. */
+const MISSED_STATUSES = new Set(['no-answer', 'no_answer', 'missed', 'canceled', 'cancelled', 'busy', 'failed', 'rejected']);
+export function classifyCallRow(call) {
+  const st = String(call?.status || '').toLowerCase();
+  const inbound = String(call?.direction || '').toLowerCase() === 'inbound';
+  const dur = Number(call?.durationSeconds || 0);
+  const notConnected = dur <= 0 && (MISSED_STATUSES.has(st) || call?.callType === 'missed');
+  if (inbound) return notConnected ? 'missed' : 'incoming';
+  if (notConnected) return st === 'busy' ? 'busy' : st === 'canceled' || st === 'cancelled' ? 'canceled' : 'failed';
+  return 'outgoing';
+}
+const CALL_ROW_LABEL = {
+  missed: 'Missed call',
+  incoming: 'Incoming',
+  outgoing: 'Outgoing',
+  busy: 'Busy',
+  canceled: 'Canceled',
+  failed: 'Not connected',
+};
 
 const ClockIcon = () => (
   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -172,6 +196,9 @@ function VoiceSubscriptionStrip() {
 
 // Avatar component
 const Avatar = ({ name, phoneNumber, size = 'w-10 h-10', className = '' }) => {
+  if (!name || /^[+\d\s()-]+$/.test(String(name))) {
+    return <CallerAvatar name={null} number={phoneNumber} size={size} className={className} />;
+  }
   const displayName = name || phoneNumber || 'Unknown';
   const initials = getInitials(displayName);
   const colorClass = getAvatarColor(displayName);
@@ -188,6 +215,7 @@ function Recents() {
   const user = auth?.user ?? null;
   const archiveUserKey = user?.id ?? user?._id ?? 'anon';
   const navigate = useNavigate();
+  const location = useLocation();
   const { subscription, usage, hydrated: subscriptionHydrated, refreshSubscription } = useSubscription();
   
   // WebRTC call context - with safe defaults
@@ -229,7 +257,13 @@ function Recents() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [userNumbers, setUserNumbers] = useState([]);
   const [dialCountryCode, setDialCountryCode] = useState('+1');
-  const subscriptionKnown = subscriptionHydrated;
+  // Only decide "no subscription" once bootstrap actually returned. Before this fix a hard load /
+  // refresh of /recents bounced every user to /dashboard (subscription was still null).
+  const subscriptionKnown =
+    subscriptionHydrated &&
+    subscription != null &&
+    Boolean(user?._id ?? user?.id) &&
+    (user?._id ?? user?.id) !== BOOTSTRAP_PENDING_USER_ID;
   const canUseService = Boolean(subscription?.id ?? subscription?._id);
   const billingUiActive = Boolean(subscription?.isActive ?? subscription?.active);
   const isManuallyEnabled = Boolean(
@@ -247,7 +281,14 @@ function Recents() {
     planName: subscription?.planName || 'No Plan',
   };
 
-  const [showDialCountryDropdown, setShowDialCountryDropdown] = useState(false);
+  const [dialNotice, setDialNotice] = useState('');
+  const [callerIdChoice, setCallerIdChoice] = useState(() => {
+    try {
+      return localStorage.getItem('otodial.callerId') || '';
+    } catch {
+      return '';
+    }
+  });
   /** True while outbound makeCall is in flight (before isInCall may update). */
   const [calling, setCalling] = useState(false);
   const isCallBusy = calling || isInCall;
@@ -347,10 +388,17 @@ function Recents() {
   const pushSubscribeAttemptedRef = useRef(false);
 
   // Simple dialer country list (shared for desktop + mobile)
-  const dialCountries = useMemo(
-    () => getDialCountriesForUser(user?.allowedCallCountries),
-    [user?.allowedCallCountries]
-  );
+  const telephonyEngine = callContext?.telephonyEngine || 'telnyx';
+  const dialCountries = useMemo(() => {
+    const list = getDialCountriesForUser(user?.allowedCallCountries);
+    // The FreeSWITCH path (default for everyone) only authorizes +1 destinations server-side,
+    // so offering other countries just produced a failed call.
+    if (telephonyEngine === 'freeswitch') {
+      const na = list.filter((c) => c.code === '+1');
+      return na.length ? na : [{ code: '+1', name: 'USA / Canada', flagCodes: ['US', 'CA'], countryCodes: ['US', 'CA'] }];
+    }
+    return list;
+  }, [user?.allowedCallCountries, telephonyEngine]);
 
   useEffect(() => {
     if (!dialCountries.some((country) => country.code === dialCountryCode)) {
@@ -728,6 +776,7 @@ function Recents() {
     if (!isMountedRef.current) return;
     try {
       const list = await fetchAllContacts();
+      primeContactDirectory(list);
       if (isMountedRef.current) setContacts(list);
     } catch (e) {
       // ignore
@@ -847,10 +896,10 @@ function Recents() {
   const getLastDialableNumber = useCallback(() => {
     const recent = filteredCalls.find((call) => {
       if (String(call?.direction || '').toLowerCase() === 'inbound') return false;
-      const value = call?.to_number || call?.toNumber || call?.phoneNumber || '';
+      const value = call?.toNumber || call?.to_number || call?.phoneNumber || '';
       return String(value).trim() !== '';
     });
-    return recent?.to_number || recent?.toNumber || recent?.phoneNumber || '';
+    return recent?.toNumber || recent?.to_number || recent?.phoneNumber || '';
   }, [filteredCalls]);
   const filteredChats = useMemo(() => {
     const archived = new Set(loadArchivedPhones(archiveUserKey).map(recentsNormPhone));
@@ -886,6 +935,9 @@ function Recents() {
         callType: call.callType || call.type,
         durationFormatted: call.durationFormatted,
         durationSeconds: call.durationSeconds,
+        status: call.status,
+        kind: classifyCallRow(call),
+        callId: String(call._id || call.id || ''),
         data: call,
       })),
       ...filteredChats.map((chat) => ({
@@ -904,20 +956,6 @@ function Recents() {
       return String(a.id).localeCompare(String(b.id));
     });
   }, [filteredCalls, filteredChats]);
-
-  // Recent contacts from call logs and chats for suggestions
-  const recentContacts = [
-    ...(calls || []).slice(0, 5).map(call => ({
-      name: call?.contactName || call?.name || 'Unknown',
-      number: call?.to_number || call?.toNumber || call?.phoneNumber || '',
-    })),
-    ...(chats || []).slice(0, 5).map(chat => ({
-      name: chat?.contactName || chat?.name || 'Unknown',
-      number: chat?.phoneNumber || chat?.phone_number || '',
-    }))
-  ].filter((contact, index, self) => 
-    index === self.findIndex(c => c.number === contact.number) && contact.number
-  );
 
   // Refresh recents only when a call ends (not on initial mount)
   const wasInCallRef = useRef(false);
@@ -1029,6 +1067,42 @@ function Recents() {
     setMobileThreadOverflowMenu(null);
   }, [selectedChat]);
 
+  const dialPeople = useMemo(() => {
+    const list = (contacts || []).map((c) => ({ name: c.name, phoneNumber: c.phoneNumber, source: 'Contact' }));
+    (calls || []).forEach((c) => {
+      const n = c.phoneNumber || c.toNumber;
+      if (n) list.push({ name: null, phoneNumber: n, source: 'Recent call' });
+    });
+    return list;
+  }, [contacts, calls]);
+
+  // Deep links from Contacts / notifications / the Android app: /recents with state {dial|chat} or ?dial=
+  useEffect(() => {
+    const st = location.state || {};
+    const qs = new URLSearchParams(location.search || '');
+    const dial = st.dial || qs.get('dial');
+    const chat = st.chat || qs.get('chat');
+    const tab = st.tab || qs.get('tab');
+    if (!dial && !chat && !tab) return;
+    if (tab === 'dialer' || tab === 'recents' || tab === 'chats') setMobileTab(tab);
+    if (dial) {
+      setPhoneNumber(String(dial).replace(/[^\d+*#]/g, ''));
+      setMobileTab('dialer');
+    }
+    if (chat) {
+      setSelectedChat(String(chat));
+      setActiveTab('chats');
+      setMobileTab('chats');
+    }
+    navigate(location.pathname, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, location.search]);
+
+  // Surface engine errors (busy, rejected, mic blocked...) on the dialer instead of losing them.
+  useEffect(() => {
+    if (callError && !isInCall) setDialNotice(String(callError));
+  }, [callError, isInCall]);
+
   if (loading) {
     return (
       <div className="h-full flex items-center justify-center">
@@ -1040,117 +1114,81 @@ function Recents() {
     );
   }
 
-  const dialpadButtons = [
-    { digit: '1', letters: '' },
-    { digit: '2', letters: 'ABC' },
-    { digit: '3', letters: 'DEF' },
-    { digit: '4', letters: 'GHI' },
-    { digit: '5', letters: 'JKL' },
-    { digit: '6', letters: 'MNO' },
-    { digit: '7', letters: 'PQRS' },
-    { digit: '8', letters: 'TUV' },
-    { digit: '9', letters: 'WXYZ' },
-    { digit: '*', letters: '' },
-    { digit: '0', letters: '+' },
-    { digit: '#', letters: '' },
-  ];
-
-
-  const handleDialpadClick = (digit) => {
-    setPhoneNumber(prev => prev + digit);
-  };
-
-  const handleBackspace = () => {
-    setPhoneNumber(prev => prev.slice(0, -1));
-  };
-
-  // Handle long press on 0 to add +
-  const handleLongPress = (digit) => {
-    if (digit === '0') {
-      setPhoneNumber(prev => prev + '+');
+  const activeCallerIds = (userNumbers || [])
+    .map((n) => n?.number || n?.phoneNumber || (typeof n === 'string' ? n : ''))
+    .filter(Boolean);
+  const selectedCallerId = activeCallerIds.includes(callerIdChoice) ? callerIdChoice : activeCallerIds[0] || '';
+  const chooseCallerId = (n) => {
+    setCallerIdChoice(n);
+    try {
+      localStorage.setItem('otodial.callerId', n);
+    } catch {
+      /* ignore */
     }
   };
 
-  // Handle paste event
-  const handlePaste = (e) => {
-    e.preventDefault();
-    const pastedText = e.clipboardData.getData('text');
-    // Clean the pasted text - allow digits, +, *, #
-    const cleanedText = pastedText.replace(/[^\d+*#]/g, '');
-    setPhoneNumber(prev => prev + cleanedText);
-  };
-
-  // Handle keyboard input for + sign
-  const handleKeyDown = (e) => {
-    if (e.key === '+') {
-      e.preventDefault();
-      setPhoneNumber(prev => prev + '+');
+  const dialBlocker = (() => {
+    if (!subscriptionKnown) return null;
+    if (!canUseService) {
+      return { message: 'Subscribe to a plan to start calling.', actionLabel: 'View plans', onAction: () => navigate('/billing') };
     }
-  };
-
-  // Format call duration from seconds to readable format
-  const formatCallDuration = (seconds) => {
-    if (!seconds || seconds === 0) return null;
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    if (mins > 0) {
-      return secs > 0 ? `${mins} min ${secs} secs` : `${mins} min${mins > 1 ? 's' : ''}`;
+    if (userNumbers.length === 0) {
+      return { message: 'Get a phone number to call from.', actionLabel: 'Get a number', onAction: () => navigate('/buy-number') };
     }
-    return `${secs} sec${secs !== 1 ? 's' : ''}`;
-  };
+    if (Number.isFinite(Number(projectedAvailableCredits)) && Number(projectedAvailableCredits) <= 0) {
+      return { message: 'You are out of credits.', actionLabel: 'Top up', onAction: () => navigate('/billing') };
+    }
+    return null;
+  })();
 
   const handleCall = async (number = null) => {
-    const autoDialNumber = !number && !phoneNumber.trim() ? getLastDialableNumber() : '';
-    const rawNumber = number || autoDialNumber || phoneNumber.trim();
-    
+    setDialNotice('');
+    const rawNumber = String(number || phoneNumber || '').trim();
     if (!rawNumber) {
-      alert('Please enter a phone number');
+      const last = getLastDialableNumber();
+      if (last) setPhoneNumber(last);
       return;
     }
-    
     if (calling || isInCall) return;
 
-    // Automatically prefix selected country code if user didn't type + code
-    const targetNumber = rawNumber.startsWith('+')
-      ? rawNumber
-      : `${dialCountryCode}${rawNumber}`;
-      
     if (!canUseService) {
-      alert('No subscription found. Subscribe to make calls.');
+      setDialNotice('No subscription found. Subscribe to make calls.');
       return;
     }
     if (Number.isFinite(Number(projectedAvailableCredits)) && Number(projectedAvailableCredits) <= 0) {
-      alert('Insufficient telecom credits. Please top up before dialing.');
+      setDialNotice('Insufficient credits. Please top up before dialing.');
       return;
     }
     if (userNumbers.length === 0) {
-      alert('You need to purchase a number first');
+      setDialNotice('You need a phone number to call from.');
+      return;
+    }
+    if (/[*#]/.test(rawNumber)) {
+      setDialNotice('Dial the number first, then use the in-call keypad for extensions (* and #).');
+      return;
+    }
+
+    // Contacts are stored as bare digits ("12068646336"); blindly prefixing +1 turned them into
+    // +112068646336 and the call failed. Normalize with the selected country instead.
+    const targetNumber = toDialE164(rawNumber, dialCountryCode);
+    const check = validateOutboundDestination(targetNumber, user?.allowedCallCountries);
+    if (!check.ok) {
+      setDialNotice(check.error);
+      return;
+    }
+    if (telephonyEngine === 'freeswitch' && !/^\+1\d{10}$/.test(targetNumber)) {
+      setDialNotice('Enter a valid US or Canada number (10 digits).');
       return;
     }
 
     if (!isMountedRef.current) return;
-    
-    // Get caller ID
-    const callerId = userNumbers?.[0]?.number || userNumbers?.[0]?.phoneNumber || userNumbers?.[0];
-
     try {
       setCalling(true);
-      const success = await webrtcMakeCall(targetNumber, callerId);
+      const success = await webrtcMakeCall(targetNumber, selectedCallerId);
       if (!isMountedRef.current) return;
-
-      if (success && !number) {
-        setPhoneNumber('');
-      }
-
-      if (!success && !isInCall) {
-        setTimeout(() => {
-          if (!callContext?.isInCall) {
-            // Error is already in context
-          }
-        }, 500);
-      }
+      if (success && !number) setPhoneNumber('');
     } catch (err) {
-      alert(err.message || 'Failed to place call');
+      setDialNotice(err?.message || 'Failed to place call');
     } finally {
       if (isMountedRef.current) setCalling(false);
     }
@@ -1283,7 +1321,8 @@ function Recents() {
   const getContactName = (phoneNumber) => {
     const norm = (n) => (n || '').replace(/\D/g, '');
     const n = norm(phoneNumber);
-    const saved = contacts.find(c => norm(c.phoneNumber) === n);
+    if (!n) return null;
+    const saved = contacts.find((c) => samePhone(c.phoneNumber, phoneNumber));
     if (saved?.name) return saved.name;
     const call = calls.find(c => norm(c.to_number || c.toNumber || c.phoneNumber) === n);
     if (call?.contactName || call?.name) return call.contactName || call.name;
@@ -1546,17 +1585,22 @@ function Recents() {
     if (!name || !num) return;
     setSavingContact(true);
     try {
-      const res = await API.post('/api/contacts', { name, phoneNumber: num });
+      const existing = contacts.find((c) => samePhone(c.phoneNumber, num));
+      const res = existing
+        ? await API.put(`/api/contacts/${existing._id || existing.id}`, { name })
+        : await API.post('/api/contacts', { name, phoneNumber: toDialE164(num, dialCountryCode) || num });
       if (res?.data?.success !== false && !res?.error) {
         await fetchContacts();
+        notifyContactsChanged();
+        showActionToast(existing ? 'Contact updated' : 'Contact saved');
         setShowSaveContactModal(false);
         setSaveContactNumber('');
         setSaveContactName('');
       } else {
-        alert(res?.data?.error || res?.error || 'Failed to save contact');
+        showActionToast(res?.data?.error || res?.error || 'Failed to save contact');
       }
     } catch (err) {
-      alert(err?.response?.data?.error || err?.message || 'Failed to save contact');
+      showActionToast(err?.response?.data?.error || err?.message || 'Failed to save contact');
     } finally {
       setSavingContact(false);
     }
@@ -1566,7 +1610,7 @@ function Recents() {
   const handleImportFromPhone = async () => {
     if (importingContacts) return;
     if (!('contacts' in navigator) || typeof navigator.contacts?.select !== 'function') {
-      alert('Import from phone is only available on supported mobile browsers (e.g. Chrome on Android).');
+      showActionToast('Import works in Chrome on Android, or in the Otodial Android app.');
       return;
     }
     setImportingContacts(true);
@@ -1587,13 +1631,14 @@ function Recents() {
       const res = await API.post('/api/contacts/import', { contacts: list });
       if (res?.data?.success !== false && !res?.error) {
         await fetchContacts();
-        alert(`Imported ${res?.data?.imported ?? list.length} contact(s). They will appear on desktop too.`);
+        notifyContactsChanged();
+        showActionToast(`Imported ${res?.data?.imported ?? list.length} contact(s)`);
       } else {
-        alert(res?.data?.error || res?.error || 'Failed to import contacts');
+        showActionToast(res?.data?.error || res?.error || 'Failed to import contacts');
       }
     } catch (err) {
       if (err?.name !== 'SecurityError' && err?.name !== 'InvalidStateError') {
-        alert(err?.message || 'Failed to import contacts. Try on a supported mobile browser.');
+        showActionToast(err?.message || 'Failed to import contacts');
       }
     } finally {
       setImportingContacts(false);
@@ -1601,19 +1646,21 @@ function Recents() {
   };
 
   // Delete a single call - wired to backend
-  const handleDeleteCall = async (callId) => {
+  const handleDeleteCall = async (rowOrCallId) => {
+    // Rows are keyed "call-<mongoId>"; the API needs the bare id (it used to 500 on every delete).
+    const callId = String(rowOrCallId || '').replace(/^call-/, '');
     if (!callId || deleting) return;
     setDeleting(true);
     try {
-      const res = await API.delete(`/api/calls/${callId}`);
+      const res = await API.delete(`/api/calls/${encodeURIComponent(callId)}`);
       if (res?.data?.success !== false && !res?.error) {
         await fetchRecents(false);
         setDeleteCallTarget(null);
       } else {
-        alert(res?.data?.error || res?.error || 'Failed to delete call');
+        showActionToast(res?.data?.error || res?.error || 'Failed to delete call');
       }
     } catch (err) {
-      alert(err?.response?.data?.error || err?.message || 'Failed to delete call');
+      showActionToast(err?.response?.data?.error || err?.message || 'Failed to delete call');
     } finally {
       setDeleting(false);
     }
@@ -1778,7 +1825,7 @@ function Recents() {
                 filteredChats.map((chat) => {
                   const phoneNumber = chat.phoneNumber || chat.phone_number || '';
                   const contactName = getContactName(phoneNumber) || chat.contactName || chat.name;
-                  const displayName = contactName || phoneNumber || 'Unknown';
+                  const displayName = contactName || formatPhonePretty(phoneNumber) || phoneNumber || 'Unknown';
                   const isSelected = selectedChat === phoneNumber;
                   const unread = getUnreadCount(phoneNumber);
                   return (
@@ -1854,7 +1901,7 @@ function Recents() {
                             <div className="absolute -bottom-0.5 -right-0.5 bg-indigo-500 rounded-full p-0.5 border border-white dark:border-slate-800">
                               <MessageIcon className="w-2.5 h-2.5 text-white" />
                             </div>
-                          ) : String(item.status || '').toLowerCase() === 'no-answer' ? (
+                          ) : item.kind === 'missed' ? (
                             <div className="absolute -bottom-0.5 -right-0.5 bg-rose-500 rounded-full p-0.5 border border-white dark:border-slate-800">
                               <PhoneMissedIcon className="w-2.5 h-2.5 text-white" />
                             </div>
@@ -1870,7 +1917,7 @@ function Recents() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-baseline justify-between gap-2 mb-0.5">
-                            <span className="font-medium text-gray-900 dark:text-white truncate text-sm">{displayName}</span>
+                            <span className={`font-medium truncate text-sm ${item.kind === 'missed' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 dark:text-white'}`}>{contactName || formatPhonePretty(phoneNumber) || 'Unknown'}</span>
                             <span className="text-[11px] text-gray-400 dark:text-gray-400 flex-shrink-0 tabular-nums">{formatDateTime(item.date)}</span>
                           </div>
                           <div className="flex items-center flex-wrap gap-x-1.5 text-[11px] text-gray-500 dark:text-gray-400">
@@ -1878,16 +1925,20 @@ function Recents() {
                               <span className="truncate">{item.lastMessage || 'SMS'}</span>
                             ) : (
                               <>
-                                <span className="font-medium text-gray-600 dark:text-gray-300">{item.direction === 'inbound' ? 'Incoming' : 'Outgoing'}</span>
-                                <span className="text-gray-300 dark:text-gray-600">·</span>
-                                <span className="tabular-nums">{item.durationFormatted || formatDuration(item.durationSeconds)}</span>
+                                <span className={`font-medium ${item.kind === 'missed' ? 'text-rose-600 dark:text-rose-400' : item.kind === 'outgoing' || item.kind === 'incoming' ? 'text-gray-600 dark:text-gray-300' : 'text-amber-600 dark:text-amber-400'}`}>{CALL_ROW_LABEL[item.kind] || 'Call'}</span>
+                                {(item.kind === 'outgoing' || item.kind === 'incoming') && (
+                                  <>
+                                    <span className="text-gray-300 dark:text-gray-600">·</span>
+                                    <span className="tabular-nums">{item.durationFormatted || formatDuration(item.durationSeconds)}</span>
+                                  </>
+                                )}
                               </>
                             )}
                           </div>
                         </div>
                       </div>
                       {isCall && (
-                        <div className="flex gap-2 mt-2 pt-2 border-t border-gray-100 dark:border-slate-700/80 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="hidden group-hover:flex group-focus-within:flex gap-2 mt-2 pt-2 border-t border-gray-100 dark:border-slate-700/80">
                           <button
                             onClick={(e) => { e.stopPropagation(); handleCall(phoneNumber); }}
                             disabled={calling || !canUseService || userNumbers.length === 0}
@@ -2120,167 +2171,42 @@ function Recents() {
         </div>
 
         {/* Right panel: dialer + in-column call UI (lg+); GlobalCallOverlay skips /recents at this width */}
-        <div className="flex w-72 flex-shrink-0 flex-col bg-gray-50 dark:bg-slate-900 border-l border-gray-200 dark:border-slate-700 min-h-0 overflow-hidden relative xl:w-80">
-            <>
+        <div className="flex w-[22rem] flex-shrink-0 flex-col bg-white dark:bg-slate-900 border-l border-gray-200 dark:border-slate-700/80 min-h-0 overflow-hidden relative xl:w-96">
           {isLgDesktopVoice && <ActiveCallChrome isDesktop dockMode />}
-          {(userNumbers.length === 0 ||
-            (subscriptionKnown && !canUseService) ||
-            (subscriptionKnown && canUseService && !subscriptionUsable)) && (
-            <div className="px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800 flex-shrink-0">
-              <p className="text-xs text-amber-700 dark:text-amber-300">
-                {subscriptionKnown && !canUseService && '⚠️ No subscription found. '}
-                {subscriptionKnown &&
-                  canUseService &&
-                  !subscriptionUsable &&
-                  'ℹ️ Subscription inactive — remaining balance available. '}
-                {userNumbers.length === 0 && '⚠️ No phone number purchased.'}
-              </p>
-            </div>
-          )}
-          <div className="px-4 py-2 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 flex-shrink-0">
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Your Number</div>
-              <div className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                {userNumbers?.[0]?.number || userNumbers?.[0]?.phoneNumber || 'None'}
-              </div>
-            </div>
-            <VoiceSubscriptionStrip
-              active={billingUiActive}
-              data={subscriptionData}
-              onOpenDetails={() => navigate('/subscription-details')}
-              variant="inline"
+          <div className="flex-1 min-h-0">
+            <DialPad
+              variant="desktop"
+                value={phoneNumber}
+                onChange={(v) => {
+                  setPhoneNumber(v);
+                  if (dialNotice) setDialNotice('');
+                }}
+                countries={dialCountries}
+                countryCode={dialCountryCode}
+                onCountryChange={setDialCountryCode}
+                callerIds={activeCallerIds}
+                callerId={selectedCallerId}
+                onCallerIdChange={chooseCallerId}
+                engineReady={Boolean(callContext?.isClientReady)}
+                credits={Number.isFinite(Number(projectedAvailableCredits)) ? projectedAvailableCredits : subscriptionData.creditsRemaining}
+                planName={subscriptionData.planName}
+                onOpenCredits={() => navigate('/subscription-details')}
+                blocker={dialBlocker}
+                notice={dialNotice}
+                onDismissNotice={() => setDialNotice('')}
+                people={dialPeople}
+                resolveName={getContactName}
+                lastDialed={getLastDialableNumber()}
+                onCall={(n) => handleCall(n)}
+                onMessage={(n) => {
+                  const e164 = toDialE164(n, dialCountryCode);
+                  handleText(e164 || n);
+                  setActiveTab('chats');
+                }}
+                onSaveContact={(n) => openSaveContactModal(toDialE164(n, dialCountryCode) || n)}
+                calling={calling}
             />
           </div>
-          <div className="px-4 py-3 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 flex-shrink-0">
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowDialCountryDropdown(!showDialCountryDropdown)}
-                  className="px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700 flex items-center gap-1.5 text-xs font-medium text-gray-900 dark:text-white"
-                >
-                  <DialCountryFlags flagCodes={dialCountries.find(c => c.code === dialCountryCode)?.flagCodes || ['US']} />
-                  <span>{dialCountryCode}</span>
-                </button>
-                {showDialCountryDropdown && (
-                  <>
-                    <div className="fixed inset-0 z-30" onClick={() => setShowDialCountryDropdown(false)} />
-                    <div className="absolute z-40 mt-2 w-40 max-h-64 overflow-y-auto bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 rounded-xl shadow-xl">
-                      {dialCountries.map(country => (
-                        <button
-                          key={country.code + country.name}
-                          type="button"
-                          onClick={() => {
-                            setDialCountryCode(country.code);
-                            setShowDialCountryDropdown(false);
-                          }}
-                          className="w-full px-3 py-2 text-left flex items-center gap-2 text-sm text-gray-900 dark:text-white hover:bg-gray-50 dark:hover:bg-slate-700"
-                        >
-                          <DialCountryFlags flagCodes={country.flagCodes} />
-                          <span className="truncate">{country.name}</span>
-                          <span className="ml-auto text-gray-400 dark:text-gray-500">{country.code}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="relative flex-1">
-                <input
-                  type="text"
-                  value={phoneNumber}
-                  onChange={(e) => {
-                    const cleaned = e.target.value.replace(/[^\d+*#]/g, '');
-                    setPhoneNumber(cleaned);
-                  }}
-                  onPaste={handlePaste}
-                  onKeyDown={(e) => {
-                    handleKeyDown(e);
-                    if (e.key === 'Enter' && (phoneNumber.trim() || getLastDialableNumber()) && !calling && canUseService && userNumbers.length > 0) handleCall();
-                  }}
-                  placeholder="Enter phone number"
-                  className="w-full text-lg font-semibold text-gray-900 dark:text-white h-10 px-3 bg-gray-50 dark:bg-slate-700 border border-gray-200 dark:border-slate-600 rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 dark:focus:ring-indigo-800 outline-none placeholder:text-gray-400 disabled:opacity-50"
-                  disabled={calling || !canUseService || userNumbers.length === 0}
-                />
-                {phoneNumber && (
-                  <button
-                    type="button"
-                    onClick={() => setPhoneNumber('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg hover:bg-gray-200 dark:hover:bg-slate-600 text-gray-500 dark:text-gray-400"
-                    aria-label="Clear number"
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            </div>
-            {phoneNumber.trim() && (
-              <div className="px-4 pb-2 flex-shrink-0">
-                <button type="button" onClick={() => openSaveContactModal()} className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium">
-                  Save to contacts
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="flex-1 overflow-y-auto p-4 min-h-0 flex flex-col justify-center">
-            <div className="grid grid-cols-3 gap-2">
-              {dialpadButtons.map((btn) => {
-                let pressTimer = null;
-                return (
-                  <button
-                    key={btn.digit}
-                    onClick={() => handleDialpadClick(btn.digit)}
-                    onMouseDown={() => { if (btn.digit === '0') pressTimer = setTimeout(() => handleLongPress('0'), 500); }}
-                    onMouseUp={() => pressTimer && clearTimeout(pressTimer)}
-                    onMouseLeave={() => pressTimer && clearTimeout(pressTimer)}
-                    onTouchStart={() => { if (btn.digit === '0') pressTimer = setTimeout(() => handleLongPress('0'), 500); }}
-                    onTouchEnd={() => pressTimer && clearTimeout(pressTimer)}
-                    disabled={calling || !canUseService || userNumbers.length === 0}
-                    className="aspect-square w-full bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700 active:bg-gray-100 dark:active:bg-slate-600 rounded-full border border-gray-200 dark:border-slate-700 transition-all active:scale-[0.96] text-gray-900 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed flex flex-col items-center justify-center"
-                  >
-                    <span className="text-2xl font-bold leading-none">{btn.digit}</span>
-                    {btn.letters && (
-                      <span className="text-[7px] font-medium text-gray-500 dark:text-gray-400 mt-0.5 leading-tight uppercase tracking-wide">{btn.letters}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex items-center justify-center gap-3 mt-3 flex-wrap">
-              <button
-                onClick={handleBackspace}
-                disabled={!phoneNumber || calling}
-                className="w-12 h-12 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 rounded-full flex items-center justify-center text-gray-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.96]"
-              >
-                <BackspaceIcon className="w-4 h-4" />
-              </button>
-              {phoneNumber.trim() && (
-                <button
-                  type="button"
-                  onClick={() => openSaveContactModal()}
-                  className="w-12 h-12 bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 text-xs font-medium"
-                  title="Save to contacts"
-                >
-                  Save
-                </button>
-              )}
-              <button
-                onClick={() => handleCall()}
-                disabled={(!phoneNumber.trim() && !getLastDialableNumber()) || calling || userNumbers.length === 0 || !canUseService}
-                className="w-12 h-12 bg-green-500 hover:bg-green-600 active:bg-green-700 text-white rounded-full flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-[0.96] shadow-sm hover:shadow-md"
-                title={phoneNumber.trim() ? 'Call' : 'Autodial last number'}
-              >
-                {calling ? (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <PhoneIcon className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-          </div>
-            </>
         </div>
       </div>
 
@@ -2635,7 +2561,7 @@ function Recents() {
                             <div className="absolute -bottom-0.5 -right-0.5 bg-indigo-500 rounded-full p-0.5 border border-white dark:border-slate-800">
                               <MessageIcon className="w-2.5 h-2.5 text-white" />
                             </div>
-                          ) : String(item.status || '').toLowerCase() === 'no-answer' ? (
+                          ) : item.kind === 'missed' ? (
                             <div className="absolute -bottom-0.5 -right-0.5 bg-rose-500 rounded-full p-0.5 border border-white dark:border-slate-800">
                               <PhoneMissedIcon className="w-2.5 h-2.5 text-white" />
                             </div>
@@ -2651,7 +2577,7 @@ function Recents() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-baseline justify-between gap-2 mb-0.5">
-                            <span className="font-medium text-gray-900 dark:text-white truncate text-sm">{displayName}</span>
+                            <span className={`font-medium truncate text-sm ${item.kind === 'missed' ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 dark:text-white'}`}>{contactName || formatPhonePretty(phoneNumber) || 'Unknown'}</span>
                             <span className="text-[11px] text-gray-400 dark:text-gray-400 flex-shrink-0 tabular-nums">{formatDateTime(item.date)}</span>
                           </div>
                           <div className="flex items-center flex-wrap gap-x-1.5 text-[11px] text-gray-500 dark:text-gray-400">
@@ -2659,9 +2585,13 @@ function Recents() {
                               <span className="truncate">{item.lastMessage || 'SMS'}</span>
                             ) : (
                               <>
-                                <span className="font-medium text-gray-600 dark:text-gray-300">{item.direction === 'inbound' ? 'Incoming' : 'Outgoing'}</span>
-                                <span className="text-gray-300 dark:text-gray-600">·</span>
-                                <span className="tabular-nums">{item.durationFormatted || formatDuration(item.durationSeconds)}</span>
+                                <span className={`font-medium ${item.kind === 'missed' ? 'text-rose-600 dark:text-rose-400' : item.kind === 'outgoing' || item.kind === 'incoming' ? 'text-gray-600 dark:text-gray-300' : 'text-amber-600 dark:text-amber-400'}`}>{CALL_ROW_LABEL[item.kind] || 'Call'}</span>
+                                {(item.kind === 'outgoing' || item.kind === 'incoming') && (
+                                  <>
+                                    <span className="text-gray-300 dark:text-gray-600">·</span>
+                                    <span className="tabular-nums">{item.durationFormatted || formatDuration(item.durationSeconds)}</span>
+                                  </>
+                                )}
                               </>
                             )}
                           </div>
@@ -2709,217 +2639,47 @@ function Recents() {
           )}
 
           {mobileTab === 'dialer' && (
-            <div className="flex flex-col h-full bg-gray-50 dark:bg-slate-900 relative min-h-0">
-              <ActiveCallChrome isDesktop={false} dockMode />
-              {/* Debug Info - Shows why calling might be blocked */}
-              {(userNumbers.length === 0 ||
-                (subscriptionKnown && !canUseService) ||
-                (subscriptionKnown && canUseService && !subscriptionUsable)) && (
-                <div className="px-4 py-2 bg-amber-50 dark:bg-amber-900/30 border-b border-amber-200 dark:border-amber-800">
-                  <p className="text-xs text-amber-700 dark:text-amber-300">
-                    {subscriptionKnown && !canUseService && '⚠️ No subscription found. '}
-                    {subscriptionKnown &&
-                      canUseService &&
-                      !subscriptionUsable &&
-                      'ℹ️ Subscription inactive — remaining balance available. '}
-                    {userNumbers.length === 0 && '⚠️ No phone number purchased.'}
-                  </p>
-                </div>
-              )}
-              
-              {/* Active Number - Shows the caller ID */}
-              <div className="px-4 py-2 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-                <div className="flex items-center justify-between">
-                  <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Your Number</div>
-                  <div className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                    {userNumbers?.[0]?.number || userNumbers?.[0]?.phoneNumber || 'None'}
-                  </div>
-                </div>
-                <VoiceSubscriptionStrip
-                  active={billingUiActive}
-                  data={subscriptionData}
-                  onOpenDetails={() => navigate('/subscription-details')}
-                  variant="inline"
-                />
-              </div>
-
-              {/* Phone Number Display with Back Button - Compact Professional Header */}
-              <div className="px-4 py-3 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-                <div className="flex items-center justify-between mb-2">
-                  <button
-                    onClick={() => setMobileTab('recents')}
-                    className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-slate-700 text-gray-600 dark:text-gray-300 flex-shrink-0 transition-all active:scale-90"
-                    title="Go back to recents"
-                  >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                  </button>
-                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">Dial Number</span>
-                  <div className="w-9" />
-                </div>
-                <div className="flex items-center gap-2">
-                  {/* Country code picker */}
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setShowDialCountryDropdown(!showDialCountryDropdown)}
-                      className="px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700 flex items-center gap-1.5 text-xs font-medium text-gray-900 dark:text-white"
-                    >
-                      <DialCountryFlags flagCodes={dialCountries.find(c => c.code === dialCountryCode)?.flagCodes || ['US']} />
-                      <span>{dialCountryCode}</span>
-                    </button>
-                    {showDialCountryDropdown && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-30"
-                          onClick={() => setShowDialCountryDropdown(false)}
-                        />
-                        <div className="absolute z-40 mt-2 w-40 max-h-64 overflow-y-auto bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 rounded-xl shadow-xl">
-                          {dialCountries.map(country => (
-                            <button
-                              key={country.code + country.name}
-                              type="button"
-                              onClick={() => {
-                                setDialCountryCode(country.code);
-                                setShowDialCountryDropdown(false);
-                              }}
-                              className="w-full px-3 py-2 text-left flex items-center gap-2 text-sm text-gray-900 dark:text-white hover:bg-gray-50 dark:hover:bg-slate-700"
-                            >
-                              <DialCountryFlags flagCodes={country.flagCodes} />
-                              <span className="truncate">{country.name}</span>
-                              <span className="ml-auto text-gray-400 dark:text-gray-500">{country.code}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                  {/* Number input */}
-                  <div className="relative flex-1">
-                    <input
-                      type="text"
-                      value={phoneNumber}
-                      onChange={(e) => {
-                        // Allow digits, +, *, #
-                        const cleaned = e.target.value.replace(/[^\d+*#]/g, '');
-                        setPhoneNumber(cleaned);
-                      }}
-                      onPaste={handlePaste}
-                      onKeyDown={(e) => {
-                        handleKeyDown(e);
-                        if (e.key === 'Enter' && (phoneNumber.trim() || getLastDialableNumber()) && !isCallBusy && canUseService && userNumbers.length > 0) {
-                          handleCall();
-                        }
-                      }}
-                      placeholder="Enter phone number"
-                      className="w-full text-lg font-semibold text-gray-900 dark:text-white h-12 px-4 text-center bg-gray-50 dark:bg-slate-700 border border-gray-200 dark:border-slate-600 rounded-xl focus:border-indigo-500 dark:focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 dark:focus:ring-indigo-800 outline-none transition-all placeholder:text-gray-400 dark:placeholder:text-gray-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                      disabled={isCallBusy || !canUseService || userNumbers.length === 0}
-                    />
-                    {phoneNumber && (
-                      <button
-                        onClick={() => setPhoneNumber('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg hover:bg-gray-200 dark:hover:bg-slate-600 text-gray-500 dark:text-gray-400 transition-all"
-                        aria-label="Clear number"
-                      >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Dialpad - Professional Mobile Design */}
-              <div className="flex-1 flex flex-col justify-center px-3 py-3 bg-gray-50 dark:bg-slate-900 overflow-hidden min-h-0">
-                <div className="w-full max-w-xs mx-auto">
-                  {/* Keypad Grid - Compact buttons with large numbers */}
-                  <div className="grid grid-cols-3 gap-2 mb-2.5">
-                    {dialpadButtons.map((btn) => {
-                      let pressTimer = null;
-                      return (
-                      <button
-                        key={btn.digit}
-                        onClick={() => handleDialpadClick(btn.digit)}
-                          onMouseDown={() => {
-                            if (btn.digit === '0') {
-                              pressTimer = setTimeout(() => {
-                                handleLongPress('0');
-                              }, 500);
-                            }
-                          }}
-                          onMouseUp={() => {
-                            if (pressTimer) clearTimeout(pressTimer);
-                          }}
-                          onMouseLeave={() => {
-                            if (pressTimer) clearTimeout(pressTimer);
-                          }}
-                          onTouchStart={() => {
-                            if (btn.digit === '0') {
-                              pressTimer = setTimeout(() => {
-                                handleLongPress('0');
-                              }, 500);
-                            }
-                          }}
-                          onTouchEnd={() => {
-                            if (pressTimer) clearTimeout(pressTimer);
-                          }}
-                        disabled={isCallBusy || !canUseService || userNumbers.length === 0}
-                          className="aspect-square w-full bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700 
-                                     active:bg-gray-100 dark:active:bg-slate-600 rounded-full border border-gray-200 dark:border-slate-700 
-                                     transition-all duration-150 active:scale-[0.96] 
-                                     text-gray-900 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed 
-                                     flex flex-col items-center justify-center"
-                        >
-                          <span className="text-2xl sm:text-3xl font-bold leading-none text-gray-900 dark:text-white">{btn.digit}</span>
-                        {btn.letters && (
-                            <span className="text-[7px] sm:text-[8px] font-medium text-gray-500 dark:text-gray-400 mt-0.5 leading-tight uppercase tracking-wide">
-                            {btn.letters}
-                          </span>
-                        )}
-                      </button>
-                      );
-                    })}
-                  </div>
-                  
-                  {/* Delete and Call buttons - Small compact round buttons */}
-                  <div className="flex items-center justify-center gap-3">
-                    <button
-                      onClick={handleBackspace}
-                      disabled={!phoneNumber || isCallBusy}
-                      className="w-12 h-12 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 
-                                 hover:bg-gray-50 dark:hover:bg-slate-700 active:bg-gray-100 dark:active:bg-slate-600 
-                                 text-gray-700 dark:text-gray-200 rounded-full flex items-center justify-center 
-                                 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.96]"
-                    >
-                      <BackspaceIcon className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleCall()}
-                      disabled={(!phoneNumber.trim() && !getLastDialableNumber()) || calling || userNumbers.length === 0 || !canUseService}
-                      className="w-12 h-12 bg-green-500 hover:bg-green-600 active:bg-green-700 
-                                 text-white rounded-full flex items-center justify-center 
-                                 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.96]
-                                 shadow-sm hover:shadow-md"
-                      title={phoneNumber.trim() ? 'Call' : 'Autodial last number'}
-                    >
-                      {calling ? (
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                      ) : (
-                        <PhoneIcon className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
+            <div className="flex flex-col h-full relative min-h-0">
+              <DialPad
+                variant="mobile"
+                value={phoneNumber}
+                onChange={(v) => {
+                  setPhoneNumber(v);
+                  if (dialNotice) setDialNotice('');
+                }}
+                countries={dialCountries}
+                countryCode={dialCountryCode}
+                onCountryChange={setDialCountryCode}
+                callerIds={activeCallerIds}
+                callerId={selectedCallerId}
+                onCallerIdChange={chooseCallerId}
+                engineReady={Boolean(callContext?.isClientReady)}
+                credits={Number.isFinite(Number(projectedAvailableCredits)) ? projectedAvailableCredits : subscriptionData.creditsRemaining}
+                planName={subscriptionData.planName}
+                onOpenCredits={() => navigate('/subscription-details')}
+                blocker={dialBlocker}
+                notice={dialNotice}
+                onDismissNotice={() => setDialNotice('')}
+                people={dialPeople}
+                resolveName={getContactName}
+                lastDialed={getLastDialableNumber()}
+                onCall={(n) => handleCall(n)}
+                onMessage={(n) => {
+                  const e164 = toDialE164(n, dialCountryCode);
+                  handleText(e164 || n);
+                  setActiveTab('chats');
+                }}
+                onSaveContact={(n) => openSaveContactModal(toDialE164(n, dialCountryCode) || n)}
+                calling={calling}
+                onBack={() => setMobileTab('recents')}
+              />
             </div>
           )}
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation - Hidden when chat is open or on dialer tab */}
-      {!selectedChat && mobileTab !== 'dialer' && <MobileBottomNav />}
+      {/* Mobile Bottom Navigation - hidden only inside an open chat thread */}
+      {!(selectedChat && mobileTab === 'chats') && <MobileBottomNav />}
 
       {/* Delete chat confirmation */}
       {deleteChatTarget && (

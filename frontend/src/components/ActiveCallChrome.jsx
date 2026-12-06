@@ -1,5 +1,7 @@
 import { useCall, CALL_STATES } from '../context/CallContext';
 import CallWindow from './CallWindow';
+import { useContactName } from '../utils/contactDirectory';
+import { formatPhonePretty } from '../utils/phoneFormat';
 
 /**
  * Shared active-call UI (expanded CallWindow + minimized banner).
@@ -19,7 +21,9 @@ export default function ActiveCallChrome({ isDesktop, dockMode = false }) {
     expandCall,
     minimizeCall,
     callPhaseLabel,
+    isOnHold,
   } = useCall();
+  const savedName = useContactName(remoteNumber);
 
   if (callState === CALL_STATES.IDLE) {
     return null;
@@ -41,6 +45,7 @@ export default function ActiveCallChrome({ isDesktop, dockMode = false }) {
       case CALL_STATES.RINGING:
         return 'Ringing...';
       case CALL_STATES.ACTIVE:
+        if (isOnHold) return 'On hold';
         return callDuration > 0 ? formatDuration(callDuration) : 'Connected';
       case CALL_STATES.HELD:
         return 'On Hold';
@@ -122,7 +127,7 @@ export default function ActiveCallChrome({ isDesktop, dockMode = false }) {
             )}
           </div>
           <div className="flex-1 min-w-0 text-left">
-            <p className="text-white font-medium text-sm truncate">{remoteNumber || 'Unknown'}</p>
+            <p className="text-white font-medium text-sm truncate">{savedName || formatPhonePretty(remoteNumber) || 'Unknown'}</p>
             <p className="text-emerald-100 text-xs">{getStatusText()}</p>
           </div>
           <span className="text-emerald-100 text-xs hidden sm:block">
@@ -184,9 +189,11 @@ export default function ActiveCallChrome({ isDesktop, dockMode = false }) {
     );
 
     if (dockMode) {
+      // In-flow bar at the top of the dialer column: the dialer stays usable underneath
+      // (the old absolute overlay blanked the whole column while minimized).
       return (
-        <div className={`${rootClass} justify-end`}>
-          <div className="w-full bg-gradient-to-r from-emerald-600 to-emerald-500 shadow-lg">{row}</div>
+        <div className="relative z-[5] flex-shrink-0 w-full bg-gradient-to-r from-emerald-600 to-emerald-500 shadow-md" data-testid="call-minimized-bar">
+          {row}
         </div>
       );
     }

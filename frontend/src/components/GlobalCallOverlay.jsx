@@ -20,7 +20,8 @@ export default function GlobalCallOverlay() {
     return () => mq.removeEventListener('change', fn);
   }, []);
 
-  if (location.pathname === '/recents' && isDesktop) {
+  // /recents and /voice both render the Voice page, which docks the call UI in its dialer column.
+  if ((location.pathname === '/recents' || location.pathname === '/voice') && isDesktop) {
     return null;
   }
 

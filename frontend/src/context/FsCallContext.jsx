@@ -14,6 +14,31 @@ import soundManager from '../utils/sounds';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { notifySubscriptionChanged } from '../utils/subscriptionSync';
 import CallContext, { CALL_STATES } from './CallContext';
+import { lookupContactName } from '../utils/contactDirectory';
+import { formatPhonePretty } from '../utils/phoneFormat';
+
+const AUDIO_OUT_KEY = 'otodial.audioOutputId';
+const AUDIO_IN_KEY = 'otodial.audioInputId';
+const readPref = (k) => {
+  try {
+    return localStorage.getItem(k) || '';
+  } catch {
+    return '';
+  }
+};
+const writePref = (k, v) => {
+  try {
+    if (v) localStorage.setItem(k, v);
+    else localStorage.removeItem(k);
+  } catch {}
+};
+/** Browser can route call audio to a chosen output (Chrome/Edge desktop; not iOS Safari). */
+const CAN_SELECT_AUDIO_OUTPUT =
+  typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+const micConstraints = (deviceId) =>
+  deviceId
+    ? { deviceId, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 
 const REMOTE_AUDIO_ID = 'otodial-fs-remote-audio';
 
@@ -51,6 +76,8 @@ export const FsCallProvider = ({ children }) => {
   const [callState, setCallState] = useState(CALL_STATES.IDLE);
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
+  const isMutedRef = useRef(false);
+  isMutedRef.current = isMuted;
   const [isOnHold, setIsOnHold] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(false);
   const [remoteNumber, setRemoteNumber] = useState('');
@@ -60,6 +87,10 @@ export const FsCallProvider = ({ children }) => {
   const [isClientReady, setIsClientReady] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [audioOutputId, setAudioOutputId] = useState(() => readPref(AUDIO_OUT_KEY));
+  const [audioInputId, setAudioInputId] = useState(() => readPref(AUDIO_IN_KEY));
+  const audioInputIdRef = useRef(audioInputId);
+  audioInputIdRef.current = audioInputId;
   const callingMode = 'webrtc';
 
   const uaRef = useRef(null);
@@ -107,6 +138,10 @@ export const FsCallProvider = ({ children }) => {
     audio.setAttribute('playsinline', 'true');
     document.body.appendChild(audio);
     audioRef.current = audio;
+    const savedOut = readPref(AUDIO_OUT_KEY);
+    if (savedOut && CAN_SELECT_AUDIO_OUTPUT) {
+      audio.setSinkId(savedOut).catch(() => writePref(AUDIO_OUT_KEY, ''));
+    }
     return () => {
       try {
         audio.srcObject = null;
@@ -269,8 +304,9 @@ export const FsCallProvider = ({ children }) => {
       soundManager.startRingtone();
       try {
         if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-          notificationRef.current = new Notification('📞 Incoming Call', {
-            body: `Call from ${caller}`,
+          const who = lookupContactName(caller) || formatPhonePretty(caller) || caller;
+          notificationRef.current = new Notification('Incoming call · Otodial', {
+            body: who,
             tag: 'otodial-incoming',
             requireInteraction: true,
           });
@@ -451,7 +487,9 @@ export const FsCallProvider = ({ children }) => {
           if (!ok) throw new Error('Failed to connect to calling service. Please try again.');
         }
         try {
-          await navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop()));
+          await navigator.mediaDevices
+            .getUserMedia({ audio: micConstraints(audioInputIdRef.current) })
+            .then((s) => s.getTracks().forEach((t) => t.stop()));
         } catch {
           throw new Error('Microphone is required to place a call. Allow access and try again.');
         }
@@ -476,7 +514,7 @@ export const FsCallProvider = ({ children }) => {
         const c = credsRef.current;
         const session = uaRef.current.call(`sip:${to}@${c.domain}`, {
           extraHeaders: [`X-Oto-Call-Id: ${call._id}`, `X-Oto-From: ${from}`],
-          mediaConstraints: { audio: true, video: false },
+          mediaConstraints: { audio: micConstraints(audioInputIdRef.current), video: false },
           pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require' }, // no max-bundle: FreeSWITCH SDP has no BUNDLE group (Chrome rejects it)
           rtcOfferConstraints: { offerToReceiveAudio: true, offerToReceiveVideo: false },
           eventHandlers: {
@@ -523,7 +561,7 @@ export const FsCallProvider = ({ children }) => {
     const c = credsRef.current || {};
     try {
       s.answer({
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: { audio: micConstraints(audioInputIdRef.current), video: false },
         pcConfig: { iceServers: c.iceServers || [], rtcpMuxPolicy: 'require' }, // no max-bundle: FreeSWITCH SDP has no BUNDLE group (Chrome rejects it)
       });
       attachRemoteAudio(s.connection);
@@ -590,6 +628,59 @@ export const FsCallProvider = ({ children }) => {
     });
   }, []);
 
+  /** List microphones / speakers (labels need mic permission, which calling already has). */
+  const listAudioDevices = useCallback(async () => {
+    try {
+      const devs = (await navigator.mediaDevices?.enumerateDevices?.()) || [];
+      const clean = (kind) =>
+        devs
+          .filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'communications')
+          .map((d, i) => ({ id: d.deviceId === 'default' ? '' : d.deviceId, label: d.label || (kind === 'audioinput' ? `Microphone ${i + 1}` : `Speaker ${i + 1}`) }));
+      return { inputs: clean('audioinput'), outputs: CAN_SELECT_AUDIO_OUTPUT ? clean('audiooutput') : [] };
+    } catch {
+      return { inputs: [], outputs: [] };
+    }
+  }, []);
+
+  const setAudioOutput = useCallback(async (deviceId) => {
+    const id = deviceId || '';
+    if (!CAN_SELECT_AUDIO_OUTPUT || !audioRef.current) return false;
+    try {
+      await audioRef.current.setSinkId(id);
+      writePref(AUDIO_OUT_KEY, id);
+      setAudioOutputId(id);
+      fsLog('audio_output_set', { custom: Boolean(id) });
+      return true;
+    } catch (e) {
+      fsLog('audio_output_failed', { error: e?.message });
+      return false;
+    }
+  }, []);
+
+  /** Switch microphone, live mid-call when a call is up (replaceTrack keeps the SIP session). */
+  const setAudioInput = useCallback(async (deviceId) => {
+    const id = deviceId || '';
+    writePref(AUDIO_IN_KEY, id);
+    setAudioInputId(id);
+    const pc = sessionRef.current?.connection;
+    if (!pc?.getSenders) return true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(id) });
+      const track = stream.getAudioTracks()[0];
+      const sender = pc.getSenders().find((x) => !x.track || x.track.kind === 'audio');
+      if (!sender || !track) return false;
+      const old = sender.track;
+      track.enabled = !isMutedRef.current;
+      await sender.replaceTrack(track);
+      if (old && old !== track) old.stop();
+      fsLog('audio_input_switched', { custom: Boolean(id) });
+      return true;
+    } catch (e) {
+      fsLog('audio_input_failed', { error: e?.message });
+      return false;
+    }
+  }, []);
+
   const sendDTMF = useCallback((digit) => {
     const s = sessionRef.current;
     soundManager.playDTMF(digit);
@@ -634,6 +725,12 @@ export const FsCallProvider = ({ children }) => {
     toggleHold,
     toggleSpeaker,
     sendDTMF,
+    canSelectAudioOutput: CAN_SELECT_AUDIO_OUTPUT,
+    audioOutputId,
+    audioInputId,
+    listAudioDevices,
+    setAudioOutput,
+    setAudioInput,
     formatDuration,
     minimizeCall,
     expandCall,

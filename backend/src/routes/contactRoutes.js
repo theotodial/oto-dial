@@ -3,6 +3,12 @@ import Contact from "../models/Contact.js";
 
 const router = express.Router();
 
+// This router is also mounted at the public /api/contact (no auth). Never touch req.user there.
+router.use((req, res, next) => {
+  if (!req.user?._id) return res.status(400).json({ success: false, error: "Sign in to manage contacts" });
+  return next();
+});
+
 /**
  * GET /api/contacts
  * Get all contacts for the authenticated user
@@ -50,12 +56,21 @@ router.get("/lookup", async (req, res) => {
     if (!digits || digits.length < 10) {
       return res.json({ success: true, contact: null });
     }
-    const contact = await Contact.findOne({
+    let contact = await Contact.findOne({
       userId: req.user._id,
       phoneNumber: digits,
     })
       .select("-__v")
       .lean();
+    if (!contact) {
+      // Saved as "2068646336" vs looked up as "12068646336" (or the reverse).
+      contact = await Contact.findOne({
+        userId: req.user._id,
+        phoneNumber: { $regex: `${digits.slice(-10)}$` },
+      })
+        .select("-__v")
+        .lean();
+    }
     return res.json({ success: true, contact: contact || null });
   } catch (err) {
     console.error("GET /contacts/lookup error:", err);
@@ -122,6 +137,58 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "Contact with this phone number already exists" });
     }
     res.status(500).json({ error: "Server error" });
+  }
+});
+
+/**
+ * POST /api/contacts/import
+ * Bulk upsert from a phone's address book (web Contact Picker / Android app).
+ * Body: { contacts: [{ name, phoneNumber }] }. Matches existing contacts on the last
+ * 10 digits so "+1 206…" and "206…" don't create duplicates; existing names are updated.
+ * (The web dialer called this route but it only existed on an unmounted router → 404.)
+ */
+router.post("/import", async (req, res) => {
+  try {
+    const list = Array.isArray(req.body?.contacts) ? req.body.contacts.slice(0, 2000) : [];
+    if (list.length === 0) {
+      return res.status(400).json({ success: false, error: "contacts array required" });
+    }
+    const existing = await Contact.find({ userId: req.user._id }).select("_id phoneNumber name").lean();
+    const byKey = new Map(existing.map((c) => [String(c.phoneNumber || "").replace(/\D/g, "").slice(-10), c]));
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+    for (const item of list) {
+      const name = String(item?.name || item?.displayName || "").trim().slice(0, 120);
+      const digits = String(item?.phoneNumber || item?.phone || item?.tel || "").replace(/\D/g, "");
+      if (!name || digits.length < 7 || digits.length > 15) {
+        skipped += 1;
+        continue;
+      }
+      const key = digits.slice(-10);
+      const hit = byKey.get(key);
+      if (hit) {
+        if (hit.name !== name) {
+          await Contact.updateOne({ _id: hit._id, userId: req.user._id }, { $set: { name } });
+          updated += 1;
+        } else {
+          skipped += 1;
+        }
+        continue;
+      }
+      try {
+        const doc = await Contact.create({ userId: req.user._id, name, phoneNumber: digits });
+        byKey.set(key, { _id: doc._id, phoneNumber: digits, name });
+        created += 1;
+      } catch (e) {
+        if (e?.code === 11000) skipped += 1;
+        else throw e;
+      }
+    }
+    return res.json({ success: true, imported: created + updated, created, updated, skipped });
+  } catch (err) {
+    console.error("POST /contacts/import error:", err);
+    res.status(500).json({ success: false, error: "Failed to import contacts" });
   }
 });
 

@@ -733,7 +733,8 @@ router.get("/", async (req, res) => {
     }
 
     const limitRaw = parseInt(req.query.limit, 10);
-    const maxLimit = thread ? 200 : 20;
+    // Recents asks for 120; the old cap of 20 silently truncated call history.
+    const maxLimit = 200;
     const limit = Number.isFinite(limitRaw)
       ? Math.min(Math.max(limitRaw, 1), maxLimit)
       : thread ? 100 : 20;
@@ -757,13 +758,14 @@ router.get("/", async (req, res) => {
       let callType = 'outgoing';
       const normalizedStatus = normalizeCallStatus(call.status);
       if (call.direction === 'inbound') {
-        if (normalizedStatus === CALL_STATES.NO_ANSWER) {
-          callType = 'incoming';
-        } else if (normalizedStatus === CALL_STATES.COMPLETED || normalizedStatus === CALL_STATES.ANSWERED) {
-          callType = 'incoming';
-        } else {
-          callType = 'incoming';
-        }
+        // Inbound that never connected is a missed call (was always reported as 'incoming').
+        callType =
+          durationSeconds <= 0 &&
+          normalizedStatus !== CALL_STATES.COMPLETED &&
+          normalizedStatus !== CALL_STATES.ANSWERED &&
+          !String(call.status || '').match(/^(in[-_]?progress|active|answered|ringing|initiated|queued)$/i)
+            ? 'missed'
+            : 'incoming';
       } else {
         if (normalizedStatus === CALL_STATES.COMPLETED || normalizedStatus === CALL_STATES.ANSWERED) {
           callType = 'outgoing';
@@ -1574,6 +1576,9 @@ router.post("/:id/answer", requireActiveSubscription, async (req, res) => {
  */
 router.delete("/:id", async (req, res) => {
   try {
+    if (!/^[a-f0-9]{24}$/i.test(String(req.params.id || ""))) {
+      return res.status(400).json({ success: false, error: "Invalid call id" });
+    }
     const call = await Call.findOneAndDelete({
       _id: req.params.id,
       user: req.userId
