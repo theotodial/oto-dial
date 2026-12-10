@@ -1,0 +1,15 @@
+import { createRequire } from "module";
+const require = createRequire("/var/www/oto-dial/backend/package.json");
+const dotenv = require("dotenv"); const WebSocket = require("ws"); const fs = require("fs");
+const env = dotenv.parse(fs.readFileSync("/var/www/oto-dial/backend/.env"));
+const clean = (s) => String(s||"").trim().replace(/^["']|["']$/g, "");
+const [label, mode, arg] = process.argv.slice(2);
+const params = mode === "jwt" ? { login_token: fs.readFileSync(arg, "utf8").trim() } : { login: clean(env.TELNYX_SIP_USERNAME), passwd: clean(env.TELNYX_SIP_PASSWORD) };
+const ws = new WebSocket("wss://rtc.telnyx.com");
+setTimeout(() => { console.log(label, "end"); ws.close(); process.exit(0); }, 28000);
+ws.on("open", () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "login", params: { ...params, userVariables: {}, loginParams: {} } })));
+ws.on("message", (m) => { const j = JSON.parse(String(m)); const p = j.params || {};
+  if (j.id === 1) console.log(label, "login:", j.result?.message || JSON.stringify(j.error));
+  if (j.method === "telnyx_rtc.invite") console.log(label, "INVITE", JSON.stringify({ caller: p.caller_id_number, callee: p.callee_id_number, headers: p.dialogParams?.custom_headers || p.custom_headers || null }));
+  if (j.id && j.method) ws.send(JSON.stringify({ jsonrpc: "2.0", id: j.id, result: { method: j.method } }));
+});

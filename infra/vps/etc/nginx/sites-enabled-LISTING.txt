@@ -1,0 +1,5 @@
+total 8
+drwxr-xr-x 2 root root 4096 Nov 19 17:03 .
+drwxr-xr-x 8 root root 4096 Nov 19 17:03 ..
+lrwxrwxrwx 1 root root   37 Nov 19 17:03 otobot-api -> /etc/nginx/sites-available/otobot-api
+lrwxrwxrwx 1 root root   34 May 14  2026 otodial -> /etc/nginx/sites-available/otodial

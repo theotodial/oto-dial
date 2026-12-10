@@ -1,0 +1,71 @@
+/opt/freeswitch-lab/conf/dialplan:
+total 80
+drwx------  5 root root  4096 Dec  4 12:23 .
+drwx------ 12 root root  4096 Dec  4 09:57 ..
+drwx------  2 root root  4096 Oct  4 14:28 default
+-rw-------  1 root root 34257 Aug 28 20:49 default.xml
+-rw-------  1 root root  2379 Aug 28 20:49 features.xml
+-rw-r--r--  1 root root  2277 Dec  3 11:35 lab_outbound.xml
+-rw-r--r--  1 root root  2279 Dec  4 12:23 lab_outbound60.xml
+-rw-r--r--  1 root root   396 Dec  4 09:57 otodial_out.xml
+drwx------  2 root root  4096 Dec  4 09:57 public
+-rw-------  1 root root  2582 Aug 28 20:49 public.xml
+drwx------  2 root root  4096 Oct  4 14:28 skinny-patterns
+-rw-------  1 root root   895 Aug 28 20:49 skinny-patterns.xml
+
+/opt/freeswitch-lab/conf/dialplan/default:
+total 40
+drwx------ 2 root root 4096 Oct  4 14:28 .
+drwx------ 5 root root 4096 Dec  4 12:23 ..
+-rw------- 1 root root  363 Aug 28 20:49 00_pizza_demo.xml
+-rw------- 1 root root 1175 Aug 28 20:49 01_Talking_Clock.xml
+-rw------- 1 root root 1464 Aug 28 20:49 01_example.com.xml
+-rw------- 1 root root  232 Aug 28 20:49 ideasip.com.noload
+-rw------- 1 root root  228 Aug 28 20:49 pulver.com.noload
+-rw------- 1 root root  240 Aug 28 20:49 sipbroker.com.noload
+-rw------- 1 root root  249 Aug 28 20:49 sipphone.com.noload
+-rw------- 1 root root  317 Aug 28 20:49 tollfreegateway.com.noload
+
+/opt/freeswitch-lab/conf/dialplan/public:
+total 20
+drwx------ 2 root root 4096 Dec  4 09:57 .
+drwx------ 5 root root 4096 Dec  4 12:23 ..
+-rw------- 1 root root  701 Aug 28 20:49 00_inbound_did.xml
+-rw-r--r-- 1 root root  894 Dec  3 11:27 00_otodial_lab_did.xml
+-rw-r--r-- 1 root root  415 Dec  4 09:57 01_otodial_did.xml
+
+/opt/freeswitch-lab/conf/dialplan/skinny-patterns:
+total 24
+drwx------ 2 root root 4096 Oct  4 14:28 .
+drwx------ 5 root root 4096 Dec  4 12:23 ..
+-rw------- 1 root root  195 Aug 28 20:49 20-Demo.xml
+-rw------- 1 root root  401 Aug 28 20:49 20-Local_extension.xml
+-rw------- 1 root root  201 Aug 28 20:49 90-External.xml
+-rw------- 1 root root  232 Aug 28 20:49 99-Default_Drop.xml
+
+/opt/freeswitch-lab/conf/scripts:
+total 32
+drwxr-xr-x  2 root root 4096 Dec  4 13:31 .
+drwx------ 12 root root 4096 Dec  4 09:57 ..
+-rw-r--r--  1 root root  145 Dec  4 13:31 lab_syncheck.lua
+-rw-r--r--  1 root root  310 Dec  4 13:30 lab_tone_echo.lua
+-rw-r--r--  1 root root  817 Dec  4 09:57 otodial_common.lua
+-rw-r--r--  1 root root 2350 Dec  4 09:57 otodial_inbound.lua
+-rw-r--r--  1 root root 3387 Dec  4 09:57 otodial_outbound.lua
+-rw-r--r--  1 root root  233 Dec  4 09:57 otodial_syncheck.lua
+
+/opt/freeswitch-lab/conf/sip_profiles:
+total 48
+drwx------  3 root root  4096 Dec  4 09:57 .
+drwx------ 12 root root  4096 Dec  4 09:57 ..
+drwx------  2 root root  4096 Dec  3 11:27 external
+-rw-------  1 root root  5297 Dec  3 09:00 external.xml
+-rw-------  1 root root 22247 Dec  3 09:00 internal.xml
+-rw-r--r--  1 root root  2268 Dec  4 09:57 webrtc.xml
+
+/opt/freeswitch-lab/conf/sip_profiles/external:
+total 16
+drwx------ 2 root root 4096 Dec  3 11:27 .
+drwx------ 3 root root 4096 Dec  4 09:57 ..
+-rw------- 1 root root 2200 Aug 28 20:49 example.xml
+-rw-r--r-- 1 root root  552 Dec  3 11:27 telnyx-lab.xml

@@ -1,0 +1,16 @@
+<!-- otodial-fs-lab inbound DID +12068646336: answer, tone, echo, 60s cap -->
+<include>
+  <extension name="otodial_lab_did">
+    <condition field="destination_number" expression="^\+?1?2068646336$">
+      <action application="set" data="org_id=lab-test-org"/>
+      <action application="set" data="user_id=lab-test-user"/>
+      <action application="set" data="lab_direction=inbound"/>
+      <action application="set" data="lab_e164_dest=+12068646336"/>
+      <action application="log" data="NOTICE LAB-INBOUND did=+12068646336 from=${caller_id_number} net=${network_addr} org_id=${org_id} user_id=${user_id} uuid=${uuid}"/>
+      <action application="answer"/>
+      <action application="sched_hangup" data="+60 ALLOTTED_TIMEOUT"/>
+      <action application="playback" data="tone_stream://%(800,200,440);loops=3"/>
+      <action application="echo"/>
+    </condition>
+  </extension>
+</include>

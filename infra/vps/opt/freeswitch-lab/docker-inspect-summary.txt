@@ -1,0 +1,13 @@
+Image=safarov/freeswitch:1.11.3
+Restart={"Name":"unless-stopped","MaximumRetryCount":0}
+NetworkMode=host
+Memory=536870912
+NanoCpus=750000000
+Healthcheck={"Test":["CMD-SHELL","/healthcheck.sh"],"Interval":15000000000,"Timeout":5000000000}
+Binds:
+  bind /opt/freeswitch-lab/secrets/fs_cli.conf -> /etc/fs_cli.conf rw=false
+  bind /opt/freeswitch-lab/conf -> /etc/freeswitch rw=true
+  bind /opt/freeswitch-lab/log -> /var/log/freeswitch rw=true
+  bind /opt/freeswitch-lab/data -> /var/lib/freeswitch rw=true
+
+Status=running health=healthy

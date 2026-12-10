@@ -1,0 +1,10 @@
+<!-- Browser (webrtc profile, authenticated) -> PSTN via the Telnyx SIP trunk. All checks in Lua. -->
+<include>
+  <context name="otodial_out">
+    <extension name="otodial_outbound">
+      <condition field="destination_number" expression="^(.+)$">
+        <action application="lua" data="/etc/freeswitch/scripts/otodial_outbound.lua"/>
+      </condition>
+    </extension>
+  </context>
+</include>

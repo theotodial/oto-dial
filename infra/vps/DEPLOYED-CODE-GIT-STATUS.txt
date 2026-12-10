@@ -1,0 +1,113 @@
+captured_at_utc=2026-12-10T16:40:39Z
+HEAD=37885d8f6bc8253489c4890cd05c07f4c185f584
+BRANCH=tenant-isolation
+STATUS:
+## tenant-isolation...origin/tenant-isolation
+?? backend/uploads/support/
+?? frontend/dist-bak-dialer-20261210-163121/
+?? frontend/dist-bak-keypad-20261206-125624/
+?? frontend/dist-bak-keypad-20261206-125641/
+?? frontend/dist-bak-perm-20261205-085000/
+?? frontend/dist-prev-20261203-133054/
+?? frontend/dist-prev-20261203-161440/
+?? frontend/dist-prev-20261204-094416/
+?? frontend/dist-prev-20261204-095838/
+?? frontend/dist-prev-20261204-105043/
+?? frontend/dist-prev-20261204-113815/
+?? frontend/dist-prev-20261204-121120/
+?? frontend/dist-prev-20261204-141453/
+?? frontend/dist-prev-20261204-165151/
+?? frontend/dist-prev-20261205-111630/
+?? frontend/dist-prev-20261206-125624/
+?? frontend/dist-prev-20261206-125641/
+?? frontend/dist-prev-20261210-163121/
+?? oto-dial/
+TRACKED MODIFIED (worktree):
+TRACKED MODIFIED (index):
+DIFF STAT:
+UNTRACKED (excluding dist backups/uploads):
+oto-dial/
+UNTRACKED TOP-LEVEL DIRS:
+?? backend/uploads/support/
+?? frontend/dist-bak-dialer-20261210-163121/
+?? frontend/dist-bak-keypad-20261206-125624/
+?? frontend/dist-bak-keypad-20261206-125641/
+?? frontend/dist-bak-perm-20261205-085000/
+?? frontend/dist-prev-20261203-133054/
+?? frontend/dist-prev-20261203-161440/
+?? frontend/dist-prev-20261204-094416/
+?? frontend/dist-prev-20261204-095838/
+?? frontend/dist-prev-20261204-105043/
+?? frontend/dist-prev-20261204-113815/
+?? frontend/dist-prev-20261204-121120/
+?? frontend/dist-prev-20261204-141453/
+?? frontend/dist-prev-20261204-165151/
+?? frontend/dist-prev-20261205-111630/
+?? frontend/dist-prev-20261206-125624/
+?? frontend/dist-prev-20261206-125641/
+?? frontend/dist-prev-20261210-163121/
+?? oto-dial/
+IGNORED? skip
+LOCAL BRANCHES:
+  fs-migration-isolation edef6b2 [origin/fs-migration-isolation] Tenant isolation + server-side +1 US/CA gate for FreeSWITCH migration
+  fs-permanent           c0ce444 Never return or bundle the shared Telnyx SIP password: /api/webrtc/token legacy path fails closed unless TELNYX_ALLOW_SHARED_SIP_LOGIN=true (and never includes sipPassword); drop VITE_TELNYX_SIP_PASSWORD fallback (pt32u)
+  main                   e3556cf [origin/main: behind 3] Use keyword-rich anchor text for Free US Virtual Number internal links.
+  numsync                bfd4254 Numbers: reconcile Telnyx inventory -> Mongo (agent every 20m, fail-closed, per-number re-confirm, mass-change cap), admin release now deletes on Telnyx + refreshes FreeSWITCH DID map, admin reconcile endpoint (dry-run default); PhoneNumber releasedAt/releasedReason (pt39u)
+  numsync2               92396fb Number sync: throttle + retry on Telnyx 429/5xx so per-number confirmation doesn't fail under rate limits (pt39u)
+* tenant-isolation       37885d8 [origin/tenant-isolation] Dialer: mobile recents rows (tap-to-expand actions), hide 0s duration, header spacing; remove dead Dialer/CallLog/CallOverlay/IncomingCallNotification/RecentChats + Recents backups (pt53u)
+STASH:
+NESTED oto-dial/ dir:
+total 332
+drwxr-xr-x 12 root root  4096 May 13  2026 .
+drwxr-xr-x 14 root root  4096 Jun 26 17:08 ..
+drwxr-xr-x  2 root root  4096 May 13  2026 .cursor
+drwxr-xr-x  7 root root  4096 May 13  2026 .git
+drwxr-xr-x  3 root root  4096 May 13  2026 .github
+-rw-r--r--  1 root root   718 May 13  2026 .gitignore
+-rw-r--r--  1 root root  3797 May 13  2026 ADMIN_LOGIN_FIX.md
+-rw-r--r--  1 root root  3366 May 13  2026 ADMIN_PANEL_COMPLETE.md
+-rw-r--r--  1 root root  8207 May 13  2026 ADMIN_PANEL_UPGRADE_COMPLETE.md
+-rw-r--r--  1 root root  3897 May 13  2026 ALL_BUGS_FIXED.md
+-rw-r--r--  1 root root  8695 May 13  2026 API_STANDARDIZATION_SUMMARY.md
+-rw-r--r--  1 root root 13456 May 13  2026 AUTHENTICATION_HARDENING.md
+-rw-r--r--  1 root root  7766 May 13  2026 BLOG_SYSTEM_COMPLETE.md
+-rw-r--r--  1 root root  5580 May 13  2026 COMPLETION_STATUS.md
+-rw-r--r--  1 root root  1974 May 13  2026 CRASH_FIXES_APPLIED.md
+-rw-r--r--  1 root root  8461 May 13  2026 DEPLOYMENT.md
+-rw-r--r--  1 root root  6148 May 13  2026 ENTERPRISE_DASHBOARD_COMPLETE.md
+-rw-r--r--  1 root root  9394 May 13  2026 ENVIRONMENT_VARIABLES_AUDIT.md
+-rw-r--r--  1 root root  5905 May 13  2026 FINAL_COMPLETION_SUMMARY.md
+-rw-r--r--  1 root root 13214 May 13  2026 FRONTEND_UX_IMPROVEMENTS.md
+-rw-r--r--  1 root root  4296 May 13  2026 GIT_SETUP.md
+-rw-r--r--  1 root root 10156 May 13  2026 GOOGLE_OAUTH_IMPLEMENTATION.md
+-rw-r--r--  1 root root   918 May 13  2026 IMPLEMENTATION_STATUS.md
+-rw-r--r--  1 root root  4071 May 13  2026 LOGO_AND_BRANDING_UPDATE.md
+-rw-r--r--  1 root root  6599 May 13  2026 PRODUCTION_CHECKLIST.md
+-rw-r--r--  1 root root  9069 May 13  2026 PRODUCTION_CLEANUP.md
+-rw-r--r--  1 root root  6702 May 13  2026 PRODUCTION_READINESS_CHECKLIST.md
+-rw-r--r--  1 root root  6809 May 13  2026 PRODUCTION_VERIFICATION_REPORT.md
+-rw-r--r--  1 root root  3229 May 13  2026 QUICK_START_DEPLOYMENT.md
+2e11805 fix: restore inbound call classification and harden routing guards
+## main...origin/main
+FRONTEND DIST DIRS:
+drwxr-xr-x 4 root root 4096 2026-12-10 16:31 /var/www/oto-dial/frontend/dist
+drwxr-xr-x 4 root root 4096 2026-12-06 12:57 /var/www/oto-dial/frontend/dist-bak-dialer-20261210-163121
+drwxr-xr-x 4 root root 4096 2026-12-05 11:16 /var/www/oto-dial/frontend/dist-bak-keypad-20261206-125624
+drwxr-xr-x 4 root root 4096 2026-12-05 11:16 /var/www/oto-dial/frontend/dist-bak-keypad-20261206-125641
+drwx------ 4 root root 4096 2026-12-04 16:51 /var/www/oto-dial/frontend/dist-bak-perm-20261205-085000
+drwxr-xr-x 4 root root 4096 2026-07-03 09:39 /var/www/oto-dial/frontend/dist-prev-20261203-133054
+drwxr-xr-x 4 root root 4096 2026-12-03 13:30 /var/www/oto-dial/frontend/dist-prev-20261203-161440
+drwxr-xr-x 4 root root 4096 2026-12-03 16:14 /var/www/oto-dial/frontend/dist-prev-20261204-094416
+drwxr-xr-x 4 root root 4096 2026-12-04 09:44 /var/www/oto-dial/frontend/dist-prev-20261204-095838
+drwxr-xr-x 4 root root 4096 2026-12-04 09:58 /var/www/oto-dial/frontend/dist-prev-20261204-105043
+drwxr-xr-x 4 root root 4096 2026-12-04 10:50 /var/www/oto-dial/frontend/dist-prev-20261204-113815
+drwxr-xr-x 4 root root 4096 2026-12-04 11:38 /var/www/oto-dial/frontend/dist-prev-20261204-121120
+drwxr-xr-x 4 root root 4096 2026-12-04 12:11 /var/www/oto-dial/frontend/dist-prev-20261204-141453
+drwxr-xr-x 4 root root 4096 2026-12-04 14:14 /var/www/oto-dial/frontend/dist-prev-20261204-165151
+drwxr-xr-x 4 root root 4096 2026-12-04 16:51 /var/www/oto-dial/frontend/dist-prev-20261205-111630
+drwxr-xr-x 4 root root 4096 2026-12-05 11:16 /var/www/oto-dial/frontend/dist-prev-20261206-125624
+drwxr-xr-x 4 root root 4096 2026-12-06 12:57 /var/www/oto-dial/frontend/dist-prev-20261206-125641
+drwxr-xr-x 4 root root 4096 2026-12-06 12:57 /var/www/oto-dial/frontend/dist-prev-20261210-163121
+PM2:
+oto-dial-backend online restarts= 195536 cwd= /var/www/oto-dial/backend script= /var/www/oto-dial/backend/index.js
+pm2-logrotate online restarts= 3 cwd= /root/.pm2/modules/pm2-logrotate/node_modules/pm2-logrotate script= /root/.pm2/modules/pm2-logrotate/node_modules/pm2-logrotate/app.js

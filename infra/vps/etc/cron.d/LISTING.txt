@@ -1,0 +1,9 @@
+total 32
+drwxr-xr-x   2 root root 4096 Dec  5 08:57 .
+drwxr-xr-x 119 root root 4096 Nov 26 06:34 ..
+-rw-r--r--   1 root root  102 Sep  3  2025 .placeholder
+-rw-r--r--   1 root root  802 Apr 16  2023 certbot
+-rw-r--r--   1 root root  188 Sep  3  2025 e2scrub_all
+-rw-r--r--   1 root root   60 Dec  5 08:57 otodial-dist-perms
+-rw-r--r--   1 root root   93 Dec  4 09:57 otodial-fs-watchdog
+-rw-r--r--   1 root root  400 May 23  2024 sysstat

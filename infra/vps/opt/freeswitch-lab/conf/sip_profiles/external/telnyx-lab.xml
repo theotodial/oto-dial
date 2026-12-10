@@ -1,0 +1,13 @@
+<!-- otodial-fs-lab: Telnyx IP-auth trunk (connection 3106732359278397321). No registration. -->
+<include>
+  <gateway name="telnyx">
+    <param name="proxy" value="sip.telnyx.com"/>
+    <param name="realm" value="sip.telnyx.com"/>
+    <param name="register" value="false"/>
+    <param name="username" value="otodial-fs-lab"/>
+    <param name="password" value="ip-auth-unused"/>
+    <param name="caller-id-in-from" value="true"/>
+    <param name="extension-in-contact" value="true"/>
+    <param name="retry-seconds" value="30"/>
+  </gateway>
+</include>

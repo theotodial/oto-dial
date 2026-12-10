@@ -1,0 +1,19 @@
+total 72
+drwxr-xr-x   2 root root 4096 Jun 23 06:46 .
+drwxr-xr-x 119 root root 4096 Nov 26 06:34 ..
+-rw-r--r--   1 root root  120 Apr 28  2022 alternatives
+-rw-r--r--   1 root root  126 Oct  3  2025 apport
+-rw-r--r--   1 root root  173 Sep 30  2025 apt
+-rw-r--r--   1 root root   91 Aug 31  2025 bootlog
+-rw-r--r--   1 root root  130 Jun 22  2020 btmp
+-rw-r--r--   1 root root   82 May 26  2018 certbot
+-rw-r--r--   1 root root  160 Jun 30  2025 chrony
+-rw-r--r--   1 root root  144 Dec 11  2025 cloud-init-base
+-rw-r--r--   1 root root  112 Apr 28  2022 dpkg
+-rw-r--r--   1 root root  329 Sep  8  2025 nginx
+-rw-r--r--   1 root root  146 Jul 14  2025 redis-server
+-rw-r--r--   1 root root  248 Feb 28  2025 rsyslog
+-rw-r--r--   1 root root  270 Feb 19  2025 ubuntu-pro-client
+-rw-r--r--   1 root root  209 May 16  2023 ufw
+-rw-r--r--   1 root root  235 Feb 18  2025 unattended-upgrades
+-rw-r--r--   1 root root  145 Jul 26  2021 wtmp

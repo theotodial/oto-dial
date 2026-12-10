@@ -1,0 +1,10 @@
+import { createRequire } from "module";
+const require = createRequire("/var/www/oto-dial/backend/package.json");
+const dotenv = require("dotenv"); const mongoose = require("mongoose"); const fs = require("fs");
+const env = dotenv.parse(fs.readFileSync("/var/www/oto-dial/backend/.env"));
+await mongoose.connect(env.MONGODB_URI || env.MONGO_URI, { serverSelectionTimeoutMS: 12000 });
+const db = mongoose.connection.db;
+const rows = await db.collection("calls").find({ $or: [{ toNumber: "+18334932923" }, { phoneNumber: "+12068646336" }, { fromNumber: "+12068646336" }] }).sort({ _id: -1 }).limit(6).toArray();
+for (const r of rows) console.log(JSON.stringify({ id: r._id, user: r.user, dir: r.direction, status: r.status, from: r.fromNumber, to: r.toNumber, phone: r.phoneNumber, src: r.source, fail: r.failReason, hc: r.hangupCause, created: r.createdAt, ccid: String(r.telnyxCallControlId||"").slice(0,20), deleted: r.deleted ?? r.isDeleted, hidden: r.hiddenFromRecents }));
+const schema = Object.keys((await db.collection("calls").findOne({ direction: "inbound", user: { $ne: null } }, { sort: { _id: -1 } })) || {}); console.log("sample inbound keys", schema.join(","));
+await mongoose.disconnect();

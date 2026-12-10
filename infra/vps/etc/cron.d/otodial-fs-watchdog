@@ -1,0 +1,1 @@
+*/2 * * * * root /usr/local/bin/otodial-fs-watchdog >> /var/log/otodial-fs-watchdog.log 2>&1

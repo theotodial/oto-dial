@@ -1,0 +1,10 @@
+import { createRequire } from "module";
+const require = createRequire("/var/www/oto-dial/backend/package.json");
+const dotenv = require("dotenv"); const mongoose = require("mongoose"); const fs = require("fs");
+const env = dotenv.parse(fs.readFileSync("/var/www/oto-dial/backend/.env"));
+await mongoose.connect(env.MONGODB_URI || env.MONGO_URI, { serverSelectionTimeoutMS: 12000 });
+const db = mongoose.connection.db; const U = new mongoose.Types.ObjectId("695fb4573925f8cf08a60ff2");
+const out = { calls: await db.collection("calls").find({ user: U }).sort({ _id: -1 }).limit(10).toArray(), subs: await db.collection("subscriptions").find({ userId: U }).toArray(), ledger: await db.collection("creditledgers").find({ $or: [{ userId: U }, { user: U }] }).sort({ _id: -1 }).limit(50).toArray(), creds: await db.collection("usertelephonycredentials").find({}).toArray() };
+fs.writeFileSync(process.argv[2], JSON.stringify(out, null, 1));
+console.log("db backup rows", out.calls.length, out.subs.length, out.ledger.length, out.creds.length);
+await mongoose.disconnect();

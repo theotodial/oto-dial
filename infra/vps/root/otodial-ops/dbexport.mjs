@@ -1,0 +1,13 @@
+import { createRequire } from "module";
+const require = createRequire("/var/www/oto-dial/backend/package.json");
+const dotenv = require("dotenv"); const mongoose = require("mongoose"); const fs = require("fs");
+const env = dotenv.parse(fs.readFileSync("/var/www/oto-dial/backend/.env"));
+await mongoose.connect(env.MONGODB_URI || env.MONGO_URI, { serverSelectionTimeoutMS: 12000 });
+const db = mongoose.connection.db; const out = process.argv[2];
+const pn = await db.collection("phonenumbers").find({}).toArray();
+fs.writeFileSync(out + "/db-phonenumbers.json", JSON.stringify(pn, null, 1));
+fs.writeFileSync(out + "/db-usertelephonycredentials.json", JSON.stringify(await db.collection("usertelephonycredentials").find({}).toArray(), null, 1));
+const ids = [...new Set(pn.map(p => String(p.userId)))].filter(Boolean).map(i => new mongoose.Types.ObjectId(i));
+fs.writeFileSync(out + "/db-users-owning-numbers.json", JSON.stringify(await db.collection("users").find({ _id: { $in: ids } }, { projection: { email: 1, status: 1, role: 1, mode: 1 } }).toArray(), null, 1));
+console.log("db export: phonenumbers", pn.length, "users", ids.length, "creds", await db.collection("usertelephonycredentials").countDocuments());
+await mongoose.disconnect();

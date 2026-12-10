@@ -1,0 +1,12 @@
+import { createRequire } from "module";
+const require = createRequire("/var/www/oto-dial/backend/package.json");
+const dotenv = require("dotenv"); const WebSocket = require("ws");
+const env = dotenv.parse(require("fs").readFileSync("/var/www/oto-dial/backend/.env"));
+const clean = (s) => String(s||"").trim().replace(/^["']|["']$/g, "");
+const login = clean(env.TELNYX_SIP_USERNAME), passwd = clean(env.TELNYX_SIP_PASSWORD);
+console.log("login user:", login, "pwlen:", passwd.length);
+const ws = new WebSocket("wss://rtc.telnyx.com");
+const t = setTimeout(() => { console.log("timeout"); process.exit(2); }, 12000);
+ws.on("open", () => ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "login", params: { login, passwd, userVariables: {}, loginParams: {} } })));
+ws.on("message", (m) => { const s = String(m); console.log("<<", s.slice(0, 300)); if (s.includes('"id":1') ) { setTimeout(()=>{ ws.close(); clearTimeout(t); process.exit(0); }, 1500); } });
+ws.on("error", (e) => { console.log("ws error", e.message); process.exit(3); });

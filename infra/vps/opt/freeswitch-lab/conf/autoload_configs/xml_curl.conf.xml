@@ -1,0 +1,12 @@
+<configuration name="xml_curl.conf" description="Otodial directory via backend">
+  <bindings>
+    <binding name="otodial_directory">
+      <!-- token is rendered at deploy time from /opt/freeswitch-lab/secrets/xml_curl_token (loopback only) -->
+      <param name="gateway-url" value="http://127.0.0.1:5000/api/internal/freeswitch/directory?token=__XML_CURL_TOKEN__" bindings="directory"/>
+      <param name="method" value="POST"/>
+      <param name="timeout" value="5"/>
+      <param name="enable-post-data" value="true"/>
+      <param name="disable-100-continue" value="true"/>
+    </binding>
+  </bindings>
+</configuration>
