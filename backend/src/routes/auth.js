@@ -323,6 +323,61 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && GOOGLE_CALLBACK_URL) {
  * Google OAuth Routes
  * =========================================
  */
+/* ---- Android app Google sign-in (Custom Tab + PKCE one-time code), pt62u ---- */
+const MOBILE_OAUTH_REDIRECT = "otodial://oauth/callback";
+const MOBILE_CODE_TTL_MS = 3 * 60 * 1000;
+const mobileOAuthCodes = new Map(); // code -> { token, userId, challenge, exp }
+
+function issueMobileOAuthCode({ token, userId, challenge }) {
+  const now = Date.now();
+  for (const [k, v] of mobileOAuthCodes) if (v.exp < now) mobileOAuthCodes.delete(k);
+  if (mobileOAuthCodes.size > 5000) mobileOAuthCodes.clear();
+  const code = crypto.randomBytes(32).toString("base64url");
+  mobileOAuthCodes.set(code, { token, userId, challenge, exp: now + MOBILE_CODE_TTL_MS });
+  return code;
+}
+
+export function __mobileOAuthTest() {
+  return { issueMobileOAuthCode, mobileOAuthCodes };
+}
+
+router.post("/google/mobile/exchange", async (req, res) => {
+  try {
+    const code = String(req.body?.code || "").trim();
+    const verifier = String(req.body?.verifier || "").trim();
+    const entry = code ? mobileOAuthCodes.get(code) : null;
+    if (!entry || entry.exp < Date.now()) {
+      if (code) mobileOAuthCodes.delete(code);
+      return res.status(400).json({ success: false, error: "This sign-in link expired. Please try again." });
+    }
+    const expected = crypto.createHash("sha256").update(verifier).digest("base64url");
+    const a = Buffer.from(expected);
+    const b = Buffer.from(String(entry.challenge));
+    if (!verifier || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(400).json({ success: false, error: "Sign-in verification failed. Please try again." });
+    }
+    mobileOAuthCodes.delete(code); // one-time
+    const user = await User.findById(entry.userId).select("_id name firstName lastName email isEmailVerified password").lean();
+    if (!user) return res.status(404).json({ success: false, error: "Account not found" });
+    return res.json({
+      success: true,
+      token: entry.token,
+      user: {
+        _id: user._id,
+        id: user._id,
+        name: user.name || [user.firstName, user.lastName].filter(Boolean).join(" "),
+        email: user.email,
+        isEmailVerified: user.isEmailVerified !== false,
+        authProvider: "google",
+        googleOnly: user.password === "google-oauth",
+      },
+    });
+  } catch (err) {
+    console.error("GOOGLE MOBILE EXCHANGE ERROR:", err?.message);
+    return res.status(500).json({ success: false, error: "Sign-in failed. Please try again." });
+  }
+});
+
 router.get("/google/status", (_req, res) => {
   res.json({
     success: true,
@@ -346,6 +401,13 @@ router.get("/google", (req, res, next) => {
     .trim()
     .toUpperCase();
   const statePayload = affiliateCode ? { affiliateCode } : {};
+  // Android app (pt62u): Custom Tab + PKCE. The token never travels in a URL; the app gets a
+  // one-time code via its own scheme and exchanges it with the verifier.
+  const mobileChallenge = String(req.query.mobile_challenge || "").trim();
+  if (req.query.mobile === "1" && /^[A-Za-z0-9_-]{43,128}$/.test(mobileChallenge)) {
+    statePayload.m = 1;
+    statePayload.ch = mobileChallenge;
+  }
   const oauthState = Object.keys(statePayload).length
     ? buildOAuthState(statePayload)
     : null;
@@ -366,8 +428,13 @@ router.get("/google/callback", (req, res, next) => {
   }
 
   return passport.authenticate("google", { session: false }, (authErr, user) => {
+    const mobileState = parseOAuthState(req.query.state);
+    const isMobile = mobileState?.m === 1 && typeof mobileState?.ch === "string";
     if (authErr || !user?._id) {
       console.error("GOOGLE OAUTH ERROR:", authErr?.message || "No user returned");
+      if (isMobile) {
+        return res.redirect(`${MOBILE_OAUTH_REDIRECT}?error=${encodeURIComponent("Google sign-in failed. Please try again.")}`);
+      }
       return res.redirect(
         buildFrontendErrorRedirect(
           req,
@@ -395,6 +462,11 @@ router.get("/google/callback", (req, res, next) => {
       process.env.JWT_SECRET,
       { expiresIn: "7d" }
     );
+
+    if (isMobile) {
+      const code = issueMobileOAuthCode({ token, userId: String(user._id), challenge: mobileState.ch });
+      return res.redirect(`${MOBILE_OAUTH_REDIRECT}?code=${encodeURIComponent(code)}`);
+    }
 
     const frontendUrl = resolveFrontendUrl(req);
     res.redirect(

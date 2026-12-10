@@ -3,6 +3,8 @@
  * Purely additive: nothing here is used by the web app.
  */
 import express from "express";
+import jwt from "jsonwebtoken";
+import User from "../models/User.js";
 import MobileDevice from "../models/MobileDevice.js";
 import { isFcmConfigured } from "../services/push/fcmPushService.js";
 import { declineInboundCallForUser, refreshPushFlagForUser } from "../services/freeswitch/fsTelephonyService.js";
@@ -18,6 +20,33 @@ const cleanToken = (t) => {
 router.get("/config", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ success: true, push: isFcmConfigured() });
+});
+
+/**
+ * POST /api/mobile/token/refresh — sliding session for the phone app (web tokens last 7 days;
+ * the app refreshes while the current token is still valid so users are not logged out weekly).
+ */
+router.post("/token/refresh", (req, res) => {
+  try {
+    if (!process.env.JWT_SECRET || !req.userId) return res.status(401).json({ success: false, error: "unauthorized" });
+    const token = jwt.sign({ userId: req.userId }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    res.set("Cache-Control", "no-store");
+    return res.json({ success: true, token });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: "refresh failed" });
+  }
+});
+
+/** GET /api/mobile/profile — sign-in method info for the app's Profile screen. */
+router.get("/profile", async (req, res) => {
+  try {
+    const u = await User.findById(req.userId).select("password email").lean();
+    if (!u) return res.status(404).json({ success: false, error: "not found" });
+    res.set("Cache-Control", "no-store");
+    return res.json({ success: true, googleOnly: u.password === "google-oauth", email: u.email });
+  } catch {
+    return res.status(500).json({ success: false, error: "profile failed" });
+  }
 });
 
 /** POST /api/mobile/devices { token, platform, appVersion, deviceName } — register / refresh an FCM token. */
