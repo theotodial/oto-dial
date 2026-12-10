@@ -19,11 +19,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -249,6 +251,53 @@ fun Pill(text: String, color: Color, bg: Color, modifier: Modifier = Modifier, i
 @Composable
 fun OtoDivider(start: Dp = 76.dp) = HorizontalDivider(Modifier.padding(start = start), thickness = 1.dp, color = Oto.c.stroke.copy(alpha = if (Oto.c.dark) 0.7f else 1f))
 
+/**
+ * Polished text input: label above, rounded field, brand focus ring, red error ring + message.
+ * One component for Login, Signup and Support so every form in the app feels the same.
+ */
+@Composable
+fun OtoField(
+    value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier,
+    placeholder: String = "", leading: ImageVector? = null, error: String? = null, helper: String? = null,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+    visual: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    trailing: (@Composable () -> Unit)? = null, singleLine: Boolean = true, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else 8,
+    enabled: Boolean = true, readOnly: Boolean = false, counter: String? = null,
+) {
+    val o = Oto.c
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val ring by animateColorAsState(when { error != null -> o.danger; focused -> o.brand; else -> o.stroke }, label = "ring")
+    val ringW by animateDpAsState(if (focused || error != null) 2.dp else 1.dp, label = "ringW")
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 7.dp, start = 2.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp), color = if (error != null) o.danger else o.inkSoft, modifier = Modifier.weight(1f))
+            if (counter != null) Text(counter, style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(16.dp)).background(if (readOnly) o.cardAlt else o.card)
+            .border(ringW, ring, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = if (singleLine) 0.dp else 14.dp),
+            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
+            if (leading != null) {
+                Icon(leading, null, tint = if (focused) o.brand else o.inkMuted, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+            }
+            Box(Modifier.weight(1f).padding(vertical = if (singleLine) 14.dp else 0.dp)) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = o.inkMuted.copy(alpha = 0.8f))
+                androidx.compose.foundation.text.BasicTextField(value, onChange, enabled = enabled, readOnly = readOnly, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = o.ink), cursorBrush = androidx.compose.ui.graphics.SolidColor(o.brand),
+                    keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, visualTransformation = visual, interactionSource = src, modifier = Modifier.fillMaxWidth())
+            }
+            if (trailing != null) { Spacer(Modifier.width(4.dp)); trailing() }
+        }
+        if (error != null) Row(Modifier.padding(top = 6.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ErrorOutline, null, tint = o.danger, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(error, style = MaterialTheme.typography.bodySmall, color = o.danger)
+        } else if (helper != null) Text(helper, style = MaterialTheme.typography.bodySmall, color = o.inkMuted, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+    }
+}
+
 // ------------------------------------------------------------------ formatting
 object Fmt {
     fun relative(ms: Long): String {
@@ -292,7 +341,7 @@ object Fmt {
     }
     fun timer(sec: Long): String = if (sec >= 3600) String.format(Locale.US, "%d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
         else String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
-    fun credits(v: Double?): String = when { v == null -> "—"; v >= 1000 -> String.format(Locale.US, "%,.0f", v); v == Math.floor(v) -> v.toLong().toString(); else -> String.format(Locale.US, "%.2f", v) }
+    fun credits(v: Double?): String = when { v == null || v.isNaN() || v.isInfinite() -> "—"; v >= 1000 -> String.format(Locale.US, "%,.0f", v); v == Math.floor(v) -> v.toLong().toString(); else -> String.format(Locale.US, "%.2f", v) }
     private fun sameDay(a: Calendar, b: Calendar) = a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
 }
 

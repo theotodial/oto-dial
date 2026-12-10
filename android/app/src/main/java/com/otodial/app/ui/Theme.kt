@@ -68,7 +68,7 @@ val LightOto = OtoColors(
     ink = Color(0xFF0F1124), inkSoft = Color(0xFF474D66), inkMuted = Color(0xFF8A90A8),
     brand = Brand.Indigo, brand2 = Brand.Purple, brandSoft = Color(0xFFEDECFF), onBrand = Color.White,
     teal = Color(0xFF0E8FA3), success = Color(0xFF0E9F6E), successSoft = Color(0xFFDDF7EC), danger = Color(0xFFDC2F45), dangerSoft = Color(0xFFFDE7EA), warn = Color(0xFFC77700),
-    dock = Color(0xFFFFFFFF), dockStroke = Color(0xFFE6E8F3), key = Color(0xFFFFFFFF), keyStroke = Color(0xFFE5E7F2), keyPressed = Color(0xFFE9E8FF),
+    dock = Color(0xFFFFFFFF), dockStroke = Color(0xFFE6E8F3), key = Color(0xFFE9EBF6), keyStroke = Color(0xFFE5E7F2), keyPressed = Color(0xFFD9DBF3),
     bubbleIn = Color(0xFFFFFFFF), shadow = Color(0x1F2A2D6B),
 )
 
@@ -78,7 +78,7 @@ val DarkOto = OtoColors(
     ink = Color(0xFFF1F2FA), inkSoft = Color(0xFFB9BED6), inkMuted = Color(0xFF7D839E),
     brand = Color(0xFF8C86FF), brand2 = Color(0xFFC084FC), brandSoft = Color(0xFF1F1C48), onBrand = Color.White,
     teal = Color(0xFF3CCBE0), success = Color(0xFF34D399), successSoft = Color(0xFF0F2E25), danger = Color(0xFFFF6B7D), dangerSoft = Color(0xFF3A1520), warn = Color(0xFFFFB547),
-    dock = Color(0xFF151933), dockStroke = Color(0xFF262B4A), key = Color(0xFF141831), keyStroke = Color(0xFF232847), keyPressed = Color(0xFF26235A),
+    dock = Color(0xFF151933), dockStroke = Color(0xFF262B4A), key = Color(0xFF1A1F3C), keyStroke = Color(0xFF232847), keyPressed = Color(0xFF2B2F5A),
     bubbleIn = Color(0xFF181C35), shadow = Color(0x66000000),
 )
 

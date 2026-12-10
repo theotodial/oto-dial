@@ -58,6 +58,15 @@ object DemoData {
         Engine.demoRegistration("registered")
     }
 
+    fun tickets(): List<SupportTicket> {
+        val now = System.currentTimeMillis()
+        return listOf(
+            SupportTicket("demo1a2b3c", "number_issue", "Number issue", "My new number doesn't ring when someone calls it from a landline.", "in_progress", "high", now - 5 * H, now - 2 * H,
+                listOf(TicketReply("r1", "Thanks for flagging this. We've re-synced your number and it should ring now. Could you try one more call?", true, "Otodial Support", now - 2 * H))),
+            SupportTicket("demo4d5e6f", "billing_issue", "Billing issue", "I was charged twice for my Pro plan this month.", "resolved", "medium", now - 6 * D, now - 5 * D),
+        )
+    }
+
     fun messages(phone: String): List<SmsMessage> {
         val now = System.currentTimeMillis()
         return listOf(

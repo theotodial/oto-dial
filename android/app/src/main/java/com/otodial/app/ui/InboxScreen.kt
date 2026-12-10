@@ -7,6 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -35,6 +38,16 @@ import com.otodial.app.data.SmsMessage
 import com.otodial.app.data.SmsThread
 import kotlinx.coroutines.launch
 
+/** Pure filter (unit-tested): matches name, digits of the number, or message preview. */
+fun filterThreads(threads: List<SmsThread>?, q: String, nameFor: (String) -> String?): List<SmsThread> {
+    val all = threads.orEmpty()
+    if (q.isBlank()) return all
+    val digits = q.filter { it.isDigit() }
+    return all.filter { t ->
+        (nameFor(t.phone) ?: "").contains(q, true) || (digits.isNotEmpty() && Phone.digits(t.phone).contains(digits)) || t.lastMessage.contains(q, true)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InboxScreen(
@@ -45,52 +58,63 @@ fun InboxScreen(
     var q by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val list = remember(threads, q) {
-        threads.orEmpty().filter { q.isBlank() || (nameFor(it.phone) ?: "").contains(q, true) || Phone.digits(it.phone).contains(q.filter { c -> c.isDigit() }.ifEmpty { "\u0000" }) || it.lastMessage.contains(q, true) }
-    }
-    Column(Modifier.fillMaxSize().background(o.bg)) {
-        Column(Modifier.statusBarsPadding()) {
-            PageHeader("Inbox", threads?.sumOf { it.unread }?.takeIf { it > 0 }?.let { "$it unread" } ?: "Texts to your Otodial line") {
-                IconTile(Icons.Rounded.EditNote, "New message", onNew, bg = o.brandSoft, tint = o.brand)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { Avatar(avatarName, avatarName ?: "me", 44.dp) }
-            }
-            SearchPill(q, { q = it }, "Search conversations", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        }
-        PullToRefreshBox(refreshing, onRefresh = { scope.launch { refreshing = true; try { onRefresh() } finally { refreshing = false } } }, modifier = Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    threads == null -> item { Loading() }
-                    list.isEmpty() -> item {
-                        EmptyState(Icons.Rounded.MarkChatUnread, if (q.isBlank()) "No conversations yet" else "No matches",
-                            if (!smsEnabled) "Texting needs an active Otodial number." else if (q.isBlank()) "Texts you send and receive on your Otodial number show up here." else "Try a different search.",
-                            action = if (q.isBlank() && smsEnabled) ({ PrimaryButton("New message", onNew, Modifier.widthIn(max = 240.dp), icon = Icons.Rounded.EditNote) }) else null)
+    val list = remember(threads, q) { filterThreads(threads, q, nameFor) }
+    Box(Modifier.fillMaxSize().background(o.bg)) {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.statusBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Inbox", style = MaterialTheme.typography.headlineLarge, color = o.ink)
+                        threads?.sumOf { it.unread }?.takeIf { it > 0 }?.let { Text("$it unread", style = MaterialTheme.typography.bodyMedium, color = o.brand) }
                     }
-                    else -> items(list, key = { it.id }) { t ->
-                        val name = nameFor(t.phone)
-                        val unread = t.unread > 0
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(o.card)
-                            .border(1.dp, if (unread) o.brand.copy(alpha = 0.35f) else o.stroke, RoundedCornerShape(24.dp))
-                            .clickable { onOpen(t) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(name, t.phone, 48.dp, photoFor(t.phone))
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(name ?: Phone.pretty(t.phone), style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold),
-                                        color = o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    Text(Fmt.relative(t.updatedAt), style = MaterialTheme.typography.labelSmall, color = if (unread) o.brand else o.inkMuted)
-                                }
-                                Spacer(Modifier.height(3.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(t.lastMessage.ifBlank { "No messages yet" }, style = MaterialTheme.typography.bodyMedium, color = if (unread) o.ink else o.inkMuted,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    if (unread) Box(Modifier.padding(start = 8.dp).defaultMinSize(minWidth = 20.dp).height(20.dp).clip(RoundedCornerShape(10.dp)).background(o.brand).padding(horizontal = 6.dp),
-                                        contentAlignment = Alignment.Center) { Text("${t.unread}", color = o.onBrand, style = MaterialTheme.typography.labelSmall) }
-                                }
-                            }
+                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { Avatar(avatarName, avatarName ?: "me", 44.dp) }
+                }
+                SearchPill(q, { q = it }, "Search messages", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+            PullToRefreshBox(refreshing, onRefresh = { scope.launch { refreshing = true; try { onRefresh() } finally { refreshing = false } } }, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 76.dp)) {
+                    when {
+                        threads == null -> item(key = "loading") { Loading() }
+                        list.isEmpty() -> item(key = "empty") {
+                            EmptyState(Icons.Rounded.MarkChatUnread, if (q.isBlank()) "No conversations yet" else "No matches",
+                                if (!smsEnabled) "Texting needs an active Otodial number." else if (q.isBlank()) "Texts you send and receive on your Otodial number show up here." else "Try a different search.")
+                        }
+                        else -> itemsIndexed(list, key = { _, t -> t.id }, contentType = { _, _ -> "thread" }) { i, t ->
+                            ThreadRow(t, nameFor(t.phone), photoFor(t.phone), onOpen)
+                            if (i < list.lastIndex) OtoDivider(start = 78.dp)
                         }
                     }
                 }
+            }
+        }
+        if (smsEnabled) ExtendedFloatingActionButton(onClick = onNew, containerColor = o.brand, contentColor = o.onBrand, shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp)) {
+            Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("New message", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun ThreadRow(t: SmsThread, name: String?, photo: String?, onOpen: (SmsThread) -> Unit) {
+    val o = Oto.c
+    val unread = t.unread > 0
+    Row(Modifier.fillMaxWidth().clickable { onOpen(t) }.padding(start = 16.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(name, t.phone, 48.dp, photo)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name ?: Phone.pretty(t.phone), style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium),
+                    color = o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text(Fmt.relative(t.updatedAt), style = MaterialTheme.typography.bodySmall, color = if (unread) o.brand else o.inkMuted)
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t.lastMessage.ifBlank { "No messages yet" }, style = MaterialTheme.typography.bodyMedium, color = if (unread) o.ink else o.inkMuted,
+                    fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (unread) Box(Modifier.padding(start = 10.dp).size(10.dp).clip(CircleShape).background(o.brand))
             }
         }
     }
@@ -107,7 +131,14 @@ fun ThreadScreen(
     var text by rememberSaveableText()
     val listState = rememberLazyListState()
     val list = messages.orEmpty()
-    LaunchedEffect(list.size) { if (list.isNotEmpty()) listState.animateScrollToItem(list.lastIndex) }
+    // Rows (day headers + bubbles) are built once per message list, not on every recomposition of the LazyColumn.
+    val rows = remember(messages) { buildThreadRows(list) }
+    var shownOnce by remember(phone) { mutableStateOf(false) }
+    // Scroll to the newest *row* (the old code used the message index, which ignores day headers, so it landed short of the end).
+    LaunchedEffect(rows.size) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        if (!shownOnce) { listState.scrollToItem(rows.lastIndex); shownOnce = true } else listState.animateScrollToItem(rows.lastIndex)
+    }
     Column(Modifier.fillMaxSize().background(o.bg).imePadding()) {
         // Header
         Row(Modifier.fillMaxWidth().background(o.bg).statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -152,12 +183,12 @@ fun ThreadScreen(
                 messages == null && error == null -> Loading(Modifier.align(Alignment.Center))
                 list.isEmpty() -> EmptyState(Icons.Rounded.WavingHand, if (error != null) "Couldn't load messages" else "Say hello",
                     error ?: "Messages are sent from ${fromNumber?.let { Phone.pretty(it) } ?: "your Otodial number"}.", Modifier.align(Alignment.Center))
-                else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    var lastDay = ""
-                    list.forEachIndexed { i, m ->
-                        val day = Fmt.dayHeader(m.createdAt)
-                        if (day != lastDay) { lastDay = day; item(key = "d$i$day") { Text(day, style = MaterialTheme.typography.labelSmall, color = o.inkMuted, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
-                        item(key = m.id) { Bubble(m, onRetry) }
+                else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                    items(rows, key = { it.key }, contentType = { if (it is ThreadRow2.Day) "day" else "msg" }) { r ->
+                        when (r) {
+                            is ThreadRow2.Day -> Text(r.label, style = MaterialTheme.typography.labelMedium, color = o.inkMuted, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            is ThreadRow2.Msg -> Bubble(r.m, r.showMeta, r.gapAbove, onRetry)
+                        }
                     }
                 }
             }
@@ -175,7 +206,7 @@ fun ThreadScreen(
             }
             Spacer(Modifier.width(8.dp))
             val can = text.isNotBlank()
-            Box(Modifier.size(52.dp).clip(Squircle).background(if (can) Brand.gradient else androidx.compose.ui.graphics.SolidColor(o.cardAlt))
+            Box(Modifier.size(52.dp).clip(CircleShape).background(if (can) o.brand else o.cardAlt)
                 .clickable(enabled = can) { haptic(Haptic.CONFIRM); onSend(text.trim()); text = "" }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = if (can) Color.White else o.inkMuted)
             }
@@ -186,25 +217,49 @@ fun ThreadScreen(
 @Composable
 private fun rememberSaveableText() = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
+sealed class ThreadRow2(val key: String) {
+    class Day(val label: String, k: String) : ThreadRow2(k)
+    class Msg(val m: SmsMessage, val showMeta: Boolean, val gapAbove: Boolean) : ThreadRow2(m.id)
+}
+
+/** Day headers + bubbles; the time/status line shows under the last bubble of a run (or any failed/sending one). */
+fun buildThreadRows(list: List<SmsMessage>): List<ThreadRow2> {
+    val out = ArrayList<ThreadRow2>(list.size + 8)
+    var lastDay = ""
+    list.forEachIndexed { i, m ->
+        val day = Fmt.dayHeader(m.createdAt)
+        if (day != lastDay) { lastDay = day; out.add(ThreadRow2.Day(day, "d$day")) }
+        val next = list.getOrNull(i + 1)
+        val prev = list.getOrNull(i - 1)
+        val endOfRun = next == null || next.outbound != m.outbound || next.createdAt - m.createdAt > 5 * 60_000 || Fmt.dayHeader(next.createdAt) != day
+        val newRun = prev == null || prev.outbound != m.outbound || m.createdAt - prev.createdAt > 5 * 60_000
+        out.add(ThreadRow2.Msg(m, endOfRun || m.status in setOf("failed", "undelivered", "sending"), !newRun))
+    }
+    return out
+}
+
 @Composable
-private fun Bubble(m: SmsMessage, onRetry: (SmsMessage) -> Unit) {
+private fun Bubble(m: SmsMessage, showMeta: Boolean, tight: Boolean, onRetry: (SmsMessage) -> Unit) {
     val o = Oto.c
     val out = m.outbound
     val failed = m.status == "failed" || m.status == "undelivered"
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
-        val shape = if (out) RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp) else RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)
+    Column(Modifier.fillMaxWidth().padding(top = if (tight) 2.dp else 8.dp), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
+        val shape = RoundedCornerShape(20.dp)
         Box(Modifier.widthIn(max = 300.dp).clip(shape)
-            .then(if (out && !failed) Modifier.background(Brand.gradient) else if (out) Modifier.background(o.dangerSoft) else Modifier.background(o.bubbleIn).border(1.dp, o.stroke, shape))
+            .background(when { failed -> o.dangerSoft; out -> o.brand; else -> o.key })
             .then(if (failed) Modifier.clickable { onRetry(m) } else Modifier)
-            .padding(horizontal = 15.dp, vertical = 10.dp)) {
-            Text(m.text, color = if (out && !failed) Color.White else o.ink, style = MaterialTheme.typography.bodyLarge)
+            .padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Text(m.text, color = when { failed -> o.ink; out -> Color.White; else -> o.ink }, style = MaterialTheme.typography.bodyLarge)
         }
-        val meta = when {
-            failed -> (m.error?.let { "Not sent · $it" } ?: "Not sent") + " · Tap to retry"
-            m.status == "sending" -> "Sending…"
-            out && m.status == "delivered" -> "Delivered · ${Fmt.clock(m.createdAt)}"
-            else -> Fmt.clock(m.createdAt)
+        if (showMeta) {
+            val meta = when {
+                failed -> (m.error?.let { "Not sent · $it" } ?: "Not sent") + " · Tap to retry"
+                m.status == "sending" -> "Sending…"
+                out && m.status == "delivered" -> "Delivered · ${Fmt.clock(m.createdAt)}"
+                else -> Fmt.clock(m.createdAt)
+            }
+            Text(meta, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp), color = if (failed) o.danger else o.inkMuted,
+                textAlign = if (out) androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Start, modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 6.dp, vertical = 3.dp))
         }
-        Text(meta, style = MaterialTheme.typography.labelSmall, color = if (failed) o.danger else o.inkMuted, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
     }
 }

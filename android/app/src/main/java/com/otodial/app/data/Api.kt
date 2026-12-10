@@ -80,6 +80,11 @@ class Api(private val app: Context) {
     suspend fun messages(thread: String) = request("GET", "/api/messages?thread=${q(thread)}&limit=100")
     suspend fun markRead(thread: String) = request("POST", "/api/messages/read-state", JSONObject().put("threadId", thread))
     suspend fun unreadCounts() = request("GET", "/api/messages/unread-counts")
+    suspend fun supportTickets() = request("GET", "/api/support/tickets", timeoutMs = 15_000)
+    suspend fun supportTicket(id: String) = request("GET", "/api/support/tickets/${q(id)}", timeoutMs = 15_000)
+    suspend fun createTicket(issueType: String, description: String, priority: String) = request("POST", "/api/support/tickets",
+        JSONObject().put("issueType", issueType).put("subject", "").put("description", description).put("priority", priority), 30_000)
+    suspend fun replyTicket(id: String, message: String) = request("POST", "/api/support/tickets/${q(id)}/reply", JSONObject().put("message", message), 30_000)
     suspend fun sendSms(to: String, text: String) = request(
         "POST", "/api/sms/send",
         JSONObject().put("to", to).put("text", text).put("idempotencyKey", "android-${System.currentTimeMillis()}-${(1000..9999).random()}"),
@@ -91,3 +96,5 @@ fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else 
 fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 /** Null-safe text: org.json's optString() turns JSON null into the string "null" (showed up as "null" names / numbers). */
 fun JSONObject.txt(key: String, fallback: String = ""): String = str(key) ?: fallback
+/** Finite number or null (org.json's optDouble returns NaN for JSON null / garbage). */
+fun JSONObject.finiteDouble(key: String): Double? = if (!has(key) || isNull(key)) null else optDouble(key).takeIf { it.isFinite() }

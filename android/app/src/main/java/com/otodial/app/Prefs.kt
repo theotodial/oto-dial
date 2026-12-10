@@ -39,6 +39,10 @@ object Prefs {
     fun onboarded(c: Context) = sp(c).getBoolean("onboarded", false)
     fun setOnboarded(c: Context, on: Boolean) = sp(c).edit().putBoolean("onboarded", on).apply()
 
+    /** Last inbox thread list (JSON) so the Inbox paints instantly on launch, then refreshes in the background. */
+    fun threadsCache(c: Context): String? = sp(c).getString("threads_cache", null)
+    fun setThreadsCache(c: Context, v: String?) = sp(c).edit().apply { if (v == null) remove("threads_cache") else putString("threads_cache", v) }.apply()
+
     fun userJson(c: Context): String? = sp(c).getString("user_json", null)
     fun setUserJson(c: Context, j: String?) = sp(c).edit().putString("user_json", j).apply()
 

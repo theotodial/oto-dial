@@ -12,6 +12,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,17 +52,18 @@ import kotlinx.coroutines.delay
 /** Lets the activity tint system-bar icons light while the (always-dark) call surface is on screen. */
 object CallSurface { var visible by mutableStateOf(false) }
 
-/** Dock destinations. The dial orb in the middle is not a tab: it opens the full-screen dialer. */
+/** Bottom-bar destinations (docked, Google Voice style). Profile is a real tab so it can't be missed. */
 enum class Tab(val label: String, val icon: ImageVector) {
-    ACTIVITY("Activity", Icons.Rounded.GraphicEq),
-    PEOPLE("People", Icons.Rounded.Diversity3),
+    ACTIVITY("Activity", Icons.Rounded.Call),
     INBOX("Inbox", Icons.AutoMirrored.Rounded.Chat),
-    ME("Me", Icons.Rounded.Face),
+    DIALER("Dialer", Icons.Rounded.Dialpad),
+    PEOPLE("People", Icons.Rounded.Group),
+    PROFILE("Profile", Icons.Rounded.AccountCircle),
 }
 
 sealed class Route {
     data object Home : Route()
-    data class Dialer(val prefill: String?) : Route()
+    data object Support : Route()
     data class Contact(val number: String) : Route()
     data class Thread(val phone: String?, val threadId: String? = null) : Route()
 }
@@ -90,7 +94,7 @@ fun AppRoot(vm: AppViewModel, nav: NavRequest?, locked: Boolean, onUnlock: () ->
                 else -> MainShell(vm, nav, themeMode, onThemeMode, onGoogle)
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 104.dp)) {
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp)) {
             Snackbar(it, shape = RoundedCornerShape(18.dp), containerColor = o.ink, contentColor = o.bg)
         }
     }
@@ -182,8 +186,10 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
             pendingDial = e164; micLauncher.launch(Manifest.permission.RECORD_AUDIO)
         } else Engine.dial(ctx, e164, callerId)
     }
-    val openThread: (String?, String?) -> Unit = { p, id -> stack.removeAll { it is Route.Dialer }; stack.add(Route.Thread(p?.let { Phone.e164(it) ?: it }, id)) }
-    val openDialer: (String?) -> Unit = { p -> haptic(Haptic.TICK); stack.removeAll { it is Route.Dialer }; stack.add(Route.Dialer(p)) }
+    val openThread: (String?, String?) -> Unit = { p, id -> stack.add(Route.Thread(p?.let { Phone.e164(it) ?: it }, id)) }
+    // The dialer is a tab; a prefill (tel: link, "Call" shortcut) re-seeds it via a nonce.
+    var dialSeed by remember { mutableStateOf<Pair<String?, Long>>(null to 0L) }
+    val openDialer: (String?) -> Unit = { p -> haptic(Haptic.TICK); while (stack.size > 1) stack.removeAt(stack.lastIndex); dialSeed = p to System.nanoTime(); tab = Tab.DIALER }
     val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.loadPhoneContacts() }
 
     LaunchedEffect(nav?.nonce) {
@@ -195,47 +201,45 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
         if (nav.showCall) callMinimized = false
     }
     LaunchedEffect(call?.id) { if (call != null) callMinimized = false }
-    LaunchedEffect(call?.state) {
-        if (call?.state == CallState.ACTIVE) haptic(Haptic.CONFIRM)
-        if (call?.state == CallState.ACTIVE || call?.state == CallState.DIALING) stack.removeAll { it is Route.Dialer }
-    }
+    LaunchedEffect(call?.state) { if (call?.state == CallState.ACTIVE) haptic(Haptic.CONFIRM) }
 
     BackHandler(stack.size > 1) { stack.removeAt(stack.lastIndex) }
     BackHandler(stack.size == 1 && tab != Tab.ACTIVITY) { tab = Tab.ACTIVITY }
 
-    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottom = navInset + 112.dp
+    val listBottom = 16.dp // lists end above the docked bar, so they only need a little breathing room
     val line = LineState(registration, callerId, numbers, account, user?.name, offline)
 
     Box(Modifier.fillMaxSize()) {
         val top = stack.last()
         AnimatedContent(top, transitionSpec = {
             when {
-                targetState is Route.Dialer -> (slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn()) togetherWith fadeOut(tween(200))
-                initialState is Route.Dialer -> fadeIn(tween(200)) togetherWith (slideOutVertically(tween(300)) { it } + fadeOut())
                 targetState != Route.Home && initialState == Route.Home || (targetState is Route.Thread && initialState is Route.Contact) ->
                     (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(320)) { -it / 5 } + fadeOut(tween(250)))
                 else -> (slideInHorizontally(tween(320)) { -it / 5 } + fadeIn(tween(250))) togetherWith (slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)))
             }
         }, label = "stack") { r ->
             when (r) {
-                Route.Home -> Box(Modifier.fillMaxSize().background(o.bg)) {
-                    AnimatedContent(tab, transitionSpec = { (fadeIn(tween(220, delayMillis = 40)) + scaleIn(tween(260), initialScale = 0.985f)) togetherWith fadeOut(tween(120)) }, label = "tab") { t ->
-                        when (t) {
-                            Tab.ACTIVITY -> ActivityTab(vm, line, placeCall, { openThread(it, null) }, { stack.add(Route.Contact(it)) }, { tab = Tab.ME }, listBottom, openDialer)
-                            Tab.PEOPLE -> PeopleTab(vm, placeCall, { stack.add(Route.Contact(it)) }, { tab = Tab.ME }, { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }, listBottom)
-                            Tab.INBOX -> InboxTab(vm, numbers.isNotEmpty() || vm.demo, { t2 -> openThread(t2.phone, t2.id) }, { openThread(null, null) }, { tab = Tab.ME }, listBottom)
-                            Tab.ME -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom)
+                Route.Home -> Column(Modifier.fillMaxSize().background(o.bg)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        AnimatedContent(tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "tab") { t ->
+                            when (t) {
+                                Tab.ACTIVITY -> ActivityTab(vm, line, placeCall, { openThread(it, null) }, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, listBottom, openDialer)
+                                Tab.INBOX -> InboxTab(vm, numbers.isNotEmpty() || vm.demo, { t2 -> openThread(t2.phone, t2.id) }, { openThread(null, null) }, { tab = Tab.PROFILE }, listBottom)
+                                Tab.DIALER -> key(dialSeed.second) {
+                                    DialerScreen(dialSeed.first, numbers, callerId, contacts.orEmpty(), Prefs.lastDialed(ctx), { Prefs.speedDial(ctx, it) }, { vm.contactFor(it)?.name },
+                                        onPickCallerId = { callerPref = it; Prefs.setPreferredCallerId(ctx, it); vm.emitToast("Calling from ${Phone.pretty(it)}") },
+                                        onCall = placeCall, onMessage = { openThread(it, null) }, onAddContact = { ctx.saveToPhoneContacts(Phone.e164(it) ?: it) },
+                                        onSpeedDialMissing = { d -> vm.emitToast("No speed dial on $d. Set speed dials in Profile.") })
+                                }
+                                Tab.PEOPLE -> PeopleTab(vm, placeCall, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }, listBottom)
+                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) })
+                            }
                         }
+                        OngoingCallBanner(call, callMinimized, vm, Modifier.align(Alignment.TopCenter)) { callMinimized = false }
                     }
-                    OngoingCallBanner(call, callMinimized, vm, Modifier.align(Alignment.TopCenter)) { callMinimized = false }
-                    Dock(tab, { haptic(Haptic.TICK); tab = it }, { openDialer(null) }, vm, Modifier.align(Alignment.BottomCenter))
+                    BottomBar(tab, { haptic(Haptic.TICK); tab = it }, vm)
                 }
-                is Route.Dialer -> DialerScreen(r.prefill, numbers, callerId, contacts.orEmpty(), Prefs.lastDialed(ctx), { Prefs.speedDial(ctx, it) }, { vm.contactFor(it)?.name },
-                    onPickCallerId = { callerPref = it; Prefs.setPreferredCallerId(ctx, it); vm.emitToast("Calling from ${Phone.pretty(it)}") },
-                    onCall = placeCall, onMessage = { openThread(it, null) }, onAddContact = { ctx.saveToPhoneContacts(Phone.e164(it) ?: it) },
-                    onClose = { stack.removeAll { it is Route.Dialer } },
-                    onSpeedDialMissing = { d -> vm.emitToast("No speed dial on $d. Long-press a contact's number to copy it, then set it in Me.") })
+                Route.Support -> SupportTab(vm, onBack = { stack.removeAt(stack.lastIndex) })
                 is Route.Contact -> ContactTab(vm, r.number, onBack = { stack.removeAt(stack.lastIndex) }, onCall = placeCall, onMessage = { openThread(it, null) })
                 is Route.Thread -> ThreadTab(vm, r.phone, r.threadId, callerId, onBack = { stack.removeAt(stack.lastIndex) }, onCall = placeCall,
                     onOpenContact = { stack.add(Route.Contact(it)) }, onPick = { p -> stack[stack.lastIndex] = Route.Thread(p, null) })
@@ -283,46 +287,36 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
     }
 }
 
-/** Floating dock: two destinations either side of a raised gradient dial orb. */
+/** Docked, edge-to-edge bottom navigation (not floating). Respects the system navigation bar inset. */
 @Composable
-fun Dock(tab: Tab, onTab: (Tab) -> Unit, onDial: () -> Unit, vm: AppViewModel?, modifier: Modifier = Modifier, unreadOverride: Int? = null, missedOverride: Int? = null) {
+fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, vm: AppViewModel?, modifier: Modifier = Modifier, unreadOverride: Int? = null) {
     val o = Oto.c
     val threads = vm?.threads?.collectAsState()?.value
     val unread = unreadOverride ?: threads.orEmpty().sumOf { it.unread }
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
-        Row(Modifier.fillMaxWidth().height(68.dp).shadow(24.dp, RoundedCornerShape(26.dp), ambientColor = o.shadow, spotColor = o.shadow)
-            .clip(RoundedCornerShape(26.dp)).background(o.dock).border(1.dp, o.dockStroke, RoundedCornerShape(26.dp)).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            DockItem(Tab.ACTIVITY, tab == Tab.ACTIVITY, 0, Modifier.weight(1f)) { onTab(Tab.ACTIVITY) }
-            DockItem(Tab.PEOPLE, tab == Tab.PEOPLE, 0, Modifier.weight(1f)) { onTab(Tab.PEOPLE) }
-            Spacer(Modifier.width(76.dp))
-            DockItem(Tab.INBOX, tab == Tab.INBOX, unread, Modifier.weight(1f)) { onTab(Tab.INBOX) }
-            DockItem(Tab.ME, tab == Tab.ME, 0, Modifier.weight(1f)) { onTab(Tab.ME) }
-        }
-        val src = remember { MutableInteractionSource() }
-        Box(Modifier.offset(y = (-22).dp).size(68.dp).pressScale(src, 0.9f).shadow(18.dp, Squircle, ambientColor = Brand.Indigo, spotColor = Brand.Indigo)
-            .clip(Squircle).background(Brand.gradient).border(3.dp, o.bg, Squircle)
-            .clickable(interactionSource = src, indication = ripple(color = Color.White), onClick = onDial), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Dialpad, "Open dialer", tint = Color.White, modifier = Modifier.size(28.dp))
+    Column(modifier.fillMaxWidth().background(o.dock)) {
+        HorizontalDivider(thickness = 1.dp, color = o.dockStroke)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(66.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            Tab.entries.forEach { t -> BarItem(t, tab == t, if (t == Tab.INBOX) unread else 0, Modifier.weight(1f)) { onTab(t) } }
         }
     }
 }
 
 @Composable
-private fun DockItem(t: Tab, selected: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun BarItem(t: Tab, selected: Boolean, badge: Int, modifier: Modifier, onClick: () -> Unit) {
     val o = Oto.c
     val tint by animateColorAsState(if (selected) o.brand else o.inkMuted, label = "t")
-    val w by animateDpAsState(if (selected) 18.dp else 0.dp, label = "w")
-    Column(modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box {
-            Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(24.dp))
-            if (badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(8.dp, (-6).dp).defaultMinSize(minWidth = 17.dp).height(17.dp).clip(RoundedCornerShape(9.dp))
-                .background(o.danger).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                Text(if (badge > 99) "99+" else "$badge", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    val pill by animateColorAsState(if (selected) o.brandSoft else Color.Transparent, label = "p")
+    Column(modifier.fillMaxHeight().selectable(selected, role = Role.Tab, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.width(60.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(pill), contentAlignment = Alignment.Center) {
+            Box {
+                Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(24.dp))
+                if (badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(9.dp, (-5).dp).defaultMinSize(minWidth = 16.dp).height(16.dp).clip(RoundedCornerShape(8.dp))
+                    .background(o.danger).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    Text(if (badge > 99) "99+" else "$badge", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
+                }
             }
         }
-        Text(t.label, color = tint, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp))
-        Box(Modifier.padding(top = 3.dp).width(w).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Brand.gradient))
+        Text(t.label, color = tint, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
     }
 }
 
@@ -411,7 +405,7 @@ private fun ThreadTab(vm: AppViewModel, phone: String?, threadId: String?, from:
 }
 
 @Composable
-private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onThemeMode: (String) -> Unit, onGoogle: () -> Unit, bottom: Dp) {
+private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onThemeMode: (String) -> Unit, onGoogle: () -> Unit, bottom: Dp, onSupport: () -> Unit) {
     val ctx = LocalContext.current
     val user by vm.user.collectAsState()
     val account by vm.account.collectAsState()
@@ -447,7 +441,7 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
             onNotifications = { if (Build.VERSION.SDK_INT >= 33) single.launch(Manifest.permission.POST_NOTIFICATIONS) else ctx.openAppSettings() },
             onFullScreen = { ctx.openFullScreenSettings() }, onBattery = { ctx.requestIgnoreBattery() },
             onContacts = { single.launch(Manifest.permission.READ_CONTACTS) }, onSyncContacts = { vm.importPhoneContacts() },
-            onLinkGoogle = onGoogle, onSupport = { ctx.openWeb("/support") }, onPrivacy = { ctx.openWeb("/privacy") },
+            onLinkGoogle = onGoogle, onSupport = onSupport, onPrivacy = { ctx.openWeb("/privacy") },
             onSignOut = { vm.signOut() },
         ), bottom)
 }

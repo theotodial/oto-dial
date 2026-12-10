@@ -103,6 +103,17 @@ private fun HeroLineCard() {
     }
 }
 
+/** Quiet backdrop for the forms: flat surface with one soft brand glow at the top. */
+@Composable
+private fun FormBackdrop() {
+    val o = Oto.c
+    Canvas(Modifier.fillMaxSize().background(o.bg)) {
+        val a = if (o.dark) 0.28f else 0.13f
+        drawCircle(Brush.radialGradient(listOf(Brand.Indigo.copy(alpha = a), Color.Transparent), center = Offset(size.width * 0.5f, 0f), radius = size.width * 0.95f),
+            radius = size.width * 0.95f, center = Offset(size.width * 0.5f, 0f))
+    }
+}
+
 @Composable
 fun AuthFormScreen(
     signup: Boolean,
@@ -114,80 +125,90 @@ fun AuthFormScreen(
     onSwitch: () -> Unit,
 ) {
     val o = Oto.c
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var attempted by remember { mutableStateOf(false) }
     var error by remember(externalError) { mutableStateOf(externalError) }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val valid = email.contains('@') && email.contains('.') && pw.length >= (if (signup) 8 else 1) && (!signup || name.isNotBlank())
+    val nameErr = if (attempted && signup && name.isBlank()) "Enter your name" else null
+    val emailErr = if (attempted && !(email.contains('@') && email.substringAfter('@').contains('.'))) "Enter a valid email address" else null
+    val pwErr = if (attempted && pw.length < (if (signup) 8 else 1)) (if (signup) "Use at least 8 characters" else "Enter your password") else null
     val submit: () -> Unit = {
-        if (valid && !busy) {
+        attempted = true
+        val ok = (!signup || name.isNotBlank()) && email.contains('@') && email.substringAfter('@').contains('.') && pw.length >= (if (signup) 8 else 1)
+        if (ok && !busy) {
             busy = true; error = null; focus.clearFocus()
             scope.launch { error = try { onSubmit(name, email, pw) } catch (e: Exception) { "Something went wrong. Please try again." }; busy = false }
         }
     }
     Box(Modifier.fillMaxSize()) {
-        SignalBackdrop(animate = false)
+        FormBackdrop()
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Spacer(Modifier.height(8.dp))
             IconTile(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, bg = o.card)
-            Spacer(Modifier.height(26.dp))
-            Text(if (signup) "Claim your line" else "Welcome back", style = MaterialTheme.typography.headlineLarge, color = o.ink)
+            Spacer(Modifier.height(22.dp))
+            LogoMark(52.dp)
+            Spacer(Modifier.height(20.dp))
+            Text(if (signup) "Create your account" else "Welcome back", style = MaterialTheme.typography.headlineMedium, color = o.ink)
             Spacer(Modifier.height(6.dp))
-            Text(if (signup) "Create your Otodial account in seconds." else "Sign in to call and text from your Otodial number.",
+            Text(if (signup) "Get your Otodial line in a couple of minutes." else "Sign in to call and text from your Otodial number.",
                 style = MaterialTheme.typography.bodyLarge, color = o.inkSoft)
             Spacer(Modifier.height(26.dp))
-            GoogleButton(onGoogle, loading = googleLoading, text = if (signup) "Sign up with Google" else "Sign in with Google")
-            Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                HorizontalDivider(Modifier.weight(1f), color = o.stroke)
-                Text("  or with email  ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
-                HorizontalDivider(Modifier.weight(1f), color = o.stroke)
-            }
-            OtoCard(padding = PaddingValues(6.dp)) {
-                if (signup) {
-                    AuthField(name, { name = it }, "Full name", Icons.Rounded.Person, KeyboardOptions(imeAction = ImeAction.Next),
-                        KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }))
-                    OtoDivider(54.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (signup) OtoField(name, { name = it }, "Full name", placeholder = "Jane Cooper", leading = Icons.Rounded.Person, error = nameErr,
+                    keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }))
+                OtoField(email, { email = it.trim() }, "Email", placeholder = "you@company.com", leading = Icons.Rounded.AlternateEmail, error = emailErr,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }))
+                Column {
+                    OtoField(pw, { pw = it }, "Password", placeholder = if (signup) "At least 8 characters" else "Your password", leading = Icons.Rounded.Lock, error = pwErr,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
+                        visual = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailing = {
+                            Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { show = !show }, contentAlignment = Alignment.Center) {
+                                Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password", tint = o.inkMuted, modifier = Modifier.size(20.dp))
+                            }
+                        })
+                    if (!signup) Text("Forgot password?", color = o.brand, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
+                        modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(8.dp)).clickable { ctx.openWeb("/forgot-password") }.padding(horizontal = 4.dp, vertical = 8.dp))
                 }
-                AuthField(email, { email = it.trim() }, "Email", Icons.Rounded.AlternateEmail, KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                    KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }))
-                OtoDivider(54.dp)
-                AuthField(pw, { pw = it }, if (signup) "Password (8+ characters)" else "Password", Icons.Rounded.Lock,
-                    KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), KeyboardActions(onDone = { submit() }),
-                    visual = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailing = { IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password", tint = o.inkMuted) } })
             }
             if (error != null) {
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(o.dangerSoft).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(o.dangerSoft).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.ErrorOutline, null, tint = o.danger, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(error!!, color = o.danger, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            PrimaryButton(if (signup) "Create account" else "Sign in", submit, enabled = valid, loading = busy)
-            Spacer(Modifier.height(10.dp))
-            TextButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth()) {
-                Text(if (signup) "Already have an account? Sign in" else "New to Otodial? Create an account", color = o.brand, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(if (signup || error != null) 22.dp else 10.dp))
+            PrimaryButton(if (signup) "Create account" else "Sign in", submit, loading = busy)
+            Row(Modifier.fillMaxWidth().padding(vertical = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.weight(1f), color = o.stroke)
+                Text("  or  ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
+                HorizontalDivider(Modifier.weight(1f), color = o.stroke)
+            }
+            GoogleButton(onGoogle, loading = googleLoading, text = if (signup) "Sign up with Google" else "Continue with Google")
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (signup) "Already have an account?" else "New to Otodial?", color = o.inkSoft, style = MaterialTheme.typography.bodyMedium)
+                Text(if (signup) " Sign in" else " Create an account", color = o.brand, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSwitch).padding(vertical = 8.dp, horizontal = 2.dp))
+            }
+            if (signup) {
+                Spacer(Modifier.height(4.dp))
+                Text("By creating an account you agree to our Terms and Privacy Policy.", style = MaterialTheme.typography.bodySmall, color = o.inkMuted,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
             }
             Spacer(Modifier.height(24.dp))
         }
     }
-}
-
-@Composable
-private fun AuthField(value: String, onChange: (String) -> Unit, label: String, icon: ImageVector, kb: KeyboardOptions, actions: KeyboardActions,
-                      visual: VisualTransformation = VisualTransformation.None, trailing: (@Composable () -> Unit)? = null) {
-    val o = Oto.c
-    TextField(value, onChange, label = { Text(label) }, singleLine = true, keyboardOptions = kb, keyboardActions = actions, visualTransformation = visual,
-        leadingIcon = { Icon(icon, null, tint = o.inkMuted) }, trailingIcon = trailing, modifier = Modifier.fillMaxWidth(),
-        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedLabelColor = o.brand, unfocusedLabelColor = o.inkMuted,
-            focusedTextColor = o.ink, unfocusedTextColor = o.ink, cursorColor = o.brand))
 }
 
 data class OnboardItem(val icon: ImageVector, val title: String, val body: String, val done: Boolean, val onFix: () -> Unit)

@@ -148,7 +148,7 @@ fun HomeScreen(
             recents == null -> item { Loading() }
             list.isEmpty() -> item {
                 EmptyState(Icons.Rounded.GraphicEq, if (filter == CallFilter.ALL) "Quiet line, for now" else "Nothing here",
-                    if (filter == CallFilter.ALL) "Calls you make and receive will appear here. Tap the dial orb to place your first call." else "No ${filter.label.lowercase()} calls yet.")
+                    if (filter == CallFilter.ALL) "Calls you make and receive will appear here. Open the Dialer tab to place your first call." else "No ${filter.label.lowercase()} calls yet.")
             }
             else -> {
                 val groups = list.groupBy { Fmt.group(it.createdAt) }

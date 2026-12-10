@@ -146,7 +146,7 @@ class MainActivity : FragmentActivity() {
                 "contacts" -> nav = NavRequest(tab = Tab.PEOPLE)
                 "recents" -> nav = NavRequest(tab = Tab.ACTIVITY)
                 "messages" -> nav = NavRequest(tab = Tab.INBOX)
-                "settings", "profile" -> nav = NavRequest(tab = Tab.ME)
+                "settings", "profile" -> nav = NavRequest(tab = Tab.PROFILE)
                 "thread" -> nav = NavRequest(text = "+14155550142")
                 "keypad" -> nav = NavRequest(dial = i.getStringExtra("number") ?: "4155550142")
                 else -> DemoData.scene(s)

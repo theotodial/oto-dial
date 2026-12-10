@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otodial.app.data.Contact
@@ -44,6 +46,10 @@ fun dialMatches(input: String, contacts: List<Contact>, limit: Int = 8): List<Co
     return contacts.filter { Phone.digits(it.number).contains(d) || t9(it.name).split(' ').any { w -> w.startsWith(d) } || t9(it.name.replace(" ", "")).startsWith(d) }.take(limit)
 }
 
+/**
+ * The Dialer tab: round keys (the v1 keypad Oto liked), From-line picker, T9 contact matching.
+ * Lives inside the app shell, so the docked bottom bar stays visible and there is nothing to "close".
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DialerScreen(
@@ -58,7 +64,6 @@ fun DialerScreen(
     onCall: (String) -> Unit,
     onMessage: (String) -> Unit,
     onAddContact: (String) -> Unit,
-    onClose: () -> Unit,
     onSpeedDialMissing: (Int) -> Unit,
 ) {
     val o = Oto.c
@@ -70,14 +75,16 @@ fun DialerScreen(
     val exact = remember(input, contacts) { nameFor(input) }
     fun press(k: String) { haptic(Haptic.TICK); tone(k[0]); if (input.length < 20) input += k }
 
-    Column(Modifier.fillMaxSize().background(o.bg).systemBarsPadding()) {
-        // Top: close + "From" line selector
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.KeyboardArrowDown, "Close dialer", onClose, bg = o.card)
-            Spacer(Modifier.weight(1f))
-            Box {
+    BoxWithConstraints(Modifier.fillMaxSize().background(o.bg)) {
+        // Keys scale down on short screens so the whole pad + call row always fits.
+        val key = ((maxHeight - 56.dp - 110.dp - 30.dp - 40.dp) / 4.85f).coerceIn(54.dp, 76.dp)
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // From-line picker
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                 Row(Modifier.clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
-                    .clickable(enabled = numbers.size > 1) { fromMenu = true }.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .clickable(enabled = numbers.size > 1) { fromMenu = true }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Call, null, tint = o.success, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text("From ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
                     Text(callerId?.let { Phone.pretty(it) } ?: "your Otodial line", style = MaterialTheme.typography.labelLarge, color = o.ink)
                     if (numbers.size > 1) Icon(Icons.Rounded.UnfoldMore, null, tint = o.inkMuted, modifier = Modifier.size(16.dp).padding(start = 2.dp))
@@ -89,51 +96,46 @@ fun DialerScreen(
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.size(44.dp))
-        }
-        // Display
-        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            AnimatedContent(input.isEmpty(), label = "disp") { empty ->
-                if (empty) Text("Enter a number", style = MaterialTheme.typography.headlineSmall, color = o.inkMuted.copy(alpha = 0.7f))
-                else Text(Phone.asYouType(input), style = MaterialTheme.typography.displayLarge.copy(fontSize = if (input.length > 13) 32.sp else 42.sp),
-                    color = o.ink, maxLines = 1, textAlign = TextAlign.Center)
-            }
-            Spacer(Modifier.height(6.dp))
-            when {
-                exact != null -> Pill(exact, o.brand, o.brandSoft, icon = Icons.Rounded.Person)
-                input.length >= 10 && Phone.valid(input) -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Add contact", o.inkSoft, o.cardAlt, Modifier.clickable { onAddContact(input) }, Icons.Rounded.PersonAddAlt1)
-                    Pill("Text", o.inkSoft, o.cardAlt, Modifier.clickable { onMessage(input) }, Icons.AutoMirrored.Rounded.Chat)
+            // Display
+            Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                AnimatedContent(input.isEmpty(), label = "disp") { empty ->
+                    if (empty) Text("Enter a number", style = MaterialTheme.typography.headlineSmall, color = o.inkMuted.copy(alpha = 0.7f))
+                    else Text(Phone.asYouType(input), style = MaterialTheme.typography.displayLarge.copy(fontSize = if (input.length > 13) 32.sp else 42.sp),
+                        color = o.ink, maxLines = 1, textAlign = TextAlign.Center)
                 }
-                else -> Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(6.dp))
+                when {
+                    exact != null -> Pill(exact, o.brand, o.brandSoft, icon = Icons.Rounded.Person)
+                    input.length >= 10 && Phone.valid(input) -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Add contact", o.inkSoft, o.cardAlt, Modifier.clickable { onAddContact(input) }, Icons.Rounded.PersonAddAlt1)
+                        Pill("Text", o.inkSoft, o.cardAlt, Modifier.clickable { onMessage(input) }, Icons.AutoMirrored.Rounded.Chat)
+                    }
+                    else -> Spacer(Modifier.height(26.dp))
+                }
             }
-        }
-        // Suggestions
-        AnimatedVisibility(matches.isNotEmpty() && exact == null) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                items(matches, key = { it.key }) { c ->
-                    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(18.dp))
-                        .clickable { input = Phone.digits(c.number).let { if (it.length == 11 && it.startsWith("1")) it.substring(1) else it } }
-                        .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(c.name, c.number, 30.dp, c.photo)
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(c.name, style = MaterialTheme.typography.labelLarge, color = o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
-                            Text(Phone.pretty(c.number), style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+            // T9 / number suggestions
+            AnimatedVisibility(matches.isNotEmpty() && exact == null) {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    items(matches, key = { it.key }) { c ->
+                        Row(Modifier.clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
+                            .clickable { input = Phone.digits(c.number).let { if (it.length == 11 && it.startsWith("1")) it.substring(1) else it } }
+                            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(c.name, c.number, 30.dp, c.photo, shape = CircleShape)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(c.name, style = MaterialTheme.typography.labelLarge, color = o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                                Text(Phone.pretty(c.number), style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+                            }
                         }
                     }
                 }
             }
-        }
-        // Keypad: squircle tiles
-        Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            KEYS.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    row.forEach { (k, letters) ->
-                        KeyTile(k, letters, Modifier.weight(1f),
-                            onClick = { press(k) },
-                            onLong = {
+            // Keypad: round keys
+            Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                KEYS.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        row.forEach { (k, letters) ->
+                            RoundKey(k, letters, key, onClick = { press(k) }, onLong = {
                                 haptic(Haptic.LONG)
                                 when {
                                     k == "0" -> if (input.length < 20) input += "+"
@@ -141,35 +143,53 @@ fun DialerScreen(
                                     else -> press(k)
                                 }
                             })
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Action row, aligned to the key grid: [text] [CALL] [backspace]
+            Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(key), contentAlignment = Alignment.Center) {
+                    val canText = input.length >= 10
+                    Box(Modifier.size(key * 0.72f).clip(CircleShape).clickable(enabled = canText) { onMessage(input) }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.Chat, "Send text", tint = if (canText) o.inkSoft else o.inkMuted.copy(alpha = 0.4f))
+                    }
+                }
+                val src = remember { MutableInteractionSource() }
+                Box(Modifier.width(key * 1.45f).height(key * 0.92f).pressScale(src, 0.95f).shadow(14.dp, CircleShape, ambientColor = Brand.Green, spotColor = Brand.Green)
+                    .clip(CircleShape).background(Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF0EA5A4))))
+                    .clickable(interactionSource = src, indication = ripple(color = Color.White)) {
+                        haptic(Haptic.CONFIRM)
+                        if (input.isBlank()) lastDialed?.let { input = Phone.digits(it).let { d -> if (d.length == 11 && d.startsWith("1")) d.substring(1) else d } } // first press recalls, second dials
+                        else onCall(input)
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Call, "Call", tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+                Box(Modifier.size(key), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(key * 0.72f).clip(CircleShape)
+                        .combinedClickable(enabled = input.isNotEmpty(), onClick = { haptic(Haptic.TICK); input = input.dropLast(1) }, onLongClick = { haptic(Haptic.LONG); input = "" }),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete", tint = if (input.isNotEmpty()) o.inkSoft else o.inkMuted.copy(alpha = 0.4f))
                     }
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        // Action row: [message] [CALL pill] [backspace]
-        Row(Modifier.fillMaxWidth().padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.AutoMirrored.Rounded.Chat, "Send text", { if (input.isNotBlank()) onMessage(input) }, size = 56.dp, bg = o.card, tint = o.inkSoft, enabled = input.length >= 10)
-            Spacer(Modifier.width(14.dp))
-            val src = remember { MutableInteractionSource() }
-            Row(Modifier.weight(1f).height(64.dp).pressScale(src, 0.96f).shadow(18.dp, RoundedCornerShape(24.dp), ambientColor = Brand.Indigo, spotColor = Brand.Indigo)
-                .clip(RoundedCornerShape(24.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF0EA5A4))))
-                .combinedClickable(interactionSource = src, indication = ripple(color = Color.White), onClick = {
-                    haptic(Haptic.CONFIRM)
-                    if (input.isBlank()) lastDialed?.let { input = Phone.digits(it).let { d -> if (d.length == 11 && d.startsWith("1")) d.substring(1) else d } } // first press recalls, second dials
-                    else onCall(input)
-                }), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Call, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Call", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-            }
-            Spacer(Modifier.width(14.dp))
-            Box(Modifier.size(56.dp).clip(Squircle).background(o.card)
-                .combinedClickable(enabled = input.isNotEmpty(), onClick = { haptic(Haptic.TICK); input = input.dropLast(1) }, onLongClick = { haptic(Haptic.LONG); input = "" }),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete", tint = if (input.isNotEmpty()) o.inkSoft else o.inkMuted.copy(alpha = 0.4f))
-            }
-        }
-        Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** Round dialer key (circle). Number + ABC letters; long-press handled by the caller. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun RoundKey(k: String, letters: String, size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit, onLong: () -> Unit = onClick) {
+    val o = Oto.c
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Column(modifier.size(size).pressScale(src, 0.94f).clip(CircleShape).background(if (pressed) o.keyPressed else o.key)
+        .combinedClickable(interactionSource = src, indication = null, onClick = onClick, onLongClick = onLong),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(k, color = if (pressed) o.brand else o.ink, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal, fontSize = (size.value * 0.37f).sp, lineHeight = (size.value * 0.4f).sp))
+        if (letters.isNotEmpty()) Text(letters, color = o.inkMuted, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 1.6.sp, lineHeight = 10.sp))
     }
 }
 

@@ -13,6 +13,7 @@ import com.otodial.app.Prefs
 import com.otodial.app.Push
 import com.otodial.app.engine.Engine
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +77,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _googleOnly.value = Prefs.googleOnly(ctx)
         ContextCompat.registerReceiver(app, callsChanged, IntentFilter(Engine.ACTION_CALLS_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         restoreCachedUser()
+        if (!demo) restoreCachedThreads()
         if (demo) DemoData.populate(this) else if (_loggedIn.value) refreshAll()
     }
 
@@ -164,6 +166,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Prefs.setTokenSavedAt(ctx, 0L)
         _user.value = null; _account.value = null; _numbers.value = emptyList()
         _recents.value = null; _cloudContacts.value = emptyList(); _threads.value = null
+        Prefs.setThreadsCache(ctx, null); messageCache.clear(); contactIndex = emptyMap()
         mergeContacts()
         _loggedIn.value = false
         com.otodial.app.CallService.sync(ctx)
@@ -210,8 +213,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _account.value = Account(
             planName = s?.str("planName"),
             active = s?.optBoolean("isActive") == true,
-            creditsRemaining = usage?.takeIf { it.has("creditsRemaining") }?.optDouble("creditsRemaining"),
-            creditsLimit = usage?.takeIf { it.has("creditsLimit") }?.optDouble("creditsLimit"),
+            creditsRemaining = usage?.finiteDouble("creditsRemaining"),
+            creditsLimit = usage?.finiteDouble("creditsLimit"),
             voiceEnabled = s?.optBoolean("voiceCallsEnabled", true) != false,
             identityStatus = j.optJSONObject("user")?.str("identityVerificationStatus"),
         )
@@ -275,25 +278,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     internal fun setDemoContacts(list: List<Contact>) { _phoneContacts.value = list; mergeContacts() }
 
+    /** O(1) number -> contact lookup (last-10-digit key). nameFor() is called per row per recomposition, so a linear scan here made lists slow. */
+    @Volatile private var contactIndex: Map<String, Contact> = emptyMap()
+
     private fun mergeContacts() {
         val seen = HashSet<String>()
         val out = ArrayList<Contact>()
         for (c in _phoneContacts.value) { val k = Phone.key(c.number); if (k.isNotEmpty() && seen.add(k)) out.add(c) }
         for (c in _cloudContacts.value) { val k = Phone.key(c.number); if (k.isNotEmpty() && seen.add(k)) out.add(c) }
         out.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        contactIndex = HashMap<String, Contact>(out.size * 2).also { m -> out.forEach { c -> m.putIfAbsent(Phone.key(c.number), c) } }
         _contacts.value = out
     }
 
     fun nameFor(number: String?): String? {
         val k = Phone.key(number)
         if (k.isEmpty()) return null
-        return _contacts.value?.firstOrNull { Phone.key(it.number) == k }?.name
+        return contactIndex[k]?.name
             ?: _favorites.value.firstOrNull { Phone.key(it.number) == k }?.name?.takeIf { it.isNotBlank() }
     }
 
     fun contactFor(number: String?): Contact? {
-        val k = Phone.key(number)
-        return _contacts.value?.firstOrNull { Phone.key(it.number) == k }
+        return contactIndex[Phone.key(number)]
     }
 
     fun saveToOtodial(name: String, number: String) = scope.launch {
@@ -331,47 +337,107 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------------------------------------------------------- messages
-    suspend fun loadThreads() {
+    private var threadsLoadedAt = 0L
+    private val threadsLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Refreshes the inbox. Thread list + unread counts are fetched in parallel (they used to be sequential),
+     * concurrent refreshes are coalesced, and unchanged data does not re-emit (so the list doesn't recompose).
+     * [force] = false skips the network when the list was refreshed in the last 15 s (tab switches).
+     */
+    suspend fun loadThreads(force: Boolean = true) {
         if (demo) return
-        val r = api.threads()
-        if (!r.ok) { handleAuthFailure(r); if (_threads.value == null) _threads.value = emptyList(); return }
-        _offline.value = false
-        val unread = api.unreadCounts().json?.optJSONObject("unreadCounts")
-        _threads.value = r.json?.optJSONArray("threads").objects().mapNotNull { j -> SmsParse.thread(j, unread) }
+        if (!force && _threads.value != null && System.currentTimeMillis() - threadsLoadedAt < 15_000) return
+        if (!threadsLock.tryLock()) return
+        try {
+            val (r, u) = kotlinx.coroutines.coroutineScope {
+                val t = async { api.threads() }
+                val c = async { api.unreadCounts() }
+                t.await() to c.await()
+            }
+            if (!r.ok) { handleAuthFailure(r); if (_threads.value == null) _threads.value = emptyList(); return }
+            _offline.value = false
+            val unread = u.json?.optJSONObject("unreadCounts")
+            val list = r.json?.optJSONArray("threads").objects().mapNotNull { j -> SmsParse.thread(j, unread) }
+            threadsLoadedAt = System.currentTimeMillis()
+            _threads.value = list
+            cacheThreads(list)
+        } finally { threadsLock.unlock() }
+    }
+
+    private fun cacheThreads(list: List<SmsThread>) {
+        if (demo) return
+        val json = JSONArray(list.take(60).map { JSONObject().put("id", it.id).put("phone", it.phone).put("last", it.lastMessage).put("at", it.updatedAt).put("unread", it.unread) }).toString()
+        Prefs.setThreadsCache(ctx, json)
+    }
+
+    private fun restoreCachedThreads() {
+        val raw = Prefs.threadsCache(ctx) ?: return
+        _threads.value = runCatching {
+            JSONArray(raw).objects().map { SmsThread(it.txt("id"), it.txt("phone"), it.txt("last"), it.optLong("at"), it.optInt("unread")) }
+        }.getOrNull()
+    }
+
+    private val messageCache = object : LinkedHashMap<String, List<SmsMessage>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SmsMessage>>?) = size > 12
+    }
+
+    private fun markThreadReadLocally(key: String, phone: String) {
+        val k = Phone.key(phone)
+        _threads.value = _threads.value?.map { if (it.unread > 0 && (it.id == key || Phone.key(it.phone) == k)) it.copy(unread = 0) else it }
     }
 
     /** Opens a conversation. [threadId] (server key) is used when known so multi-number accounts read the right thread. */
     fun openThread(phone: String, threadId: String? = null) {
         threadJob?.cancel()
         _threadError.value = null
-        _messages.value = if (demo) DemoData.messages(phone) else null
-        if (demo) return
         val key = threadId?.takeIf { it.isNotBlank() } ?: phone
+        // Cached messages paint immediately; only a never-seen thread shows the spinner.
+        _messages.value = if (demo) DemoData.messages(phone) else messageCache[key]
+        if (demo) return
+        markThreadReadLocally(key, phone)
+        currentThreadKey = key
         threadJob = scope.launch {
-            api.markRead(key)
+            launch { api.markRead(key) }   // fire-and-forget: used to block the first fetch
             var first = true
+            var interval = 4000L
             while (true) {
-                val r = api.messages(key)
-                if (r.ok) {
-                    _threadError.value = null
-                    val server = r.json?.optJSONArray("messages").objects().mapNotNull { SmsParse.message(it) }
-                    val pending = _messages.value.orEmpty().filter { it.id.startsWith("tmp") && it.status != "sent" }
-                    _messages.value = server + pending.filter { p -> server.none { it.outbound && it.text == p.text && it.createdAt >= p.createdAt - 120_000 } }
-                } else {
-                    if (handleAuthFailure(r)) return@launch
-                    if (_messages.value == null) _messages.value = emptyList()
-                    if (first) _threadError.value = r.error ?: "Couldn't load messages"
-                }
+                val r = fetchMessages(key)
+                if (r == null) return@launch   // signed out
+                if (r.first) interval = if (r.second) 4000L else (interval * 3 / 2).coerceAtMost(12_000L) // back off while nothing new arrives
+                else if (first) _threadError.value = r.third ?: "Couldn't load messages"
                 first = false
-                delay(5000)
+                delay(interval)
             }
         }
+    }
+
+    private var currentThreadKey: String? = null
+
+    /** One fetch+merge. Returns (ok, changed, error) or null when the session ended. */
+    private suspend fun fetchMessages(key: String): Triple<Boolean, Boolean, String?>? {
+        val r = api.messages(key)
+        if (!r.ok) {
+            if (handleAuthFailure(r)) return null
+            if (_messages.value == null) _messages.value = emptyList()
+            return Triple(false, false, r.error)
+        }
+        _threadError.value = null
+        val server = r.json?.optJSONArray("messages").objects().mapNotNull { SmsParse.message(it) }
+        val now = System.currentTimeMillis()
+        // Optimistic bubbles stay until the server returns them (sent ones expire after 90 s), so nothing flickers away after Send.
+        val pending = _messages.value.orEmpty().filter { it.id.startsWith("tmp") && (it.status != "sent" || now - it.createdAt < 90_000) }
+        val merged = server + pending.filter { p -> server.none { it.outbound && it.text == p.text && it.createdAt >= p.createdAt - 120_000 } }
+        val changed = merged != _messages.value
+        if (currentThreadKey == key) _messages.value = merged
+        messageCache[key] = server
+        return Triple(true, changed, null)
     }
 
     private val _threadError = MutableStateFlow<String?>(null)
     val threadError = _threadError.asStateFlow()
 
-    fun closeThread() { threadJob?.cancel(); threadJob = null; scope.launch { loadThreads() } }
+    fun closeThread() { threadJob?.cancel(); threadJob = null; currentThreadKey = null; scope.launch { delay(600); loadThreads() } }
 
     fun sendSms(to: String, text: String) {
         val body = text.trim()
@@ -386,7 +452,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val status = if (r.ok) (r.json?.str("status") ?: "sent") else "failed"
             _messages.value = _messages.value.orEmpty().map { if (it.id == tmp.id) it.copy(status = status, error = if (r.ok) null else SmsParse.friendlyError(r)) else it }
             if (!r.ok) { if (!handleAuthFailure(r)) _toast.tryEmit(SmsParse.friendlyError(r)) }
-            else scope.launch { delay(1500); loadThreads() }
+            else scope.launch { delay(700); currentThreadKey?.let { fetchMessages(it) }; delay(800); loadThreads() }
         }
     }
 
@@ -394,6 +460,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun retrySms(to: String, m: SmsMessage) {
         _messages.value = _messages.value.orEmpty().filterNot { it.id == m.id }
         sendSms(to, m.text)
+    }
+
+    // ---------------------------------------------------------------- support tickets
+    private val _tickets = MutableStateFlow<List<SupportTicket>?>(null)
+    val tickets = _tickets.asStateFlow()
+    private val _ticketsError = MutableStateFlow<String?>(null)
+    val ticketsError = _ticketsError.asStateFlow()
+    private val _ticket = MutableStateFlow<SupportTicket?>(null)
+    val ticket = _ticket.asStateFlow()
+
+    suspend fun loadTickets() {
+        if (demo) { if (_tickets.value == null) _tickets.value = DemoData.tickets(); return }
+        val r = api.supportTickets()
+        if (!r.ok) { handleAuthFailure(r); _ticketsError.value = r.error ?: "Couldn't load your tickets"; if (_tickets.value == null) _tickets.value = emptyList(); return }
+        _ticketsError.value = null
+        _tickets.value = SupportParse.tickets(r.json)
+    }
+
+    suspend fun openTicket(id: String) {
+        _ticket.value = _tickets.value?.firstOrNull { it.id == id }
+        if (demo) return
+        val r = api.supportTicket(id)
+        if (r.ok) r.json?.optJSONObject("ticket")?.let { SupportParse.ticket(it) }?.let { t -> _ticket.value = t; _tickets.value = _tickets.value?.map { if (it.id == t.id) t else it } }
+        else handleAuthFailure(r)
+    }
+    fun closeTicket() { _ticket.value = null }
+
+    /** Returns null on success (ticket stored + list refreshed) or a user-facing error. */
+    suspend fun submitTicket(issueType: String, priority: String, message: String): Pair<SupportTicket?, String?> {
+        val body = message.trim() + SupportParse.footer(_user.value?.name, _numbers.value.firstOrNull(), com.otodial.app.BuildConfig.VERSION_NAME)
+        if (demo) {
+            val t = SupportTicket("demo${System.currentTimeMillis()}", issueType, "Support request", message.trim(), "open", priority, System.currentTimeMillis(), System.currentTimeMillis())
+            _tickets.value = listOf(t) + _tickets.value.orEmpty(); return t to null
+        }
+        val r = api.createTicket(issueType, body, priority)
+        if (!r.ok || r.json?.optBoolean("success", true) == false) {
+            if (handleAuthFailure(r)) return null to "Your session expired. Please sign in again."
+            return null to (r.error ?: "Couldn't send your ticket. Please try again.")
+        }
+        val t = r.json?.optJSONObject("ticket")?.let { SupportParse.ticket(it) }
+        if (t != null) _tickets.value = listOf(t) + _tickets.value.orEmpty().filterNot { it.id == t.id }
+        scope.launch { loadTickets() }
+        return t to null
+    }
+
+    suspend fun replyToTicket(id: String, message: String): String? {
+        val text = message.trim()
+        if (text.isEmpty()) return "Write a reply first"
+        if (demo) {
+            _ticket.value = _ticket.value?.let { it.copy(replies = it.replies + TicketReply("r${System.currentTimeMillis()}", text, false, user.value?.name, System.currentTimeMillis())) }
+            return null
+        }
+        val r = api.replyTicket(id, text)
+        if (!r.ok) return r.error ?: "Couldn't send your reply"
+        openTicket(id)
+        return null
     }
 
     // Google / auth UI state

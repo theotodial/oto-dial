@@ -1,7 +1,9 @@
 package com.otodial.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -86,29 +88,44 @@ class ScreenshotTest {
         OnboardItem(Icons.Rounded.Fullscreen, "Lock-screen calls", "Answer calls even when your phone is locked", false) {},
         OnboardItem(Icons.Rounded.BatteryChargingFull, "Unrestricted battery", "Stops Android delaying your calls", false) {},
     )) {}
-    @Composable private fun Home() = Box(Modifier.fillMaxSize()) {
-        HomeScreen(line, recents, ::nameFor, { null }, RecentActions(noop, noop, noop, noop, noop, noop), {}, user.name, {}, {}, {}, {}, {}, 112.dp)
-        Dock(Tab.ACTIVITY, {}, {}, null, Modifier.align(Alignment.BottomCenter), unreadOverride = 2)
+    /** Screen content above the docked bottom bar, exactly like MainShell lays it out. */
+    @Composable private fun Shell(tab: Tab, content: @Composable () -> Unit) = Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        BottomBar(tab, {}, null, unreadOverride = 2)
     }
-    @Composable private fun Dialer() = DialerScreen("4155550", numbers, "+14155550100", contacts, null, { null }, { null }, noop, noop, noop, noop, {}, {})
-    @Composable private fun People() = Box(Modifier.fillMaxSize()) {
+    @Composable private fun Home() = Shell(Tab.ACTIVITY) {
+        HomeScreen(line, recents, ::nameFor, { null }, RecentActions(noop, noop, noop, noop, noop, noop), {}, user.name, {}, {}, {}, {}, {}, 16.dp)
+    }
+    @Composable private fun Dialer() = Shell(Tab.DIALER) {
+        DialerScreen("4155550", numbers, "+14155550100", contacts, null, { null }, { null }, noop, noop, noop, noop, {})
+    }
+    @Composable private fun DialerEmpty() = Shell(Tab.DIALER) {
+        DialerScreen(null, numbers, "+14155550100", contacts, null, { null }, { null }, noop, noop, noop, noop, {})
+    }
+    @Composable private fun People() = Shell(Tab.PEOPLE) {
         PeopleScreen(contacts, listOf(Favorite("+14155550142", "Ava Thompson"), Favorite("+13105550117", "Chloe Martinez"), Favorite("+16465550123", "Daniel Kim"), Favorite("+12065550135", "Grace Lee")),
-            true, ::nameFor, { null }, {}, noop, noop, {}, {}, user.name, 112.dp)
-        Dock(Tab.PEOPLE, {}, {}, null, Modifier.align(Alignment.BottomCenter), unreadOverride = 2)
+            true, ::nameFor, { null }, {}, noop, noop, {}, {}, user.name, 16.dp)
     }
     @Composable private fun Contact() = ContactDetailScreen("+14155550142", "Ava Thompson", null, "Mobile", true, false, recents.filter { it.number == "+14155550142" } + recents[0].copy(id = "x", direction = "outbound", createdAt = now - 48 * H),
         {}, {}, {}, {}, {}, {}, {}, {})
-    @Composable private fun Inbox() = Box(Modifier.fillMaxSize()) {
-        InboxScreen(threads, ::nameFor, { null }, {}, {}, {}, {}, user.name, true, 112.dp)
-        Dock(Tab.INBOX, {}, {}, null, Modifier.align(Alignment.BottomCenter), unreadOverride = 2)
+    @Composable private fun Inbox() = Shell(Tab.INBOX) {
+        InboxScreen(threads, ::nameFor, { null }, {}, {}, {}, {}, user.name, true, 16.dp)
     }
     @Composable private fun Thread() = ThreadScreen("+14155550142", "Ava Thompson", null, messages, null, contacts, "+14155550100", noop, noop, {}, noop, noop, {})
-    @Composable private fun Profile() = Box(Modifier.fillMaxSize()) {
-        val a = ProfileActions(noop, noop, noop, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
-            .let { it }
-        ProfileScreen(user, account, numbers, "registered", "google", false, "system", perms, ProfileSettings(true, true, true, true, false, true), "1.1.0", a, 112.dp)
-        Dock(Tab.ME, {}, {}, null, Modifier.align(Alignment.BottomCenter), unreadOverride = 2)
+    private fun profileActions() = ProfileActions(noop, noop, noop, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    @Composable private fun Profile(acc: Account? = account) = Shell(Tab.PROFILE) {
+        ProfileScreen(user, acc, numbers, "registered", "google", false, "system", perms, ProfileSettings(true, true, true, true, false, true), "1.2.0", profileActions(), 16.dp)
     }
+    private val tickets = listOf(
+        SupportTicket("65f0a1b2c3d4e5f6a7b8c9d0", "number_issue", "Number issue", "My new number doesn't ring when someone calls it from a landline.", "in_progress", "high", now - 5 * H, now - 2 * H,
+            listOf(TicketReply("r1", "Thanks for flagging this. We've re-synced your number. Could you try one more call?", true, "Otodial Support", now - 2 * H))),
+        SupportTicket("65e0a1b2c3d4e5f6a7b8c9d1", "billing_issue", "Billing issue", "I was charged twice for my Pro plan this month.", "resolved", "medium", now - 6 * 24 * H, now - 5 * 24 * H),
+        SupportTicket("65d0a1b2c3d4e5f6a7b8c9d2", "general", "General support", "How do I port my existing number to Otodial?", "open", "low", now - 30 * 60_000, now - 30 * 60_000),
+    )
+    @Composable private fun Support() = SupportListScreen(tickets, null, {}, {}, {}, {})
+    @Composable private fun SupportNew() = NewTicketScreen(user.name, user.email, numbers.first(), {}, { _, _, _ -> null })
+    @Composable private fun SupportSent() = TicketSentScreen(tickets[0], {}, {})
+    @Composable private fun SupportDetail() = TicketDetailScreen(tickets[0], {}, { null })
     private val inCall get() = ActiveCall("c", "outbound", "+13105550117", "Chloe Martinez", null, CallState.ACTIVE, connectedAtElapsed = android.os.SystemClock.elapsedRealtime() - 127_000, answered = true)
     @Composable private fun Incoming() = IncomingCallScreen(ActiveCall("i", "inbound", "+14155550142", "Ava Thompson", "+14155550100", CallState.INCOMING), "Ava Thompson", null, {}, {}, {}, animate = false)
     @Composable private fun Dialing() = InCallScreen(inCall.copy(state = CallState.RINGING, connectedAtElapsed = 0), "Chloe Martinez", null, null, "earpiece", listOf("earpiece", "speaker"), null,
@@ -140,6 +157,17 @@ class ScreenshotTest {
     @Test fun thread_dark() = render("10_thread", "dark") { Thread() }
     @Test fun profile_light() = render("11_profile", "light") { Profile() }
     @Test fun profile_dark() = render("11_profile", "dark") { Profile() }
+    @Test fun dialer_empty_light() = render("06b_dialer_empty", "light") { DialerEmpty() }
+    @Test fun dialer_empty_dark() = render("06b_dialer_empty", "dark") { DialerEmpty() }
+    @Test fun profile_nan_credits() = render("11b_profile_nan_credits", "light") { Profile(Account("Unlimited", true, Double.NaN, Double.NaN, true, null)) }
+    @Test fun profile_no_account_dark() = render("11c_profile_no_account", "dark") { Profile(null) }
+    @Test fun support_light() = render("16_support", "light") { Support() }
+    @Test fun support_dark() = render("16_support", "dark") { Support() }
+    @Test fun support_new_light() = render("17_support_new", "light") { SupportNew() }
+    @Test fun support_new_dark() = render("17_support_new", "dark") { SupportNew() }
+    @Test fun support_sent_light() = render("18_support_sent", "light") { SupportSent() }
+    @Test fun support_detail_light() = render("19_support_detail", "light") { SupportDetail() }
+    @Test fun support_detail_dark() = render("19_support_detail", "dark") { SupportDetail() }
     @Test fun incoming_light() = render("12_incoming", "light") { Incoming() }
     @Test fun incoming_dark() = render("12_incoming", "dark") { Incoming() }
     @Test fun dialing_light() = render("13_dialing", "light") { Dialing() }

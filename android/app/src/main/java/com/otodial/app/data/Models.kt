@@ -57,3 +57,21 @@ object Phone {
         }
     }
 }
+
+// ---------------------------------------------------------------- support tickets (/api/support/tickets)
+data class TicketReply(val id: String, val message: String, val fromAdmin: Boolean, val fromName: String?, val createdAt: Long)
+data class SupportTicket(
+    val id: String, val issueType: String, val subject: String, val message: String, val status: String, val priority: String,
+    val createdAt: Long, val updatedAt: Long, val replies: List<TicketReply> = emptyList(),
+) {
+    val open get() = status.lowercase() !in setOf("resolved", "closed")
+    val shortId get() = "#" + id.takeLast(6).uppercase()
+    val hasStaffReply get() = replies.any { it.fromAdmin }
+}
+
+object SupportIssue {
+    /** Same four issue types the web Support page offers (the server derives the ticket subject from the type). */
+    val types = listOf("general" to "General", "billing_issue" to "Billing", "number_issue" to "Number", "subscription_not_activated" to "Subscription")
+    val priorities = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "urgent" to "Urgent")
+    fun label(type: String) = types.firstOrNull { it.first == type }?.second ?: "General"
+}

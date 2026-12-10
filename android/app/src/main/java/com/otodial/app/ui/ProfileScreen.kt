@@ -60,6 +60,9 @@ data class ProfileActions(
     val onSignOut: () -> Unit,
 )
 
+/** Never NaN/Infinity: fillMaxWidth(fraction) throws on those (this crashed Profile for accounts whose credits came back null). */
+fun safeFraction(v: Double): Float = if (v.isNaN()) 0.02f else v.toFloat().coerceIn(0.02f, 1f)
+
 fun verificationLabel(user: User?, account: Account?): Triple<String, Int, String> {
     // level: 0 verified, 1 pending, 2 action needed
     val id = account?.identityStatus?.lowercase()
@@ -89,7 +92,7 @@ fun ProfileScreen(
                 for (i in 1..4) drawCircle(o.brand.copy(alpha = 0.06f), radius = 60f * i + 40f, center = Offset(size.width * 0.18f, size.height * 0.55f), style = Stroke(1.5f))
             }
             Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Text("Me", style = MaterialTheme.typography.labelLarge, color = o.inkMuted)
+                Text("Profile", style = MaterialTheme.typography.labelLarge, color = o.inkMuted)
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(user?.name, user?.email ?: "me", 76.dp)
@@ -116,7 +119,7 @@ fun ProfileScreen(
                     if (account?.active == true) o.successSoft else o.warn.copy(alpha = 0.14f))
             }
             Spacer(Modifier.height(14.dp))
-            val rem = account?.creditsRemaining; val lim = account?.creditsLimit
+            val rem = account?.creditsRemaining?.takeIf { it.isFinite() }; val lim = account?.creditsLimit?.takeIf { it.isFinite() }
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(Fmt.credits(rem), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light), color = o.ink)
                 Text(if (lim != null && lim > 0) "  of ${Fmt.credits(lim)} credits" else "  credits", style = MaterialTheme.typography.bodyMedium, color = o.inkMuted, modifier = Modifier.padding(bottom = 8.dp))
@@ -124,11 +127,15 @@ fun ProfileScreen(
             if (rem != null && lim != null && lim > 0) {
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(o.cardAlt)) {
-                    Box(Modifier.fillMaxWidth((rem / lim).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Brand.gradient))
+                    Box(Modifier.fillMaxWidth(safeFraction(rem / lim)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Brand.gradient))
                 }
             }
             Spacer(Modifier.height(14.dp))
             SecondaryButton("Manage plan & credits", a.onBilling, leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = o.ink, modifier = Modifier.size(16.dp)) })
+        }
+        // Help & support: one tap to lodge a ticket
+        OtoCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            ListRow(Icons.Rounded.SupportAgent, "Help & support", "Lodge a ticket and track replies", onClick = a.onSupport)
         }
         // Numbers
         SectionLabel("My Otodial numbers", Modifier.padding(horizontal = 16.dp))
@@ -214,7 +221,7 @@ fun ProfileScreen(
         }
         SectionLabel("About", Modifier.padding(horizontal = 16.dp))
         OtoCard(Modifier.padding(horizontal = 16.dp)) {
-            ListRow(Icons.Rounded.SupportAgent, "Help & support", null, onClick = a.onSupport); OtoDivider(64.dp)
+            ListRow(Icons.Rounded.SupportAgent, "Contact support", "Lodge a ticket", onClick = a.onSupport); OtoDivider(64.dp)
             ListRow(Icons.Rounded.Shield, "Privacy policy", null, onClick = a.onPrivacy); OtoDivider(64.dp)
             ListRow(Icons.Rounded.Info, "Otodial for Android", "Version $appVersion")
         }
