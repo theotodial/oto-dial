@@ -7,9 +7,11 @@ data class Account(
 )
 data class CallItem(
     val id: String, val number: String, val direction: String, val status: String,
-    val createdAt: Long, val durationSec: Int,
+    val createdAt: Long, val durationSec: Int, val callType: String? = null,
 ) {
-    val missed get() = direction == "inbound" && durationSec == 0 && status.lowercase() !in setOf("ringing", "active", "answered", "in-progress", "initiated")
+    /** Backend (tenant-isolation 37885d8+) sends callType "missed"; older servers: derive it. */
+    val missed get() = callType == "missed" || (callType == null && direction == "inbound" && durationSec == 0 &&
+        status.lowercase() !in setOf("ringing", "active", "answered", "in-progress", "initiated"))
     val failed get() = direction == "outbound" && durationSec == 0 && status.lowercase() in setOf("failed", "busy", "no-answer", "canceled", "rejected", "no_answer")
 }
 data class Contact(
@@ -23,8 +25,16 @@ data class Favorite(val number: String, val name: String)
 object Phone {
     fun digits(s: String?) = s.orEmpty().filter { it.isDigit() }
     /** Match key across formats: last 10 digits for NANP. */
-    fun key(s: String?): String { val d = digits(s); return if (d.length == 11 && d.startsWith("1")) d.substring(1) else d }
-    fun e164(s: String?): String? { val d = digits(s); return when { d.length == 10 -> "+1$d"; d.length == 11 && d.startsWith("1") -> "+$d"; else -> null } }
+    /** Same rule as web samePhone(): compare the last 10 digits. */
+    fun key(s: String?): String { val d = digits(s); return if (d.length > 10) d.takeLast(10) else d }
+    /** Mirrors web toDialE164 for +1 (the only FreeSWITCH destination): "00" -> "+", 11 digits starting 1 -> +1, 10 digits -> +1. */
+    fun e164(s: String?): String? {
+        val raw = s.orEmpty().trim()
+        if (raw.any { it == '*' || it == '#' }) return null
+        var d = digits(raw)
+        if (!raw.startsWith("+") && d.startsWith("00")) d = d.substring(2)
+        return when { d.length == 10 -> "+1$d"; d.length == 11 && d.startsWith("1") -> "+$d"; else -> null }
+    }
     fun valid(s: String?): Boolean {
         val k = key(s); return k.length == 10 && k[0] in '2'..'9' && k[3] in '2'..'9'
     }

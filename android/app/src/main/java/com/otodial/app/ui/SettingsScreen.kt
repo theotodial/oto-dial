@@ -197,6 +197,10 @@ fun SettingsScreen(vm: AppViewModel, registration: String, themeMode: String, on
             PermRow(Icons.Rounded.BatteryChargingFull, "Unrestricted battery", "Stops Android from delaying incoming calls", perms.battery) { ctx.requestIgnoreBattery() }
             Divider()
             PermRow(Icons.Rounded.Contacts, "Contacts", "Show names and dial from your contacts", perms.contacts) { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }
+            if (perms.contacts) {
+                Divider()
+                NavRow(Icons.Rounded.CloudUpload, "Sync phone contacts to Otodial", "Use your contacts on the web dialer too") { vm.importPhoneContacts() }
+            }
         }
 
         // Privacy & look

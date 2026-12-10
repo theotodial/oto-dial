@@ -60,11 +60,15 @@ class Api(private val app: Context) {
 
     suspend fun bootstrap() = request("GET", "/api/app/bootstrap", timeoutMs = 15_000)
     suspend fun numbers() = request("GET", "/api/numbers", timeoutMs = 15_000)
-    suspend fun calls(limit: Int = 20) = request("GET", "/api/calls?limit=$limit")
+    suspend fun calls(limit: Int = 200) = request("GET", "/api/calls?limit=$limit")
     suspend fun deleteCall(id: String) = request("DELETE", "/api/calls/${q(id)}")
     suspend fun contacts(page: Int) = request("GET", "/api/contacts?page=$page&limit=100")
     suspend fun addContact(name: String, phone: String) =
         request("POST", "/api/contacts", JSONObject().put("name", name).put("phoneNumber", phone))
+    /** POST /api/contacts/import (tenant-isolation 467dd1e+): upsert by last 10 digits, max 2000. */
+    suspend fun importContacts(list: List<Pair<String, String>>) = request("POST", "/api/contacts/import",
+        JSONObject().put("contacts", org.json.JSONArray(list.take(2000).map { JSONObject().put("name", it.first).put("phoneNumber", it.second) })),
+        timeoutMs = 30_000)
     suspend fun threads() = request("GET", "/api/messages/threads?limit=60")
     suspend fun messages(thread: String) = request("GET", "/api/messages?thread=${q(thread)}&limit=100")
     suspend fun markRead(phone: String) = request("POST", "/api/messages/read-state", JSONObject().put("phoneNumber", phone))

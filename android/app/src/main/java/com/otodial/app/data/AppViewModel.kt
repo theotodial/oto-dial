@@ -168,7 +168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- recents
     suspend fun loadRecents() {
         if (demo) return
-        val r = api.calls(20)
+        val r = api.calls(200)
         if (!r.ok) { handleAuthFailure(r); if (_recents.value == null) _recents.value = emptyList(); return }
         _recents.value = r.json?.optJSONArray("calls").objects().map {
             CallItem(
@@ -178,13 +178,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 status = it.optString("status"),
                 createdAt = parseTime(it.str("createdAt")),
                 durationSec = it.optInt("durationSeconds", 0),
+                callType = it.str("callType"),
             )
         }
     }
 
     fun deleteCall(id: String) {
         _recents.value = _recents.value?.filterNot { it.id == id }
-        if (!demo) viewModelScope.launch { api.deleteCall(id) }
+        if (!demo) viewModelScope.launch { api.deleteCall(id.removePrefix("call-")) }
     }
 
     // ---------------------------------------------------------------- contacts
@@ -247,6 +248,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val r = api.addContact(name, Phone.e164(number) ?: number)
         _toast.tryEmit(if (r.ok) "Saved to Otodial contacts" else (r.error ?: "Could not save"))
         if (r.ok) loadContacts()
+    }
+
+    fun importPhoneContacts() = viewModelScope.launch {
+        if (demo) { _toast.tryEmit("Imported 6 contacts"); return@launch }
+        val list = _phoneContacts.value.mapNotNull { c -> Phone.e164(c.number)?.let { c.name.ifBlank { Phone.pretty(it) } to it } }
+            .distinctBy { Phone.key(it.second) }
+        if (list.isEmpty()) { _toast.tryEmit("No US/Canada numbers found in your phone contacts"); return@launch }
+        val r = api.importContacts(list)
+        if (r.ok) {
+            val j = r.json
+            _toast.tryEmit("Synced ${j?.optInt("imported", list.size) ?: list.size} contacts to Otodial")
+            loadContacts()
+        } else _toast.tryEmit(if (r.code == 404) "Contact sync needs the latest Otodial server" else (r.error ?: "Could not sync contacts"))
     }
 
     // ---------------------------------------------------------------- favorites / speed dial
