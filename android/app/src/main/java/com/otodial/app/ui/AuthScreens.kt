@@ -1,10 +1,9 @@
 package com.otodial.app.ui
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,225 +15,234 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.otodial.app.R
-import com.otodial.app.data.AppViewModel
 import kotlinx.coroutines.launch
 
+/** Soft brand "signal field": slow drifting light orbs. Theme-aware (lavender paper in light, deep ink in dark). */
 @Composable
-private fun AuthBackdrop(content: @Composable BoxScope.() -> Unit) {
-    val dark = LocalDark.current
-    val t = rememberInfiniteTransition(label = "auth")
-    val a by t.animateFloat(0f, 1f, infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Reverse), label = "a")
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Canvas(Modifier.fillMaxSize().blur(80.dp)) {
-            val alpha = if (dark) 0.45f else 0.28f
-            drawCircle(Brush.radialGradient(listOf(Brand.Indigo500.copy(alpha = alpha), Color.Transparent)), radius = size.width * 0.8f,
-                center = Offset(size.width * (0.1f + 0.3f * a), size.height * 0.08f))
-            drawCircle(Brush.radialGradient(listOf(Brand.Purple600.copy(alpha = alpha * 0.85f), Color.Transparent)), radius = size.width * 0.7f,
-                center = Offset(size.width * (1f - 0.25f * a), size.height * 0.32f))
-        }
-        content()
+fun SignalBackdrop(modifier: Modifier = Modifier, animate: Boolean = true) {
+    val o = Oto.c
+    val t = rememberInfiniteTransition(label = "bg")
+    val p by if (animate) t.animateFloat(0f, 1f, infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Reverse), label = "p") else remember { mutableFloatStateOf(0.3f) }
+    Canvas(modifier.fillMaxSize().background(o.bg)) {
+        val a = if (o.dark) 0.34f else 0.20f
+        drawCircle(Brush.radialGradient(listOf(Brand.Indigo.copy(alpha = a), Color.Transparent), center = Offset(size.width * (0.15f + 0.2f * p), size.height * 0.12f), radius = size.width * 0.9f),
+            radius = size.width * 0.9f, center = Offset(size.width * (0.15f + 0.2f * p), size.height * 0.12f))
+        drawCircle(Brush.radialGradient(listOf(Brand.Purple.copy(alpha = a * 0.85f), Color.Transparent), center = Offset(size.width * (0.95f - 0.15f * p), size.height * 0.38f), radius = size.width * 0.75f),
+            radius = size.width * 0.75f, center = Offset(size.width * (0.95f - 0.15f * p), size.height * 0.38f))
+        drawCircle(Brush.radialGradient(listOf(Brand.Teal.copy(alpha = a * 0.6f), Color.Transparent), center = Offset(size.width * 0.3f, size.height * (0.92f - 0.08f * p)), radius = size.width * 0.7f),
+            radius = size.width * 0.7f, center = Offset(size.width * 0.3f, size.height * (0.92f - 0.08f * p)))
     }
 }
 
 @Composable
-fun LogoMark(size: androidx.compose.ui.unit.Dp = 72.dp) {
-    Image(painterResource(R.drawable.brand_logo), "Otodial", Modifier.size(size).shadow(18.dp, RoundedCornerShape(size * 0.28f), spotColor = Brand.Indigo600).clip(RoundedCornerShape(size * 0.28f)))
-}
-
-@Composable
-fun WelcomeScreen(onLogin: () -> Unit, onSignup: () -> Unit) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    AuthBackdrop {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+fun WelcomeScreen(onGoogle: () -> Unit, onLogin: () -> Unit, onSignup: () -> Unit, googleLoading: Boolean = false, animate: Boolean = true) {
+    val o = Oto.c
+    Box(Modifier.fillMaxSize()) {
+        SignalBackdrop(animate = animate)
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 26.dp)) {
+            Spacer(Modifier.height(36.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LogoMark(44.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("otodial", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp), color = o.ink)
+            }
             Spacer(Modifier.weight(1f))
-            AnimatedVisibility(shown, enter = fadeIn(tween(500)) + scaleIn(tween(600, easing = FastOutSlowInEasing), initialScale = 0.8f)) { LogoMark(88.dp) }
+            // Hero: a stylised "line card" preview, the app's signature object.
+            HeroLineCard()
+            Spacer(Modifier.height(30.dp))
+            Text("Your business line,\nalive in your pocket.", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 40.sp), color = o.ink)
+            Spacer(Modifier.height(10.dp))
+            Text("Call and text from your Otodial number anywhere. Calls ring even when the app is closed.", style = MaterialTheme.typography.bodyLarge, color = o.inkSoft)
             Spacer(Modifier.height(28.dp))
-            AnimatedVisibility(shown, enter = fadeIn(tween(500, 150)) + slideInVertically(tween(500, 150)) { it / 3 }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Otodial", style = MaterialTheme.typography.headlineLarge, fontSize = 40.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Your US business line, in your pocket.\nCrystal-clear calls and texts from anywhere.", style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                }
+            GoogleButton(onGoogle, loading = googleLoading)
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton("Create free account", onSignup)
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
+                Text("I already have an account", color = o.brand, style = MaterialTheme.typography.labelLarge)
             }
-            Spacer(Modifier.height(28.dp))
-            AnimatedVisibility(shown, enter = fadeIn(tween(500, 300))) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Feature(Icons.Rounded.GraphicEq, "HD calls"); Feature(Icons.Rounded.Sms, "Texting"); Feature(Icons.Rounded.Lock, "Private")
-                }
-            }
-            Spacer(Modifier.weight(1.2f))
-            AnimatedVisibility(shown, enter = fadeIn(tween(500, 450)) + slideInVertically(tween(500, 450)) { it }) {
-                Column {
-                    GradientButton("Create free account", onSignup, Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onLogin, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp)) { Text("I already have an account", style = MaterialTheme.typography.labelLarge) }
-                }
-            }
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
 
-@Composable private fun Feature(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
-    Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f)).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+@Composable
+private fun HeroLineCard() {
+    Box(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(30.dp)).background(Brand.gradient)) {
+        Canvas(Modifier.matchParentSize()) {
+            for (i in 0..5) drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * (0.35f + i * 0.22f), center = Offset(size.width * 0.92f, size.height * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
+        }
+        Column(Modifier.padding(22.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(Color(0xFF7CF5C4), 7.dp, pulse = true)
+                Text("LINE LIVE", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.weight(1f))
+                Text("HD VOICE · SMS", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.weight(1f))
+            Text("(415) 555-0100", color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light))
+            Text("Your Otodial number", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
 @Composable
-fun AuthScreen(vm: AppViewModel, signup: Boolean, onBack: () -> Unit, onSwitch: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val focus = LocalFocusManager.current
-    var name by rememberSaveable { mutableStateOf("") }
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+fun AuthFormScreen(
+    signup: Boolean,
+    onSubmit: suspend (name: String, email: String, password: String) -> String?,
+    onGoogle: () -> Unit,
+    googleLoading: Boolean,
+    externalError: String?,
+    onBack: () -> Unit,
+    onSwitch: () -> Unit,
+) {
+    val o = Oto.c
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val emailOk = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email.trim())
-    val valid = emailOk && password.length >= (if (signup) 8 else 1) && (!signup || name.isNotBlank())
-
-    fun submit() {
-        if (!valid || busy) return
-        focus.clearFocus(); busy = true; error = null
-        scope.launch {
-            error = if (signup) vm.signup(name, email, password) else vm.login(email, password)
-            busy = false
+    var error by remember(externalError) { mutableStateOf(externalError) }
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val valid = email.contains('@') && email.contains('.') && pw.length >= (if (signup) 8 else 1) && (!signup || name.isNotBlank())
+    val submit: () -> Unit = {
+        if (valid && !busy) {
+            busy = true; error = null; focus.clearFocus()
+            scope.launch { error = try { onSubmit(name, email, pw) } catch (e: Exception) { "Something went wrong. Please try again." }; busy = false }
         }
     }
-
-    AuthBackdrop {
+    Box(Modifier.fillMaxSize()) {
+        SignalBackdrop(animate = false)
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-            IconButton(onClick = onBack, modifier = Modifier.padding(top = 4.dp).offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Spacer(Modifier.height(12.dp))
-            LogoMark(56.dp)
-            Spacer(Modifier.height(24.dp))
-            Text(if (signup) "Create your account" else "Welcome back", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.height(8.dp))
+            IconTile(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, bg = o.card)
+            Spacer(Modifier.height(26.dp))
+            Text(if (signup) "Claim your line" else "Welcome back", style = MaterialTheme.typography.headlineLarge, color = o.ink)
             Spacer(Modifier.height(6.dp))
-            Text(if (signup) "Start calling and texting in minutes." else "Sign in to make and receive calls.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(28.dp))
-            val fieldShape = RoundedCornerShape(16.dp)
-            if (signup) {
-                OutlinedTextField(name, { name = it; error = null }, label = { Text("Full name") }, singleLine = true, shape = fieldShape,
-                    leadingIcon = { Icon(Icons.Rounded.Person, null) }, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next))
-                Spacer(Modifier.height(14.dp))
+            Text(if (signup) "Create your Otodial account in seconds." else "Sign in to call and text from your Otodial number.",
+                style = MaterialTheme.typography.bodyLarge, color = o.inkSoft)
+            Spacer(Modifier.height(26.dp))
+            GoogleButton(onGoogle, loading = googleLoading, text = if (signup) "Sign up with Google" else "Sign in with Google")
+            Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.weight(1f), color = o.stroke)
+                Text("  or with email  ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
+                HorizontalDivider(Modifier.weight(1f), color = o.stroke)
             }
-            OutlinedTextField(email, { email = it; error = null }, label = { Text("Email") }, singleLine = true, shape = fieldShape,
-                leadingIcon = { Icon(Icons.Rounded.AlternateEmail, null) }, modifier = Modifier.fillMaxWidth(),
-                isError = email.isNotBlank() && !emailOk && email.contains("."),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(password, { password = it; error = null }, label = { Text("Password") }, singleLine = true, shape = fieldShape,
-                leadingIcon = { Icon(Icons.Rounded.Lock, null) },
-                trailingIcon = { IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password") } },
-                visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                supportingText = if (signup) ({ Text("At least 8 characters") }) else null,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }))
-            if (!signup) TextButton(onClick = { ctx.openWeb("/forgot-password") }, modifier = Modifier.align(Alignment.End)) { Text("Forgot password?") }
-            AnimatedVisibility(error != null) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.error.copy(alpha = 0.1f)).padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error); Spacer(Modifier.width(10.dp))
-                    Text(error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            OtoCard(padding = PaddingValues(6.dp)) {
+                if (signup) {
+                    AuthField(name, { name = it }, "Full name", Icons.Rounded.Person, KeyboardOptions(imeAction = ImeAction.Next),
+                        KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }))
+                    OtoDivider(54.dp)
+                }
+                AuthField(email, { email = it.trim() }, "Email", Icons.Rounded.AlternateEmail, KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }))
+                OtoDivider(54.dp)
+                AuthField(pw, { pw = it }, if (signup) "Password (8+ characters)" else "Password", Icons.Rounded.Lock,
+                    KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), KeyboardActions(onDone = { submit() }),
+                    visual = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailing = { IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide password" else "Show password", tint = o.inkMuted) } })
+            }
+            if (error != null) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(o.dangerSoft).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ErrorOutline, null, tint = o.danger, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(error!!, color = o.danger, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            GradientButton(if (signup) "Create account" else "Sign in", ::submit, Modifier.fillMaxWidth(), enabled = valid, loading = busy)
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (signup) "Already have an account?" else "New to Otodial?", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onSwitch) { Text(if (signup) "Sign in" else "Create account", fontWeight = FontWeight.SemiBold) }
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton(if (signup) "Create account" else "Sign in", submit, enabled = valid, loading = busy)
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth()) {
+                Text(if (signup) "Already have an account? Sign in" else "New to Otodial? Create an account", color = o.brand, style = MaterialTheme.typography.labelLarge)
             }
-            if (signup) Text("By continuing you agree to the Otodial Terms and Privacy Policy.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-// ============================================================================ Onboarding (permissions)
 @Composable
-fun OnboardingScreen(onDone: () -> Unit) {
-    val ctx = LocalContext.current
-    var perms by remember { mutableStateOf(readPerms(ctx)) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { perms = readPerms(ctx); onPauseOrDispose { } }
-    val multi = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { perms = readPerms(ctx) }
-    fun askBasics() {
-        val list = mutableListOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.READ_CONTACTS)
-        if (android.os.Build.VERSION.SDK_INT >= 33) list += android.Manifest.permission.POST_NOTIFICATIONS
-        if (android.os.Build.VERSION.SDK_INT >= 31) list += android.Manifest.permission.BLUETOOTH_CONNECT
-        multi.launch(list.toTypedArray())
-    }
-    AuthBackdrop {
-        Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(22.dp)).background(Brand.gradient), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.RingVolume, null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+private fun AuthField(value: String, onChange: (String) -> Unit, label: String, icon: ImageVector, kb: KeyboardOptions, actions: KeyboardActions,
+                      visual: VisualTransformation = VisualTransformation.None, trailing: (@Composable () -> Unit)? = null) {
+    val o = Oto.c
+    TextField(value, onChange, label = { Text(label) }, singleLine = true, keyboardOptions = kb, keyboardActions = actions, visualTransformation = visual,
+        leadingIcon = { Icon(icon, null, tint = o.inkMuted) }, trailingIcon = trailing, modifier = Modifier.fillMaxWidth(),
+        colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedLabelColor = o.brand, unfocusedLabelColor = o.inkMuted,
+            focusedTextColor = o.ink, unfocusedTextColor = o.ink, cursorColor = o.brand))
+}
+
+data class OnboardItem(val icon: ImageVector, val title: String, val body: String, val done: Boolean, val onFix: () -> Unit)
+
+@Composable
+fun OnboardingScreen(items: List<OnboardItem>, onDone: () -> Unit) {
+    val o = Oto.c
+    Box(Modifier.fillMaxSize()) {
+        SignalBackdrop(animate = false)
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp)) {
+            Spacer(Modifier.height(34.dp))
+            LogoMark(52.dp)
             Spacer(Modifier.height(20.dp))
-            Text("Never miss a call", style = MaterialTheme.typography.headlineLarge)
-            Spacer(Modifier.height(8.dp))
-            Text("Otodial needs a few permissions to ring like a real phone — even when the app is closed or your screen is locked.",
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(24.dp))
-            Group {
-                PermRow(Icons.Rounded.Mic, "Microphone", "So people can hear you", perms.mic) { askBasics() }
-                HorizontalDivider(Modifier.padding(start = 58.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                PermRow(Icons.Rounded.Notifications, "Notifications", "Ring for incoming calls", perms.notifications) { askBasics() }
-                HorizontalDivider(Modifier.padding(start = 58.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                PermRow(Icons.Rounded.Fullscreen, "Lock-screen calls", "Answer from the lock screen", perms.fullScreen) { ctx.openFullScreenSettings() }
-                HorizontalDivider(Modifier.padding(start = 58.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                PermRow(Icons.Rounded.BatteryChargingFull, "Unrestricted battery", "Calls arrive instantly", perms.battery) { ctx.requestIgnoreBattery() }
-                HorizontalDivider(Modifier.padding(start = 58.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                PermRow(Icons.Rounded.Contacts, "Contacts", "Optional — see who's calling", perms.contacts) { askBasics() }
+            Text("Let's make your line ring", style = MaterialTheme.typography.headlineMedium, color = o.ink)
+            Spacer(Modifier.height(6.dp))
+            Text("A few permissions so calls reach you instantly, even when your phone is locked.", style = MaterialTheme.typography.bodyLarge, color = o.inkSoft)
+            Spacer(Modifier.height(22.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items.forEach { it ->
+                    OtoCard(padding = PaddingValues(16.dp), onClick = if (!it.done) it.onFix else null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(44.dp).clip(Squircle).background(if (it.done) o.successSoft else o.brandSoft), contentAlignment = Alignment.Center) {
+                                Icon(if (it.done) Icons.Rounded.Check else it.icon, null, tint = if (it.done) o.success else o.brand, modifier = Modifier.size(22.dp))
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(it.title, style = MaterialTheme.typography.titleMedium, color = o.ink)
+                                Text(it.body, style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+                            }
+                            if (!it.done) Text("Allow", color = o.brand, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(28.dp))
-            val allCore = perms.mic && perms.notifications
-            GradientButton(if (allCore) "Continue" else "Allow access", { if (allCore) onDone() else askBasics() }, Modifier.fillMaxWidth())
-            TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)) { Text("Not now") }
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(if (items.all { it.done }) "Start calling" else "Continue", onDone)
+            Spacer(Modifier.height(18.dp))
         }
     }
 }
 
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
+    val o = Oto.c
     LaunchedEffect(Unit) { onUnlock() }
-    AuthBackdrop {
+    Box(Modifier.fillMaxSize()) {
+        SignalBackdrop(animate = false)
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            LogoMark(80.dp)
+            LogoMark(76.dp, glow = true)
             Spacer(Modifier.height(24.dp))
-            Text("Otodial is locked", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
-            Text("Unlock to see your calls and messages.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(32.dp))
-            GradientButton("Unlock", onUnlock, Modifier.width(220.dp), icon = Icons.Rounded.Fingerprint)
+            Text("Otodial is locked", style = MaterialTheme.typography.headlineSmall, color = o.ink)
+            Spacer(Modifier.height(6.dp))
+            Text("Calls still ring while locked.", style = MaterialTheme.typography.bodyMedium, color = o.inkMuted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(28.dp))
+            PrimaryButton("Unlock", onUnlock, icon = Icons.Rounded.Fingerprint, modifier = Modifier.widthIn(max = 260.dp))
         }
     }
 }

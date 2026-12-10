@@ -56,4 +56,20 @@ object Prefs {
     fun setLastDialed(c: Context, n: String) = sp(c).edit().putString("last_dialed", n).apply()
 
     fun loggedIn(c: Context) = !authToken(c).isNullOrBlank()
+
+    // Auth method ("google" | "email") and token age, for the sliding session refresh + Profile screen.
+    fun authMethod(c: Context): String? = sp(c).getString("auth_method", null)
+    fun setAuthMethod(c: Context, m: String?) = sp(c).edit().putString("auth_method", m).apply()
+    fun tokenSavedAt(c: Context): Long = sp(c).getLong("token_saved_at", 0L)
+    fun setTokenSavedAt(c: Context, t: Long) = sp(c).edit().putLong("token_saved_at", t).apply()
+    fun googleOnly(c: Context): Boolean = sp(c).getBoolean("google_only", false)
+    fun setGoogleOnly(c: Context, on: Boolean) = sp(c).edit().putBoolean("google_only", on).apply()
+    // PKCE verifier for an in-flight Google sign-in (survives the Custom Tab round trip / process death).
+    fun oauthVerifier(c: Context): String? = sp(c).getString("oauth_verifier", null)
+    fun setOauthVerifier(c: Context, v: String?) = sp(c).edit().putString("oauth_verifier", v).apply()
+    // Last crash (reported once to the server's client log on next launch).
+    fun lastCrash(c: Context): String? = sp(c).getString("last_crash", null)
+    fun setLastCrash(c: Context, v: String?) = sp(c).edit().putString("last_crash", v).commit()
+    fun preferredCallerId(c: Context): String? = sp(c).getString("caller_id", null)
+    fun setPreferredCallerId(c: Context, v: String?) = sp(c).edit().putString("caller_id", v).apply()
 }

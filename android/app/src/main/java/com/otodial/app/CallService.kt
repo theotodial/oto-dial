@@ -45,6 +45,7 @@ class CallService : Service() {
     private var ringtone: Ringtone? = null
     private var vibrating = false
     private var cpuLock: PowerManager.WakeLock? = null
+    private var promoted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,8 +56,17 @@ class CallService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Started via startForegroundService(): Android kills the app (ForegroundServiceDidNotStartInTimeException)
+        // unless startForeground() runs within a few seconds, even if the call already ended in between
+        // (e.g. an instant dial failure or a push "call_cancel"). Always promote first, then render.
+        if (!promoted) {
+            val c = Engine.current()
+            if (c != null && c.isIncoming && !c.answered) startFg(buildIncoming(c), fgType(phone = true, mic = false))
+            else if (c != null) startFg(buildOngoing(c), fgType(phone = true, mic = true))
+            else startFg(buildLineReady(), fgType(phone = false, mic = false, special = true))
+        }
         render()
-        return START_STICKY
+        return if (Prefs.keepAlive(this) && Prefs.loggedIn(this)) START_STICKY else START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -71,7 +81,9 @@ class CallService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
-    fun render() {
+    fun render() = try { renderInner() } catch (e: Exception) { Log.e(TAG, "render failed", e) }
+
+    private fun renderInner() {
         val c = Engine.current()
         when {
             c != null && c.isIncoming && !c.answered -> {
@@ -94,6 +106,7 @@ class CallService : Service() {
     }
 
     private fun stopSelfSafely() {
+        promoted = false
         try { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
         stopSelf()
     }
@@ -108,6 +121,7 @@ class CallService : Service() {
     }
 
     private fun startFg(n: Notification, type: Int) {
+        promoted = true
         try {
             ServiceCompat.startForeground(this, NOTIF_ID, n, type)
         } catch (e: Exception) {

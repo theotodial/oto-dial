@@ -42,8 +42,9 @@ class Api(private val app: Context) {
                 val text = (if (code >= 400) conn.errorStream else conn.inputStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 conn.disconnect()
                 val json = try { if (text.isNotBlank()) JSONObject(text) else null } catch (_: Exception) { null }
-                val err = if (code >= 400) (json?.optString("error")?.takeIf { it.isNotBlank() }
-                    ?: json?.optString("message")?.takeIf { it.isNotBlank() } ?: "Request failed ($code)") else null
+                val err = if (code >= 400) (json?.str("error") ?: json?.str("message") ?: when (code) {
+                    401 -> "Please sign in again."; 403 -> "Not allowed."; 404 -> "Not found."; in 500..599 -> "Otodial is having trouble. Try again shortly."
+                    else -> "Request failed ($code)" }) else null
                 ApiResult(code, json, err)
             } catch (e: Exception) {
                 ApiResult(0, null, "Can't reach Otodial. Check your connection.")
@@ -58,6 +59,11 @@ class Api(private val app: Context) {
     suspend fun register(name: String, email: String, password: String) =
         request("POST", "/api/auth/register", JSONObject().put("name", name).put("email", email).put("password", password), 30_000, auth = false)
 
+    suspend fun googleExchange(code: String, verifier: String) =
+        request("POST", "/api/auth/google/mobile/exchange", JSONObject().put("code", code).put("verifier", verifier), auth = false)
+    suspend fun refreshToken() = request("POST", "/api/mobile/token/refresh", JSONObject())
+    suspend fun profile() = request("GET", "/api/mobile/profile", timeoutMs = 15_000)
+
     suspend fun bootstrap() = request("GET", "/api/app/bootstrap", timeoutMs = 15_000)
     suspend fun numbers() = request("GET", "/api/numbers", timeoutMs = 15_000)
     suspend fun calls(limit: Int = 200) = request("GET", "/api/calls?limit=$limit")
@@ -70,8 +76,9 @@ class Api(private val app: Context) {
         JSONObject().put("contacts", org.json.JSONArray(list.take(2000).map { JSONObject().put("name", it.first).put("phoneNumber", it.second) })),
         timeoutMs = 30_000)
     suspend fun threads() = request("GET", "/api/messages/threads?limit=60")
+    /** [thread] is the server's threadId ("userId:owned:external") when known, else the other party's number. */
     suspend fun messages(thread: String) = request("GET", "/api/messages?thread=${q(thread)}&limit=100")
-    suspend fun markRead(phone: String) = request("POST", "/api/messages/read-state", JSONObject().put("phoneNumber", phone))
+    suspend fun markRead(thread: String) = request("POST", "/api/messages/read-state", JSONObject().put("threadId", thread))
     suspend fun unreadCounts() = request("GET", "/api/messages/unread-counts")
     suspend fun sendSms(to: String, text: String) = request(
         "POST", "/api/sms/send",
@@ -81,4 +88,6 @@ class Api(private val app: Context) {
 }
 
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
-fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
+/** Null-safe text: org.json's optString() turns JSON null into the string "null" (showed up as "null" names / numbers). */
+fun JSONObject.txt(key: String, fallback: String = ""): String = str(key) ?: fallback

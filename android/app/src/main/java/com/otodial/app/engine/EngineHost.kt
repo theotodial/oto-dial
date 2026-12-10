@@ -34,6 +34,8 @@ object EngineHost {
     private var webView: WebView? = null
     @Volatile var loaded = false
         private set
+    /** Commands issued before the engine page finished booting; flushed on "ready" (was a single 1.2 s retry → calls silently lost on slow cold starts). */
+    private val pending = ArrayList<String>()
 
     fun ensureStarted(context: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post { ensureStarted(context) }; return }
@@ -41,6 +43,8 @@ object EngineHost {
         val app = context.applicationContext
         val wv = WebView(app)
         configure(wv, app)
+        // Keep the (invisible) renderer at foreground priority so Android doesn't kill/throttle it mid-call.
+        if (android.os.Build.VERSION.SDK_INT >= 26) wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         webView = wv
         loaded = false
         wv.loadUrl("$ORIGIN/engine/index.html")
@@ -48,7 +52,20 @@ object EngineHost {
 
     fun isStarted() = webView != null
 
-    fun onReady() { loaded = true }
+    fun onReady() {
+        loaded = true
+        val q = ArrayList(pending); pending.clear()
+        q.forEach { js -> webView?.evaluateJavascript(js, null) }
+    }
+
+    /** Run [js] now if the engine is ready, otherwise queue it until it is (main thread). */
+    fun run(context: Context, js: String) {
+        main.post {
+            ensureStarted(context)
+            if (loaded && webView != null) webView?.evaluateJavascript(js, null)
+            else { if (pending.size > 20) pending.removeAt(0); pending.add(js) }
+        }
+    }
 
     fun eval(js: String, cb: ((String?) -> Unit)? = null) {
         main.post {
@@ -60,6 +77,7 @@ object EngineHost {
 
     fun restart(context: Context) {
         main.post {
+            pending.clear()
             webView?.destroy()
             webView = null
             loaded = false
@@ -86,10 +104,10 @@ object EngineHost {
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 Log.w(TAG, "engine renderer gone (crash=${detail.didCrash()}); restarting")
-                view.destroy()
+                try { view.destroy() } catch (_: Exception) {}
                 webView = null
                 loaded = false
-                Engine.onEngineCrashed()
+                Engine.onEngineCrashed(app)
                 main.postDelayed({ ensureStarted(app) }, 500)
                 return true
             }

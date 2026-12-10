@@ -1,0 +1,278 @@
+package com.otodial.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.otodial.app.R
+import com.otodial.app.data.Account
+import com.otodial.app.data.Phone
+import com.otodial.app.data.User
+
+data class ProfileSettings(
+    val keepAlive: Boolean, val telecom: Boolean, val vibrate: Boolean, val haptics: Boolean, val appLock: Boolean, val bioAvailable: Boolean,
+)
+
+data class ProfileActions(
+    val onThemeMode: (String) -> Unit,
+    val onCopyNumber: (String) -> Unit,
+    val onShareNumber: (String) -> Unit,
+    val onBuyNumber: () -> Unit,
+    val onBilling: () -> Unit,
+    val onVerify: () -> Unit,
+    val onReconnect: () -> Unit,
+    val onKeepAlive: (Boolean) -> Unit,
+    val onTelecom: (Boolean) -> Unit,
+    val onVibrate: (Boolean) -> Unit,
+    val onHaptics: (Boolean) -> Unit,
+    val onAppLock: (Boolean) -> Unit,
+    val onRingtone: () -> Unit,
+    val onMic: () -> Unit,
+    val onNotifications: () -> Unit,
+    val onFullScreen: () -> Unit,
+    val onBattery: () -> Unit,
+    val onContacts: () -> Unit,
+    val onSyncContacts: () -> Unit,
+    val onLinkGoogle: () -> Unit,
+    val onSupport: () -> Unit,
+    val onPrivacy: () -> Unit,
+    val onSignOut: () -> Unit,
+)
+
+fun verificationLabel(user: User?, account: Account?): Triple<String, Int, String> {
+    // level: 0 verified, 1 pending, 2 action needed
+    val id = account?.identityStatus?.lowercase()
+    return when {
+        id in setOf("verified", "approved") -> Triple("Identity verified", 0, "Your account is fully verified")
+        id in setOf("pending", "processing", "submitted", "in_review", "requires_review") -> Triple("Verification in review", 1, "We'll notify you when it's approved")
+        user?.verified == false -> Triple("Email not verified", 2, "Check your inbox for the verification link")
+        id in setOf("failed", "rejected", "requires_input", "canceled") -> Triple("Verification needed", 2, "Finish identity verification to unlock calling")
+        user?.verified == true -> Triple("Email verified", 0, if (id == null || id == "unverified" || id == "not_started") "Identity verification available on otodial.com" else "Your email is confirmed")
+        else -> Triple("Not verified", 2, "Verify your account on otodial.com")
+    }
+}
+
+@Composable
+fun ProfileScreen(
+    user: User?, account: Account?, numbers: List<String>, registration: String, authMethod: String?, googleOnly: Boolean, themeMode: String,
+    perms: PermState, settings: ProfileSettings, appVersion: String, a: ProfileActions, bottomPadding: Dp,
+) {
+    val o = Oto.c
+    var confirmOut by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(o.bg).verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
+        // Identity hero
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(o.brand2.copy(alpha = if (o.dark) 0.32f else 0.16f), Color.Transparent),
+                    center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.9f), radius = size.width * 0.9f, center = Offset(size.width * 0.85f, 0f))
+                for (i in 1..4) drawCircle(o.brand.copy(alpha = 0.06f), radius = 60f * i + 40f, center = Offset(size.width * 0.18f, size.height * 0.55f), style = Stroke(1.5f))
+            }
+            Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Text("Me", style = MaterialTheme.typography.labelLarge, color = o.inkMuted)
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(user?.name, user?.email ?: "me", 76.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(user?.name?.ifBlank { null } ?: "Otodial user", style = MaterialTheme.typography.headlineSmall, color = o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(user?.email ?: "", style = MaterialTheme.typography.bodyMedium, color = o.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(6.dp))
+                        val (vl, lvl, _) = verificationLabel(user, account)
+                        Pill(vl, when (lvl) { 0 -> o.success; 1 -> o.warn; else -> o.danger }, when (lvl) { 0 -> o.successSoft; 1 -> o.warn.copy(alpha = 0.14f); else -> o.dangerSoft },
+                            icon = when (lvl) { 0 -> Icons.Rounded.Verified; 1 -> Icons.Rounded.HourglassTop; else -> Icons.Rounded.ErrorOutline })
+                    }
+                }
+            }
+        }
+        // Plan & credits
+        OtoCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), padding = PaddingValues(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("PLAN", style = MaterialTheme.typography.labelSmall, color = o.inkMuted)
+                    Text(account?.planName ?: "No active plan", style = MaterialTheme.typography.titleLarge, color = o.ink)
+                }
+                Pill(if (account?.active == true) "Active" else "Inactive", if (account?.active == true) o.success else o.warn,
+                    if (account?.active == true) o.successSoft else o.warn.copy(alpha = 0.14f))
+            }
+            Spacer(Modifier.height(14.dp))
+            val rem = account?.creditsRemaining; val lim = account?.creditsLimit
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(Fmt.credits(rem), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light), color = o.ink)
+                Text(if (lim != null && lim > 0) "  of ${Fmt.credits(lim)} credits" else "  credits", style = MaterialTheme.typography.bodyMedium, color = o.inkMuted, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            if (rem != null && lim != null && lim > 0) {
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(o.cardAlt)) {
+                    Box(Modifier.fillMaxWidth((rem / lim).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Brand.gradient))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SecondaryButton("Manage plan & credits", a.onBilling, leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = o.ink, modifier = Modifier.size(16.dp)) })
+        }
+        // Numbers
+        SectionLabel("My Otodial numbers", Modifier.padding(horizontal = 16.dp))
+        OtoCard(Modifier.padding(horizontal = 16.dp)) {
+            if (numbers.isEmpty()) ListRow(Icons.Rounded.AddIcCall, "Get an Otodial number", "Choose a local or toll-free number", tint = o.brand, onClick = a.onBuyNumber)
+            numbers.forEachIndexed { i, n ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).clip(Squircle).background(Brand.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Tag, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(Phone.pretty(n), style = MaterialTheme.typography.titleMedium, color = o.ink)
+                        Text(if (i == 0) "Primary · voice & SMS" else "Voice & SMS", style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+                    }
+                    IconTile(Icons.Rounded.ContentCopy, "Copy ${Phone.pretty(n)}", { a.onCopyNumber(n) }, size = 36.dp)
+                    Spacer(Modifier.width(6.dp))
+                    IconTile(Icons.Rounded.IosShare, "Share ${Phone.pretty(n)}", { a.onShareNumber(n) }, size = 36.dp)
+                }
+                if (i < numbers.lastIndex) OtoDivider(64.dp)
+            }
+            OtoDivider(64.dp)
+            val (lab, lvl) = lineStatus(registration)
+            ListRow(Icons.Rounded.SettingsInputAntenna, lab, if (lvl == 0) "Ready to make and receive calls" else "Tap to reconnect",
+                tint = when (lvl) { 0 -> o.success; 1 -> o.warn; else -> o.danger }, onClick = a.onReconnect)
+        }
+        // Appearance
+        SectionLabel("Appearance", Modifier.padding(horizontal = 16.dp))
+        OtoCard(Modifier.padding(horizontal = 16.dp), padding = PaddingValues(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ThemeTile("System", Icons.Rounded.BrightnessAuto, themeMode == "system", Modifier.weight(1f)) { a.onThemeMode("system") }
+                ThemeTile("Light", Icons.Rounded.LightMode, themeMode == "light", Modifier.weight(1f)) { a.onThemeMode("light") }
+                ThemeTile("Dark", Icons.Rounded.DarkMode, themeMode == "dark", Modifier.weight(1f)) { a.onThemeMode("dark") }
+            }
+        }
+        // Sign-in & security
+        SectionLabel("Sign-in & security", Modifier.padding(horizontal = 16.dp))
+        OtoCard(Modifier.padding(horizontal = 16.dp)) {
+            val google = authMethod == "google" || googleOnly
+            Row(Modifier.fillMaxWidth().then(if (!google) Modifier.clickable(onClick = a.onLinkGoogle) else Modifier).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(Squircle).background(o.cardAlt), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_google), null, tint = Color.Unspecified, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Google", style = MaterialTheme.typography.bodyLarge, color = o.ink)
+                    Text(when {
+                        google -> "Connected · signed in with Google${user?.email?.let { " ($it)" } ?: ""}"
+                        else -> "Signed in with email · tap to use Google sign-in"
+                    }, style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+                }
+                if (google) Pill("Linked", o.success, o.successSoft, icon = Icons.Rounded.Check) else Icon(Icons.Rounded.ChevronRight, null, tint = o.inkMuted)
+            }
+            OtoDivider(64.dp)
+            SwitchRow(Icons.Rounded.Fingerprint, "App lock", if (settings.bioAvailable) "Fingerprint, face or screen lock to open" else "Set up a screen lock on your phone first",
+                settings.appLock, enabled = settings.bioAvailable || settings.appLock, onChange = a.onAppLock)
+            val (vl, lvl, sub) = verificationLabel(user, account)
+            if (lvl != 0) { OtoDivider(64.dp); ListRow(Icons.Rounded.VerifiedUser, vl, sub, tint = if (lvl == 1) o.warn else o.danger, onClick = a.onVerify) }
+        }
+        // Calls
+        SectionLabel("Calls", Modifier.padding(horizontal = 16.dp))
+        OtoCard(Modifier.padding(horizontal = 16.dp)) {
+            SwitchRow(Icons.Rounded.Bolt, "Always connected", "Keeps the line warm so calls ring instantly. Uses a bit more battery.", settings.keepAlive, onChange = a.onKeepAlive)
+            OtoDivider(64.dp)
+            SwitchRow(Icons.Rounded.PhoneAndroid, "Phone system integration", "Car, watch and Bluetooth buttons work with Otodial calls", settings.telecom, onChange = a.onTelecom)
+            OtoDivider(64.dp)
+            SwitchRow(Icons.Rounded.Vibration, "Vibrate when ringing", null, settings.vibrate, onChange = a.onVibrate)
+            OtoDivider(64.dp)
+            SwitchRow(Icons.Rounded.TouchApp, "Haptic feedback", "Gentle taps on keypad and buttons", settings.haptics, onChange = a.onHaptics)
+            OtoDivider(64.dp)
+            ListRow(Icons.Rounded.MusicNote, "Ringtone & sounds", "Uses your phone's ringtone", onClick = a.onRingtone)
+        }
+        // Permissions health
+        SectionLabel("Reliability check", Modifier.padding(horizontal = 16.dp), trailing = {
+            val ok = listOf(perms.mic, perms.notifications, perms.fullScreen, perms.battery).count { it }
+            Pill("$ok/4 ready", if (ok == 4) o.success else o.warn, if (ok == 4) o.successSoft else o.warn.copy(alpha = 0.14f))
+        })
+        OtoCard(Modifier.padding(horizontal = 16.dp)) {
+            PermRow(Icons.Rounded.Mic, "Microphone", "Talk on calls", perms.mic, a.onMic); OtoDivider(64.dp)
+            PermRow(Icons.Rounded.Notifications, "Notifications", "Ring and show incoming calls", perms.notifications, a.onNotifications); OtoDivider(64.dp)
+            PermRow(Icons.Rounded.Fullscreen, "Lock-screen calls", "Show incoming calls over the lock screen", perms.fullScreen, a.onFullScreen); OtoDivider(64.dp)
+            PermRow(Icons.Rounded.BatteryChargingFull, "Unrestricted battery", "Stops Android delaying incoming calls", perms.battery, a.onBattery); OtoDivider(64.dp)
+            PermRow(Icons.Rounded.Contacts, "Contacts", "Names on calls and texts", perms.contacts, a.onContacts)
+            if (perms.contacts) { OtoDivider(64.dp); ListRow(Icons.Rounded.CloudUpload, "Sync phone contacts to Otodial", "Use them on the web dialer too", onClick = a.onSyncContacts) }
+        }
+        SectionLabel("About", Modifier.padding(horizontal = 16.dp))
+        OtoCard(Modifier.padding(horizontal = 16.dp)) {
+            ListRow(Icons.Rounded.SupportAgent, "Help & support", null, onClick = a.onSupport); OtoDivider(64.dp)
+            ListRow(Icons.Rounded.Shield, "Privacy policy", null, onClick = a.onPrivacy); OtoDivider(64.dp)
+            ListRow(Icons.Rounded.Info, "Otodial for Android", "Version $appVersion")
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(54.dp).clip(RoundedCornerShape(18.dp)).background(o.dangerSoft).clickable { confirmOut = true },
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = o.danger, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Sign out", color = o.danger, style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+    if (confirmOut) AlertDialog(onDismissRequest = { confirmOut = false }, containerColor = o.card,
+        title = { Text("Sign out of Otodial?", color = o.ink) },
+        text = { Text("You won't receive calls or texts on this phone until you sign in again.", color = o.inkSoft) },
+        confirmButton = { TextButton(onClick = { confirmOut = false; a.onSignOut() }) { Text("Sign out", color = o.danger) } },
+        dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancel", color = o.ink) } })
+}
+
+@Composable
+private fun ThemeTile(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val o = Oto.c
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(if (selected) o.brandSoft else o.cardAlt)
+        .then(if (selected) Modifier.background(Color.Transparent) else Modifier).clickable(onClick = onClick).padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = if (selected) o.brand else o.inkSoft)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) o.brand else o.inkSoft, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+fun SwitchRow(icon: ImageVector, title: String, sub: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val o = Oto.c
+    val haptic = rememberHaptic()
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { haptic(Haptic.TICK); onChange(!checked) }.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).clip(Squircle).background(o.cardAlt), contentAlignment = Alignment.Center) { Icon(icon, null, tint = o.inkSoft, modifier = Modifier.size(19.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) o.ink else o.inkMuted)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+        }
+        Switch(checked, { haptic(Haptic.TICK); onChange(it) }, enabled = enabled,
+            colors = SwitchDefaults.colors(checkedTrackColor = o.brand, checkedThumbColor = o.onBrand, uncheckedTrackColor = o.cardAlt, uncheckedBorderColor = o.stroke, uncheckedThumbColor = o.inkMuted))
+    }
+}
+
+@Composable
+fun PermRow(icon: ImageVector, title: String, sub: String, granted: Boolean, onFix: () -> Unit) {
+    val o = Oto.c
+    Row(Modifier.fillMaxWidth().clickable(enabled = !granted, onClick = onFix).padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).clip(Squircle).background(if (granted) o.successSoft else o.cardAlt), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (granted) o.success else o.inkSoft, modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = o.ink)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = o.inkMuted)
+        }
+        if (granted) Icon(Icons.Rounded.CheckCircle, "Granted", tint = o.success) else Text("Fix", color = o.brand, style = MaterialTheme.typography.labelLarge)
+    }
+}

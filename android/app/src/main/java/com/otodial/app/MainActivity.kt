@@ -27,6 +27,11 @@ import com.otodial.app.ui.AppRoot
 import com.otodial.app.ui.NavRequest
 import com.otodial.app.ui.OtodialTheme
 import com.otodial.app.ui.Tab
+import com.otodial.app.ui.CallSurface
+import com.otodial.app.ui.isDarkFor
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.browser.customtabs.CustomTabsIntent
+import android.net.Uri
 import kotlinx.coroutines.launch
 
 /**
@@ -49,18 +54,21 @@ class MainActivity : FragmentActivity() {
         val t0 = SystemClock.elapsedRealtime()
         splash.setKeepOnScreenCondition { !firstFrame && SystemClock.elapsedRealtime() - t0 < 1200 }
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         themeMode = Prefs.themeMode(this)
+        applySystemBars(isDarkFor(themeMode, isSystemDark()))
         unlocked = !Prefs.appLock(this) || DemoData.enabled
 
         setContent {
             val call by Engine.call.collectAsState()
             // Never block a ringing / live call behind the app lock.
             val locked = !unlocked && call == null
+            // System-bar icon tint follows the APP theme (not the OS theme), and goes light over the dark call surface.
+            val dark = isDarkFor(themeMode, isSystemInDarkTheme())
+            val lightIcons = dark || (CallSurface.visible && call != null)
+            LaunchedEffect(lightIcons) { applySystemBars(lightIcons) }
             OtodialTheme(themeMode) {
                 AppRoot(vm, nav, locked, onUnlock = ::promptUnlock, themeMode = themeMode,
-                    onThemeMode = { themeMode = it; Prefs.setThemeMode(this, it) })
+                    onThemeMode = { themeMode = it; Prefs.setThemeMode(this, it) }, onGoogle = ::startGoogleSignIn)
             }
             LaunchedEffect(Unit) { firstFrame = true }
         }
@@ -81,8 +89,41 @@ class MainActivity : FragmentActivity() {
         handleIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Custom Tab closed without a redirect (user pressed back): stop the spinner.
+        if (oauthLaunched && !oauthHandled) vm.setGoogleBusy(false)
+        oauthLaunched = false; oauthHandled = false
+    }
+
+    private var oauthLaunched = false
+    private var oauthHandled = false
+
+    private fun startGoogleSignIn() {
+        val url = vm.googleSignInUrl()
+        vm.clearAuthError()
+        try {
+            vm.setGoogleBusy(true)
+            oauthLaunched = true; oauthHandled = false
+            CustomTabsIntent.Builder().setShowTitle(true).setShareState(CustomTabsIntent.SHARE_STATE_OFF).build().launchUrl(this, Uri.parse(url))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {
+                vm.setGoogleBusy(false); oauthLaunched = false; vm.emitToast("No browser found for Google sign-in")
+            }
+        }
+    }
+
+    private fun isSystemDark() = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    private fun applySystemBars(lightIcons: Boolean) {
+        val t = android.graphics.Color.TRANSPARENT
+        val style = if (lightIcons) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+
     override fun onStart() {
         super.onStart()
+        vm.maybeRefreshToken()
         if (Prefs.appLock(this) && !DemoData.enabled && backgroundedAt > 0 && SystemClock.elapsedRealtime() - backgroundedAt > 60_000) unlocked = false
         if (vm.loggedIn.value && !DemoData.enabled) { Engine.start(this); vm.refreshAll() }
     }
@@ -94,25 +135,36 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(i: Intent?) {
         i ?: return
+        i.data?.takeIf { it.scheme == "otodial" && it.host == "oauth" }?.let { u ->
+            oauthHandled = true
+            vm.onGoogleCallback(u.getQueryParameter("code"), u.getQueryParameter("error"))
+            i.data = null
+            return
+        }
         if (BuildConfig.DEBUG && DemoData.enabled) i.getStringExtra("scene")?.let { s ->
             when (s) {
-                "contacts" -> nav = NavRequest(tab = Tab.CONTACTS)
-                "recents" -> nav = NavRequest(tab = Tab.RECENTS)
-                "messages" -> nav = NavRequest(tab = Tab.MESSAGES)
-                "settings" -> nav = NavRequest(tab = Tab.SETTINGS)
+                "contacts" -> nav = NavRequest(tab = Tab.PEOPLE)
+                "recents" -> nav = NavRequest(tab = Tab.ACTIVITY)
+                "messages" -> nav = NavRequest(tab = Tab.INBOX)
+                "settings", "profile" -> nav = NavRequest(tab = Tab.ME)
                 "thread" -> nav = NavRequest(text = "+14155550142")
                 "keypad" -> nav = NavRequest(dial = i.getStringExtra("number") ?: "4155550142")
                 else -> DemoData.scene(s)
             }
         }
         when (i.action) {
-            CallService.ACTION_ANSWER -> { Engine.answer(this); nav = NavRequest(showCall = true) }
+            CallService.ACTION_ANSWER -> {
+                // Answering without mic permission would connect a silent call: show the call UI, which asks for it first.
+                if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) Engine.answer(this)
+                else vm.emitToast("Allow microphone access to answer")
+                nav = NavRequest(showCall = true)
+            }
             CallService.ACTION_SHOW_CALL -> nav = NavRequest(showCall = true)
-            CallService.ACTION_OPEN_RECENTS -> { CallService.clearMissed(this); nav = NavRequest(tab = Tab.RECENTS) }
+            CallService.ACTION_OPEN_RECENTS -> { CallService.clearMissed(this); nav = NavRequest(tab = Tab.ACTIVITY) }
             ACTION_CALL_NUMBER -> i.getStringExtra("number")?.let { CallService.clearMissed(this); nav = NavRequest(dial = it, autoCall = true) }
             ACTION_TEXT_NUMBER -> i.getStringExtra("number")?.let { CallService.clearMissed(this); nav = NavRequest(text = it) }
-            ACTION_KEYPAD -> nav = NavRequest(tab = Tab.KEYPAD)
-            ACTION_NEW_MESSAGE -> nav = NavRequest(tab = Tab.MESSAGES)
+            ACTION_KEYPAD -> nav = NavRequest(openDialer = true)
+            ACTION_NEW_MESSAGE -> nav = NavRequest(text = "")
             Intent.ACTION_DIAL, Intent.ACTION_VIEW, Intent.ACTION_CALL -> i.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart?.let {
                 nav = NavRequest(dial = it)
             }

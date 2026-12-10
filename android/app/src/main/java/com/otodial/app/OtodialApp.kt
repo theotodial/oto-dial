@@ -9,9 +9,29 @@ import androidx.core.content.getSystemService
 class OtodialApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        installCrashGuard()
         createChannels()
         Push.refreshToken(this)
         try { com.otodial.app.telecom.TelecomBridge.register(this) } catch (_: Throwable) {}
+    }
+
+    /**
+     * Global crash guard: records the stack (first app frames) so it's reported on the next launch,
+     * makes sure no ringing/foreground state is left behind, then lets the platform handler finish.
+     */
+    private fun installCrashGuard() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
+                val lines = sw.toString().lines()
+                val trace = (lines.take(4) + lines.filter { it.contains("com.otodial") }.take(10)).distinct().joinToString("\n")
+                Prefs.setLastCrash(this, "[${t.name}] $trace".take(2400))
+                try { com.otodial.app.CallAudio.stop(this) } catch (_: Throwable) {}
+            } catch (_: Throwable) {}
+            prev?.uncaughtException(t, e)
+        }
+        Prefs.lastCrash(this)?.let { Backend.reportCrash(this, it) }
     }
 
     private fun createChannels() {

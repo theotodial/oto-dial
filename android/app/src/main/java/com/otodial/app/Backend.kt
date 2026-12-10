@@ -59,4 +59,13 @@ object Backend {
         val code = request(c, "POST", "/api/mobile/calls/decline", JSONObject().put("uuid", fsUuid))
         Log.i(TAG, "decline -> $code")
     }
+
+    /** Ships the previous run's crash (if any) to the server log as [FS-CLIENT] stage=app_crash. */
+    fun reportCrash(c: Context, trace: String) = io.execute {
+        val ev = JSONObject().put("stage", "app_crash").put("src", "android").put("v", BuildConfig.VERSION_NAME)
+            .put("device", "${Build.MANUFACTURER} ${Build.MODEL} / API ${Build.VERSION.SDK_INT}")
+        trace.chunked(290).take(8).forEachIndexed { i, part -> ev.put("t$i", part) }
+        val code = request(c, "POST", "/api/webrtc/fs-client-log", JSONObject().put("events", org.json.JSONArray().put(ev)))
+        if (code in 200..299) Prefs.setLastCrash(c, null)
+    }
 }

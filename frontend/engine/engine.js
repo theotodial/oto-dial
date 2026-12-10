@@ -163,22 +163,36 @@ function attachAudio(pc) {
   if (tracks.length) attach(new MediaStream(tracks));
 }
 
-// Call quality from WebRTC stats: RTT, jitter, loss -> 1 (bad) .. 4 (excellent).
+// Call quality from WebRTC stats -> 1 (poor) .. 4 (excellent).
+// RTT: the *selected* ICE pair's currentRoundTripTime (seconds -> ms), falling back to RTCP
+// remote-inbound-rtp.roundTripTime; smoothed (EWMA) so one slow STUN check doesn't flash 500 ms.
+// It is the real network round trip phone <-> Otodial's media server (Boston, US); there is no
+// TURN relay (STUN only). Thresholds follow ITU-T G.114 (one-way <150 ms excellent, <300 ms ok).
 let lastLoss = null;
+let rttAvg = null;
+let jitAvg = null;
 function startStats(s) {
   if (statsTimer) clearInterval(statsTimer);
   lastLoss = null;
+  rttAvg = null;
+  jitAvg = null;
   statsTimer = setInterval(async () => {
     const pc = s?.connection;
     if (!pc) return;
     try {
       const st = await pc.getStats();
-      let rtt = null;
+      const byId = new Map();
+      st.forEach((r) => byId.set(r.id, r));
+      let pair = null;
+      st.forEach((r) => {
+        if (r.type === 'transport' && r.selectedCandidatePairId) pair = byId.get(r.selectedCandidatePairId) || pair;
+      });
+      if (!pair) st.forEach((r) => { if (!pair && r.type === 'candidate-pair' && r.state === 'succeeded' && (r.selected || r.nominated)) pair = r; });
+      let rtt = pair?.currentRoundTripTime != null ? pair.currentRoundTripTime * 1000 : null;
       let jitter = null;
       let lost = 0;
       let recv = 0;
       st.forEach((r) => {
-        if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated && r.currentRoundTripTime != null) rtt = r.currentRoundTripTime * 1000;
         if (r.type === 'remote-inbound-rtp' && r.roundTripTime != null && rtt == null) rtt = r.roundTripTime * 1000;
         if (r.type === 'inbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio')) {
           jitter = (r.jitter || 0) * 1000;
@@ -186,6 +200,10 @@ function startStats(s) {
           recv = r.packetsReceived || 0;
         }
       });
+      const local = pair ? byId.get(pair.localCandidateId) : null;
+      const path = local?.candidateType || null; // host | srflx | prflx | relay
+      if (rtt != null && rtt > 0) rttAvg = rttAvg == null ? rtt : rttAvg * 0.7 + rtt * 0.3;
+      if (jitter != null) jitAvg = jitAvg == null ? jitter : jitAvg * 0.7 + jitter * 0.3;
       let lossPct = 0;
       if (lastLoss) {
         const dl = lost - lastLoss.lost;
@@ -193,11 +211,19 @@ function startStats(s) {
         lossPct = dr + dl > 0 ? (100 * Math.max(0, dl)) / (dr + dl) : 0;
       }
       lastLoss = { lost, recv };
+      const r = rttAvg ?? 0;
+      const j = jitAvg ?? 0;
       let level = 4;
-      if ((rtt ?? 0) > 300 || (jitter ?? 0) > 50 || lossPct > 5) level = 1;
-      else if ((rtt ?? 0) > 200 || (jitter ?? 0) > 30 || lossPct > 2) level = 2;
-      else if ((rtt ?? 0) > 120 || (jitter ?? 0) > 15 || lossPct > 0.5) level = 3;
-      emit('quality', { level, rtt: rtt != null ? Math.round(rtt) : null, jitter: jitter != null ? Math.round(jitter) : null, loss: Math.round(lossPct * 10) / 10 });
+      if (r > 600 || j > 60 || lossPct > 5) level = 1;
+      else if (r > 450 || j > 40 || lossPct > 2) level = 2;
+      else if (r > 300 || j > 25 || lossPct > 0.5) level = 3;
+      emit('quality', {
+        level,
+        rtt: rttAvg != null ? Math.round(rttAvg) : null,
+        jitter: jitAvg != null ? Math.round(jitAvg) : null,
+        loss: Math.round(lossPct * 10) / 10,
+        path,
+      });
     } catch {}
   }, 2000);
 }
@@ -495,17 +521,26 @@ window.OtoEngine = {
   hangup,
   mute: (on) => {
     if (!session) return;
-    if (on) session.mute({ audio: true });
-    else session.unmute({ audio: true });
-    setCall({ muted: !!on });
+    try {
+      if (on) session.mute({ audio: true });
+      else session.unmute({ audio: true });
+    } catch (e) {
+      fsLog('mute_failed', { error: e?.message });
+    }
+    // Belt and braces: the local mic track itself is disabled, so nothing leaves the phone.
+    try {
+      session.connection?.getSenders?.().forEach((snd) => { if (snd.track && snd.track.kind === 'audio') snd.track.enabled = !on; });
+    } catch {}
+    setCall({ muted: !!(session.isMuted?.().audio ?? on) });
   },
   hold: (on) => {
     if (!session) return;
     try {
-      if (on) session.hold();
-      else session.unhold();
+      const ok = on ? session.hold() : session.unhold();
+      if (ok === false) setCall({ held: session.isOnHold?.().local ?? !on });
     } catch (e) {
       fsLog('hold_failed', { error: e?.message });
+      setCall({ held: session?.isOnHold?.().local ?? !on }); // report the truth back to the UI
     }
   },
   dtmf: (d) => {
