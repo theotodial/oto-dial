@@ -9,6 +9,7 @@ import {
 } from "./AppStateContext";
 import { ensureOtodialDebug } from "../utils/otodialDebug";
 import { runtimeSetAuthState } from "../utils/otodialRuntime";
+import { detachWebPushOnLogout, rebindWebPushToCurrentUser } from "../utils/webPushAccount";
 
 const AuthContext = createContext(null);
 
@@ -148,10 +149,18 @@ export function AuthProvider({ children }) {
     return { success: false, error: "No token received" };
   }, [setAuthToken, refetchBootstrap]);
 
+  // pt62u: this browser's push endpoint must follow the signed-in account.
+  const signedInUserId = user && user._id !== BOOTSTRAP_PENDING_USER_ID ? String(user._id || "") : "";
+  useEffect(() => {
+    if (!token || !signedInUserId) return;
+    rebindWebPushToCurrentUser();
+  }, [token, signedInUserId]);
+
   const logout = useCallback(() => {
+    detachWebPushOnLogout(token);
     setAuthToken(null);
     clearAppState();
-  }, [clearAppState, setAuthToken]);
+  }, [clearAppState, setAuthToken, token]);
 
   const refreshUser = useCallback(async () => {
     const data = await refetchBootstrap();

@@ -24,6 +24,7 @@ router.post("/subscribe", async (req, res) => {
 
     const userAgent = req.headers["user-agent"] || "";
 
+    await PushSubscription.deleteMany({ endpoint: subscription.endpoint, user: { $ne: req.userId } });
     const saved = await PushSubscription.findOneAndUpdate(
       { user: req.userId, endpoint: subscription.endpoint },
       {

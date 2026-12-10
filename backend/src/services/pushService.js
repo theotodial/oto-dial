@@ -52,6 +52,29 @@ async function configureVapid() {
 }
 
 /**
+ * Tenant guard (pt62u): a browser endpoint can only deliver for the account that
+ * subscribed it MOST RECENTLY. If the same browser endpoint is also registered by
+ * another account with a newer (or equal) timestamp, that browser now belongs to
+ * the other account and must not receive this user's SMS/call content.
+ * @param {string} userId
+ * @param {typeof PushSubscriptionModel} [Model]
+ */
+export async function selectDeliverableSubscriptions(userId, Model = PushSubscriptionModel) {
+  const mine = await Model.find({ user: userId }).lean();
+  if (!mine || mine.length === 0) return [];
+  const endpoints = mine.map((s) => s.endpoint);
+  const others = await Model.find({ endpoint: { $in: endpoints }, user: { $ne: userId } })
+    .select("endpoint user updatedAt createdAt")
+    .lean();
+  if (!others || others.length === 0) return mine;
+  const ts = (d) => new Date(d?.updatedAt || d?.createdAt || 0).getTime();
+  return mine.filter((sub) => {
+    const rivals = others.filter((o) => o.endpoint === sub.endpoint && String(o.user) !== String(userId));
+    return rivals.every((o) => ts(o) < ts(sub));
+  });
+}
+
+/**
  * Send push notification to all subscriptions for a user.
  * @param {string} userId - MongoDB user id
  * @param {{ title: string, body?: string, data?: object }} payload
@@ -67,7 +90,7 @@ export async function sendPushToUser(userId, payload) {
   if (!webpushAvailable || !webpush) return; // web-push package not installed
   if (!(await configureVapid())) return; // VAPID keys not configured
   try {
-    const subs = await PushSubscriptionModel.find({ user: userId }).lean();
+    const subs = await selectDeliverableSubscriptions(userId);
     if (!subs || subs.length === 0) return; // No subscriptions
     const payloadStr = JSON.stringify({
       title: payload.title || "New message",
