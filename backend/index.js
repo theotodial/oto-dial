@@ -129,6 +129,7 @@ import resendWebhook from "./src/routes/resend-webhook.js";
 import adminRoutes from "./src/routes/admin/adminRoutes.js";
 import adminAuthRoutes from "./src/routes/admin/adminAuth.js";
 import contactRoutes from "./src/routes/contactRoutes.js";
+import publicContactRoutes from "./src/routes/publicContactRoutes.js";
 import userRoutes from "./src/routes/userRoutes.js";
 import messageRoutes from "./src/routes/messageRoutes.js";
 import userContactRoutes from "./src/routes/userContactRoutes.js";
@@ -504,7 +505,8 @@ app.use("/webhooks/telnyx/sms", telnyxSmsWebhook);
 // Mount auth at /api/auth and /auth so verification works if a reverse proxy strips the /api prefix.
 app.use(["/api/auth", "/auth"], authRoutes);
 app.use("/api/affiliate/auth", affiliateAuthRoutes);
-app.use("/api/contact", contactRoutes);
+// Public marketing contact form -> support ticket (was the CRM contactRoutes -> 400 "Name and phone number are required").
+app.use("/api/contact", publicContactRoutes);
 app.use("/api/admin/auth", adminAuthRoutes); // Admin auth (no auth middleware needed for login)
 app.use("/api/site", sitePublicRoutes);
 

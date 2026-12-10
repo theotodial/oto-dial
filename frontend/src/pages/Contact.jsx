@@ -22,6 +22,7 @@ function Contact() {
   const [replyMessage, setReplyMessage] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [loadingTickets, setLoadingTickets] = useState(false);
+  const [honeypot, setHoneypot] = useState(''); // hidden anti-spam field
   const isMountedRef = useRef(true);
 
   // Load user tickets if authenticated
@@ -75,7 +76,12 @@ function Contact() {
     setSuccess(false);
 
     try {
-      const response = await API.post('/api/contact', formData);
+      // Send both `phone` and `phoneNumber` so old and new backends accept it.
+      const response = await API.post('/api/contact', {
+        ...formData,
+        phoneNumber: formData.phone,
+        website: honeypot
+      });
 
       if (!isMountedRef.current) return;
 
@@ -207,6 +213,7 @@ function Contact() {
 
         {/* Contact Form */}
         <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-800 rounded-2xl p-8 shadow-lg border border-gray-200 dark:border-slate-700">
+          <input type="text" name="website" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
           <div className="space-y-6">
             {/* Business Category */}
             <div>

@@ -3,12 +3,6 @@ import Contact from "../models/Contact.js";
 
 const router = express.Router();
 
-// This router is also mounted at the public /api/contact (no auth). Never touch req.user there.
-router.use((req, res, next) => {
-  if (!req.user?._id) return res.status(400).json({ success: false, error: "Sign in to manage contacts" });
-  return next();
-});
-
 /**
  * GET /api/contacts
  * Get all contacts for the authenticated user
@@ -84,7 +78,9 @@ router.get("/lookup", async (req, res) => {
  */
 router.post("/", async (req, res) => {
   try {
-    const { name, phoneNumber, email, notes, labels, pipelineStage, leadScore } = req.body;
+    const { name, email, notes, labels, pipelineStage, leadScore } = req.body;
+    // Accept `phone` as an alias of `phoneNumber` (cached clients / public form field name).
+    const phoneNumber = String(req.body?.phoneNumber ?? req.body?.phone ?? "");
 
     if (!name || !phoneNumber) {
       return res.status(400).json({ error: "Name and phone number are required" });
