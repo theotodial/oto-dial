@@ -76,7 +76,7 @@ object DemoData {
             "incoming" -> Engine.demoSet(ActiveCall("demo-in", "inbound", "+14155550142", "Ava Thompson", "+14155550100", CallState.INCOMING))
             "incall", "incall-keypad" -> {
                 keypadOpen = name == "incall-keypad"
-                Engine.demoSet(ActiveCall("demo-call", "outbound", "+13105550117", "Chloe Martinez", null, CallState.ACTIVE, connectedAtElapsed = now - 127_000, answered = true))
+                Engine.demoSet(ActiveCall("demo-$name", "outbound", "+13105550117", "Chloe Martinez", null, CallState.ACTIVE, connectedAtElapsed = now - 127_000, answered = true))
                 Engine.demoQuality(Quality(4, 38, 4, 0.0))
             }
             "dialing" -> Engine.demoSet(ActiveCall("demo-out", "outbound", "+16465550123", "Daniel Kim", null, CallState.RINGING))

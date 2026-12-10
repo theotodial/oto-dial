@@ -4,7 +4,7 @@
 # (storeFile/storePassword/keyAlias/keyPassword), or provide android/keystore.properties (gitignored).
 set -euo pipefail
 cd "$(dirname "$0")"
-export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}"
+if [[ -z "${JAVA_HOME:-}" || ! -x "${JAVA_HOME}/bin/java" ]]; then for j in /workspace/android-tools/jdk21 /usr/lib/jvm/java-21-openjdk-amd64; do [[ -x "$j/bin/java" ]] && { export JAVA_HOME="$j"; break; }; done; fi
 export ANDROID_HOME="${ANDROID_HOME:-/workspace/android-tools/sdk}"
 ( cd ../frontend && npx vite build --config vite.engine.config.js --logLevel warn )
 PROPS="${OTODIAL_KEYSTORE_PROPS:-}"

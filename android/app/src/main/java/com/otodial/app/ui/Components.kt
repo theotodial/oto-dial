@@ -91,7 +91,7 @@ fun GradientButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
             .pressScale(src, 0.97f)
             .height(56.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (enabled) Brand.gradient else Brush.linearGradient(listOf(Color(0xFF9AA0B5), Color(0xFF9AA0B5))))
+            .background(Brand.gradient, alpha = if (enabled) 1f else 0.38f)
             .clickable(interactionSource = src, indication = androidx.compose.material3.ripple(color = Color.White), enabled = enabled && !loading, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
