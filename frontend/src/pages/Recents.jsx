@@ -295,6 +295,7 @@ function Recents() {
   const [projectedAvailableCredits, setProjectedAvailableCredits] = useState(null);
 
   // Mobile navigation state
+  const [expandedRecentId, setExpandedRecentId] = useState(null); // mobile: row tapped to reveal actions
   const [mobileTab, setMobileTab] = useState('chats'); // 'chats', 'recents', 'dialer'
 
   /** Tailwind lg (1024px): 3-column Voice layout + in-column call UI (must match GlobalCallOverlay /recents skip). */
@@ -1926,7 +1927,7 @@ function Recents() {
                             ) : (
                               <>
                                 <span className={`font-medium ${item.kind === 'missed' ? 'text-rose-600 dark:text-rose-400' : item.kind === 'outgoing' || item.kind === 'incoming' ? 'text-gray-600 dark:text-gray-300' : 'text-amber-600 dark:text-amber-400'}`}>{CALL_ROW_LABEL[item.kind] || 'Call'}</span>
-                                {(item.kind === 'outgoing' || item.kind === 'incoming') && (
+                                {(item.kind === 'outgoing' || item.kind === 'incoming') && Number(item.durationSeconds) > 0 && (
                                   <>
                                     <span className="text-gray-300 dark:text-gray-600">·</span>
                                     <span className="tabular-nums">{item.durationFormatted || formatDuration(item.durationSeconds)}</span>
@@ -2550,10 +2551,11 @@ function Recents() {
                     >
                       <div
                         className="flex items-center gap-3"
-                        onClick={() => phoneNumber && handleText(phoneNumber)}
+                        onClick={() => { if (!phoneNumber) return; if (isCall) setExpandedRecentId((cur) => (cur === item.id ? null : item.id)); else handleText(phoneNumber); }}
                         role="button"
                         tabIndex={0}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); phoneNumber && handleText(phoneNumber); } }}
+                        aria-expanded={isCall ? expandedRecentId === item.id : undefined}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                       >
                         <div className="relative flex-shrink-0">
                           <Avatar name={displayName} phoneNumber={phoneNumber} size="w-11 h-11" className="ring-1 ring-gray-200/50 dark:ring-slate-600/50" />
@@ -2586,7 +2588,7 @@ function Recents() {
                             ) : (
                               <>
                                 <span className={`font-medium ${item.kind === 'missed' ? 'text-rose-600 dark:text-rose-400' : item.kind === 'outgoing' || item.kind === 'incoming' ? 'text-gray-600 dark:text-gray-300' : 'text-amber-600 dark:text-amber-400'}`}>{CALL_ROW_LABEL[item.kind] || 'Call'}</span>
-                                {(item.kind === 'outgoing' || item.kind === 'incoming') && (
+                                {(item.kind === 'outgoing' || item.kind === 'incoming') && Number(item.durationSeconds) > 0 && (
                                   <>
                                     <span className="text-gray-300 dark:text-gray-600">·</span>
                                     <span className="tabular-nums">{item.durationFormatted || formatDuration(item.durationSeconds)}</span>
@@ -2596,38 +2598,45 @@ function Recents() {
                             )}
                           </div>
                         </div>
-                      </div>
-                      {isCall && (
-                        <div className="flex gap-2 mt-2 pt-2 border-t border-gray-100 dark:border-slate-700/80">
+                        {isCall && phoneNumber && (
                           <button
                             onClick={(e) => { e.stopPropagation(); handleCall(phoneNumber); }}
                             disabled={calling || !canUseService || userNumbers.length === 0}
-                            className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg flex items-center justify-center gap-1 text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 active:scale-95 disabled:opacity-40"
+                            title="Call back"
+                            aria-label={`Call ${contactName || phoneNumber}`}
                           >
-                            <PhoneIcon className="w-3.5 h-3.5" />
-                            Call
+                            <PhoneIcon className="w-[18px] h-[18px]" />
                           </button>
+                        )}
+                      </div>
+                      {isCall && expandedRecentId === item.id && (
+                        <div className="flex gap-2 mt-2.5 pl-14">
                           <button
                             onClick={(e) => { e.stopPropagation(); handleText(phoneNumber); }}
-                            className="flex-1 py-1.5 px-2.5 bg-slate-600 hover:bg-slate-700 dark:bg-slate-500 dark:hover:bg-slate-600 text-white rounded-lg flex items-center justify-center gap-1 text-xs font-medium"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
                           >
                             <MessageIcon className="w-3.5 h-3.5" />
-                            Text
+                            Message
                           </button>
-                          <button
-                            onClick={(e) => { e.stopPropagation(); openSaveContactModal(phoneNumber); }}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20"
-                            title="Save to contacts"
-                          >
-                            <PlusIcon className="w-4 h-4" />
-                          </button>
+                          {!contactName && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); openSaveContactModal(phoneNumber); }}
+                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200"
+                              title="Save to contacts"
+                            >
+                              <PlusIcon className="w-3.5 h-3.5" />
+                              Save
+                            </button>
+                          )}
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteCallTarget(item.id); }}
                             disabled={deleting}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300"
                             title="Delete this call"
                           >
-                            <TrashIcon className="w-4 h-4" />
+                            <TrashIcon className="w-3.5 h-3.5" />
+                            Delete
                           </button>
                         </div>
                       )}

@@ -171,7 +171,7 @@ export default function DialPad({
   return (
     <div className="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900" data-testid={`dialpad-${variant}`}>
       {/* Header: caller ID + balance */}
-      <div className={`flex items-center gap-2 px-4 ${isMobile ? 'pt-3' : 'pt-4'} pb-2 flex-shrink-0`}>
+      <div className={`flex items-center gap-2 ${isMobile ? 'pl-[4.25rem] pr-4 pt-3.5' : 'px-4 pt-4'} pb-2 flex-shrink-0`}>
         {isMobile && onBack && (
           <button type="button" onClick={onBack} aria-label="Back" className="p-2 -ml-2 rounded-full text-slate-500 hover:bg-slate-100 dark:text-white/60 dark:hover:bg-white/10">
             <ArrowLeftIcon className="w-5 h-5" />
