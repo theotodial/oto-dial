@@ -2,6 +2,7 @@ import { Suspense, useState, useEffect } from 'react';
 import { DashboardPageFallback } from './loadingFallbacks';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
+import MobileDock from './MobileDock';
 import IdentityVerificationBanner from './IdentityVerificationBanner';
 import { MobileSidebarContext } from '../context/MobileSidebarContext';
 import { useAuth } from '../context/AuthContext';
@@ -24,6 +25,15 @@ const BackIcon = () => (
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
   </svg>
 );
+
+// Routes that show the mobile docked bar, and which tab is highlighted (null = none).
+const DOCK_ROUTES = {
+  '/contacts': 'people',
+  '/profile': 'me',
+  '/support': 'me',
+  '/dashboard': null,
+  '/campaign': null,
+};
 
 function DashboardLayout({ children }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -53,50 +63,9 @@ function DashboardLayout({ children }) {
   const shouldHideMobileButton = pagesWithOwnBackButton.includes(location.pathname);
   const mergedMobileHeader = pagesWithMergedMobileHeader.includes(location.pathname);
   
-  // Check if dialer is active by looking for dialer-specific elements
-  const [isDialerActive, setIsDialerActive] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  
-  useEffect(() => {
-    const checkDialerActive = () => {
-      // Check if we're on /recents and dialer content is visible
-      if (location.pathname === '/recents') {
-        // Look for the dialer section - it has the number pad
-        const dialerSection = document.querySelector('.flex-1.flex.flex-col.justify-center.px-3.py-3.bg-gray-50');
-        const hasNumberPad = dialerSection && dialerSection.textContent.includes('ABC');
-        setIsDialerActive(hasNumberPad || false);
-      } else {
-        setIsDialerActive(false);
-      }
-    };
-
-    const checkChatOpen = () => {
-      // Check if a chat is open using data attribute set by Recents component
-      const chatOpen = document.body.getAttribute('data-chat-open') === 'true';
-      setIsChatOpen(chatOpen && location.pathname === '/recents');
-    };
-    
-    checkDialerActive();
-    checkChatOpen();
-    
-    // Check periodically when on recents page
-    const interval = setInterval(() => {
-      if (location.pathname === '/recents') {
-        checkDialerActive();
-        checkChatOpen();
-      }
-    }, 300);
-    return () => clearInterval(interval);
-  }, [location.pathname]);
-
   const handleButtonClick = () => {
-    if (isChatOpen) {
-      // If chat is open, go back to chats list
-      // This will be handled by Recents component via event or we can use history
-      window.dispatchEvent(new CustomEvent('closeChat'));
-      navigate('/recents');
-    } else if (shouldToggleSidebar) {
-      // Open/close sidebar on dashboard, voice, support pages
+    if (shouldToggleSidebar) {
+      // Open/close the drawer on pages that have one
       setMobileMenuOpen(!mobileMenuOpen);
     } else {
       // Go back on other pages
@@ -104,10 +73,21 @@ function DashboardLayout({ children }) {
     }
   };
 
-  // Recents already shows an in-header back control when a thread is open; hide this
-  // overlay so it does not stack on top of that button (same z-index / hit area).
-  const hideFloatingOnRecentsInlineChat =
-    location.pathname === '/recents' && isChatOpen;
+  // Voice (/recents, /voice) renders its own docked bar so it can switch tabs in place.
+  const isVoiceRoute = location.pathname === '/recents' || location.pathname === '/voice';
+  const voiceEnabled = user?.features?.voiceEnabled !== false;
+  const dockActive = DOCK_ROUTES[location.pathname];
+  const showDock = Boolean(token) && voiceEnabled && !isVoiceRoute && dockActive !== undefined;
+
+  const handleDockSelect = (id) => {
+    setMobileMenuOpen(false);
+    if (id === 'people') navigate('/contacts');
+    else if (id === 'me') navigate('/profile');
+    else {
+      const tab = id === 'inbox' ? 'chats' : id === 'dialer' ? 'dialer' : 'recents';
+      navigate('/recents', { state: { tab } });
+    }
+  };
 
   const identityBannerVisible = shouldShowIdentityBanner({
     token,
@@ -117,31 +97,20 @@ function DashboardLayout({ children }) {
 
   const showFloatingMobileBtn =
     !shouldHideMobileButton &&
-    !isDialerActive &&
     !mergedMobileHeader &&
-    !hideFloatingOnRecentsInlineChat &&
+    !isVoiceRoute &&
+    !showDock &&
     !identityBannerVisible;
 
   const mobileMenuForBanner =
     identityBannerVisible &&
     !shouldHideMobileButton &&
-    !isDialerActive &&
     !mergedMobileHeader &&
-    !hideFloatingOnRecentsInlineChat
+    !isVoiceRoute
       ? {
           onClick: handleButtonClick,
-          ariaLabel: isChatOpen
-            ? 'Go back to chats'
-            : shouldToggleSidebar
-              ? 'Toggle menu'
-              : 'Go back',
-          icon: isChatOpen
-            ? 'back'
-            : shouldToggleSidebar
-              ? mobileMenuOpen
-                ? 'close'
-                : 'menu'
-              : 'back',
+          ariaLabel: shouldToggleSidebar ? 'Toggle menu' : 'Go back',
+          icon: shouldToggleSidebar ? (mobileMenuOpen ? 'close' : 'menu') : 'back',
         }
       : null;
 
@@ -153,7 +122,7 @@ function DashboardLayout({ children }) {
 
   return (
     <MobileSidebarContext.Provider value={sidebarContextValue}>
-      <div className="h-screen w-screen flex overflow-hidden bg-gray-50 dark:bg-slate-900">
+      <div className="h-[100dvh] lg:h-screen w-screen flex flex-col lg:flex-row overflow-hidden bg-gray-50 dark:bg-slate-900">
         {/* Mobile Back/Sidebar — hidden when page merges menu into its own header */}
         {showFloatingMobileBtn && (
           <button
@@ -161,21 +130,22 @@ function DashboardLayout({ children }) {
             className={`lg:hidden fixed left-3 z-40 w-10 h-10 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 rounded-lg flex items-center justify-center shadow-lg hover:bg-gray-50 dark:hover:bg-slate-700 border border-gray-200 dark:border-slate-600 transition-all duration-300 ${
               emailBannerPad ? 'top-[4.25rem]' : 'top-3'
             }`}
-            aria-label={isChatOpen ? "Go back to chats" : shouldToggleSidebar ? "Toggle menu" : "Go back"}
+            aria-label={shouldToggleSidebar ? "Toggle menu" : "Go back"}
           >
-            {isChatOpen ? <BackIcon /> : shouldToggleSidebar ? (mobileMenuOpen ? <CloseIcon /> : <MenuIcon />) : <BackIcon />}
+            {shouldToggleSidebar ? (mobileMenuOpen ? <CloseIcon /> : <MenuIcon />) : <BackIcon />}
           </button>
         )}
 
         <Sidebar mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen} />
         <div
-          className={`flex-1 overflow-auto bg-gray-50 dark:bg-slate-800 lg:ml-0 ${
+          className={`flex-1 min-h-0 overflow-auto bg-gray-50 dark:bg-slate-800 lg:ml-0 ${
             emailBannerPad ? 'pt-12 sm:pt-14' : 'pt-0'
           }`}
         >
           <IdentityVerificationBanner mobileMenuButton={mobileMenuForBanner} />
           <Suspense fallback={<DashboardPageFallback />}>{children}</Suspense>
         </div>
+        {showDock && <MobileDock active={dockActive} onSelect={handleDockSelect} />}
       </div>
     </MobileSidebarContext.Provider>
   );

@@ -6,13 +6,13 @@
       (function () {
         try {
           var t = localStorage.getItem('theme');
-          var dark = t ? t === 'dark' : true;
+          var dark = t === 'system' ? window.matchMedia('(prefers-color-scheme: dark)').matches : (t ? t === 'dark' : true);
           if (dark) document.documentElement.classList.add('dark');
           else document.documentElement.classList.remove('dark');
         } catch (e) {}
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Browser-Based Calling &amp; Free US Virtual Number | OTODIAL</title>
     <meta name="description" content="OTODIAL delivers a free US virtual number with browser-based outbound calling and SMS plus fair telecom credit billing. VoIP dialer for cold callers, freelancers, agencies, and remote sales teams dialing the United States. No VPN · no LLC · Google Voice alternative · TextNow alternative." />
     <meta name="keywords" content="free US virtual number, US virtual phone number, virtual phone number, cloud phone system, browser dialer, VoIP dialer, outbound calling software, sales dialer, cold calling software, cloud calling platform, business phone number, virtual US number, online phone number, Google Voice alternative, TextNow alternative, internet calling app, browser based softphone, remote sales dialer, web based calling, virtual number for freelancers, virtual number for remote workers, online SMS platform, telecom SaaS, VoIP calling platform, telecom credits, cloud dialer, cold caller software" />

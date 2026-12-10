@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import MobileDock from '../components/MobileDock';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import API from '../api';
@@ -145,12 +146,12 @@ const StarIcon = ({ className = 'w-5 h-5', strokeWidth = 2, filled }) => (
 );
 
 /** iMessage-style light; dark matches OTO Dial slate (DashboardLayout / Voice) */
-const IOS_CHAT_SURFACE = 'bg-[#F2F2F7] dark:bg-slate-900';
+const IOS_CHAT_SURFACE = 'bg-[#F4F5FB] dark:bg-slate-900';
 const IOS_NAV_DESKTOP =
   'bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-black/[0.08] dark:border-slate-700';
 const IOS_NAV_MOBILE =
   'bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-black/[0.08] dark:border-slate-700';
-const IOS_COMPOSER = 'bg-[#F2F2F7] dark:bg-slate-900 border-t border-black/[0.08] dark:border-slate-700';
+const IOS_COMPOSER = 'bg-[#F4F5FB] dark:bg-slate-900 border-t border-black/[0.08] dark:border-slate-700';
 
 const IosSendArrowIcon = ({ className = 'w-5 h-5' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -190,6 +191,13 @@ function recentsNormPhone(n) {
 }
 
 /** Plan + usage strip — hidden everywhere on Voice (use Billing / subscription for details). */
+// Cheap change detection so background polling never re-renders (or re-scrolls) an unchanged list.
+const rowSig = (r) =>
+  [r?.id ?? r?._id ?? '', r?.type ?? '', r?.status ?? '', r?.timestamp ?? r?.createdAt ?? r?.created_at ?? r?.date ?? '',
+   r?.durationSeconds ?? r?.duration ?? '', r?.lastMessage ?? r?.message ?? r?.text ?? '', r?._localPending ? 1 : 0].join('|');
+const listSig = (list) => (Array.isArray(list) ? list.map(rowSig).join('\n') : '');
+const keepIfSame = (prev, next) => (listSig(prev) === listSig(next) ? prev : next);
+
 function VoiceSubscriptionStrip() {
   return null;
 }
@@ -464,6 +472,8 @@ function Recents() {
   /** Enough rows to rebuild many chat threads for the sidebar (backend caps ~2000). */
   const RECENTS_MESSAGES_AGG_LIMIT = 800;
   const RECENTS_CALLS_AGG_LIMIT = 120;
+  const RECENTS_POLL_MESSAGES_LIMIT = 150;
+  const RECENTS_POLL_CALLS_LIMIT = 40;
 
   const mergeThreadItemsWithPending = useCallback((allItems, prev) => {
     const pending = prev.filter((x) => x._localPending);
@@ -531,9 +541,10 @@ function Recents() {
   );
 
   const fetchChatMessages = useCallback(
-    async (phoneNumber) => {
+    async (phoneNumber, opts = {}) => {
       if (!phoneNumber) return;
       const forPhone = phoneNumber;
+      const messagesOnly = Boolean(opts.messagesOnly);
       try {
         const messagesResponse = await API.get('/api/messages', {
           params: { thread: forPhone, limit: THREAD_CHAT_MESSAGES_LIMIT }
@@ -541,20 +552,33 @@ function Recents() {
 
         if (selectedChatRef.current !== forPhone) return;
 
+        // A failed poll must never wipe a thread that is already on screen.
+        if (messagesResponse?.error && !messagesResponse?.data) {
+          if (isMountedRef.current) setChatLoading(false);
+          return;
+        }
+
         const itemsMessagesOnly = buildThreadItems(forPhone, messagesResponse, null);
         if (isMountedRef.current) {
-          setChatMessages((prev) => mergeThreadItemsWithPending(itemsMessagesOnly, prev));
+          setChatMessages((prev) => {
+            // Background polls skip the calls request: keep the call rows we already have.
+            const base = [...itemsMessagesOnly, ...prev.filter((x) => x.type === 'call')];
+            base.sort((a, b) => new Date(a.timestamp || 0) - new Date(b.timestamp || 0));
+            return keepIfSame(prev, mergeThreadItemsWithPending(base, prev));
+          });
         }
         setChatLoading(false);
+        if (messagesOnly) return;
 
         const callsResponse = await API.get('/api/calls', {
           params: { thread: forPhone, limit: THREAD_CHAT_CALLS_LIMIT }
         }).catch(() => ({ error: true, data: null }));
 
         if (!isMountedRef.current || selectedChatRef.current !== forPhone) return;
+        if (callsResponse?.error && !callsResponse?.data) return;
 
         const allItems = buildThreadItems(forPhone, messagesResponse, callsResponse);
-        setChatMessages((prev) => mergeThreadItemsWithPending(allItems, prev));
+        setChatMessages((prev) => keepIfSame(prev, mergeThreadItemsWithPending(allItems, prev)));
       } catch (err) {
         console.error('Failed to fetch chat messages:', err);
         if (selectedChatRef.current === forPhone) setChatLoading(false);
@@ -682,15 +706,20 @@ function Recents() {
     };
   }, [selectedChat, mobileTab]);
 
-  const fetchRecents = useCallback(async (showLoading = false) => {
+  // `light` = background poll: smaller payloads, merged into the existing list (no flicker, no full rebuild).
+  const recentsInFlightRef = useRef(false);
+  const fetchRecents = useCallback(async (showLoading = false, opts = {}) => {
     if (!isMountedRef.current) return;
+    const light = Boolean(opts.light);
+    if (light && recentsInFlightRef.current) return; // never stack polls on a slow connection
+    recentsInFlightRef.current = true;
     if (showLoading) {
       setLoading(true);
     }
     try {
       const [callsResponse, messagesResponse] = await Promise.all([
-        API.get('/api/calls', { params: { limit: RECENTS_CALLS_AGG_LIMIT } }),
-        API.get('/api/messages', { params: { limit: RECENTS_MESSAGES_AGG_LIMIT } }).catch(() => ({
+        API.get('/api/calls', { params: { limit: light ? RECENTS_POLL_CALLS_LIMIT : RECENTS_CALLS_AGG_LIMIT } }),
+        API.get('/api/messages', { params: { limit: light ? RECENTS_POLL_MESSAGES_LIMIT : RECENTS_MESSAGES_AGG_LIMIT } }).catch(() => ({
           error: true,
           data: null,
         })),
@@ -700,7 +729,17 @@ function Recents() {
       if (callsResponse.error) {
         console.warn('[Recents] calls fetch error — keeping prior call list', callsResponse);
       } else {
-        setCalls(callsResponse.data?.calls || callsResponse.data || []);
+        const nextCalls = callsResponse.data?.calls || callsResponse.data || [];
+        setCalls((prev) => {
+          if (!light) return keepIfSame(prev, nextCalls);
+          // Poll returned only the newest rows: merge them over what we already have.
+          const byId = new Map(prev.map((c) => [c.id ?? c._id, c]));
+          nextCalls.forEach((c) => byId.set(c.id ?? c._id, c));
+          const merged = Array.from(byId.values()).sort(
+            (a, b) => new Date(b.createdAt || b.created_at || 0) - new Date(a.createdAt || a.created_at || 0)
+          );
+          return keepIfSame(prev, merged);
+        });
       }
 
       const chatMap = new Map();
@@ -745,13 +784,25 @@ function Recents() {
           }
         });
       }
-      setChats(Array.from(chatMap.values()));
-      if (isMountedRef.current) fetchReadStateAndUnread();
+      if (!messagesResponse.error && messagesResponse.data) {
+        const nextChats = Array.from(chatMap.values());
+        setChats((prev) => {
+          if (!light) return keepIfSame(prev, nextChats);
+          const byKey = new Map(prev.map((c) => [c.id, c]));
+          nextChats.forEach((c) => {
+            const old = byKey.get(c.id);
+            if (!old || new Date(c.date || 0) >= new Date(old.date || 0)) byKey.set(c.id, c);
+          });
+          return keepIfSame(prev, Array.from(byKey.values()));
+        });
+      }
+      if (isMountedRef.current && !opts.skipUnread) fetchReadStateAndUnread();
     } catch (err) {
       if (isMountedRef.current) {
         console.warn('[Recents] fetchRecents failed — preserving lists', err);
       }
     } finally {
+      recentsInFlightRef.current = false;
       if (isMountedRef.current) setLoading(false);
     }
   }, [fetchReadStateAndUnread]);
@@ -793,17 +844,19 @@ function Recents() {
   }, []);
 
   useEffect(() => {
-    fetchRecents(false);
+    fetchRecents(false); // also loads read-state + unread counts
     fetchContacts();
-    fetchReadStateAndUnread();
-  }, [fetchRecents, fetchContacts, fetchReadStateAndUnread]);
+  }, [fetchRecents, fetchContacts]);
 
   // Inbound SMS is stored by webhooks; refresh the open thread periodically so replies appear without a tab reload.
   useEffect(() => {
     if (!selectedChat) return undefined;
+    let n = 0;
     const tick = () => {
       if (document.visibilityState !== 'visible') return;
-      fetchChatMessages(selectedChat);
+      n += 1;
+      // Messages every 5s; the (rarely changing) call rows only every 30s.
+      fetchChatMessages(selectedChat, { messagesOnly: n % 6 !== 0 });
     };
     const id = setInterval(tick, 5000);
     const onVis = () => {
@@ -823,11 +876,10 @@ function Recents() {
   useEffect(() => {
     const id = setInterval(() => {
       if (!isMountedRef.current || document.visibilityState !== 'visible') return;
-      fetchRecents(false);
-      fetchReadStateAndUnread();
-    }, 10000);
+      fetchRecents(false, { light: true });
+    }, 15000);
     return () => clearInterval(id);
-  }, [fetchRecents, fetchReadStateAndUnread]);
+  }, [fetchRecents]);
 
   const formatDate = (date) => {
     if (!date) return '';
@@ -1667,91 +1719,21 @@ function Recents() {
     }
   };
 
-  // Mobile Bottom Navigation Component
-  const MobileBottomNav = () => (
-    <div className="fixed bottom-0 left-0 right-0 safe-area-bottom z-40 lg:hidden">
-      <div className="mx-3 mb-3 rounded-3xl bg-white/95 dark:bg-slate-900/95 border border-gray-200/80 dark:border-slate-700/80 shadow-[0_10px_30px_rgba(15,23,42,0.35)] backdrop-blur-xl">
-        <div className="grid grid-cols-3 h-16 px-4">
-          {/* Chats */}
-          <button
-            onClick={() => setMobileTab('chats')}
-            className="relative flex flex-col items-center justify-center gap-1"
-          >
-            <span
-              className={`flex items-center justify-center rounded-2xl transition-all duration-200
-                ${mobileTab === 'chats'
-                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/40 scale-105'
-                  : 'text-gray-500 dark:text-gray-400'
-                } w-11 h-11`}
-            >
-              <MessageIcon
-                className="w-6 h-6"
-                strokeWidth={mobileTab === 'chats' ? 2.4 : 2}
-              />
-            </span>
-            <span
-              className={`h-1 w-1.5 rounded-full transition-opacity ${
-                mobileTab === 'chats'
-                  ? 'bg-indigo-500 opacity-100'
-                  : 'opacity-0'
-              }`}
-            />
-          </button>
-
-          {/* Recents / Call History */}
-          <button
-            onClick={() => setMobileTab('recents')}
-            className="relative flex flex-col items-center justify-center gap-1"
-          >
-            <span
-              className={`flex items-center justify-center rounded-2xl transition-all duration-200
-                ${mobileTab === 'recents'
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-lg shadow-slate-700/40 scale-105'
-                  : 'text-gray-500 dark:text-gray-400'
-                } w-11 h-11`}
-            >
-              <HistoryIcon
-                className="w-6 h-6"
-                strokeWidth={mobileTab === 'recents' ? 2.4 : 2}
-              />
-            </span>
-            <span
-              className={`h-1 w-1.5 rounded-full transition-opacity ${
-                mobileTab === 'recents'
-                  ? 'bg-slate-900 dark:bg-slate-100 opacity-100'
-                  : 'opacity-0'
-              }`}
-            />
-          </button>
-
-          {/* Dialer */}
-          <button
-            onClick={() => setMobileTab('dialer')}
-            className="relative flex flex-col items-center justify-center gap-1"
-          >
-            <span
-              className={`flex items-center justify-center rounded-2xl transition-all duration-200
-                ${mobileTab === 'dialer'
-                  ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/40 scale-105'
-                  : 'text-gray-500 dark:text-gray-400'
-                } w-11 h-11`}
-            >
-              <DialpadIcon
-                className="w-6 h-6"
-                strokeWidth={mobileTab === 'dialer' ? 2.4 : 2}
-              />
-            </span>
-            <span
-              className={`h-1 w-1.5 rounded-full transition-opacity ${
-                mobileTab === 'dialer'
-                  ? 'bg-emerald-500 opacity-100'
-                  : 'opacity-0'
-              }`}
-            />
-          </button>
-        </div>
-      </div>
-    </div>
+  // Mobile bottom navigation: shared flat docked bar (same as every other app page / Android v3).
+  const dockActive = mobileTab === 'chats' ? 'inbox' : mobileTab === 'recents' ? 'activity' : 'dialer';
+  const handleDockSelect = useCallback(
+    (id) => {
+      if (id === 'activity') setMobileTab('recents');
+      else if (id === 'dialer') setMobileTab('dialer');
+      else if (id === 'inbox') setMobileTab('chats');
+      else if (id === 'people') navigate('/contacts');
+      else if (id === 'me') navigate('/profile');
+    },
+    [navigate]
+  );
+  const unreadTotal = useMemo(
+    () => Object.values(unreadCounts || {}).reduce((a, b) => a + (Number(b) || 0), 0),
+    [unreadCounts]
   );
 
   const toggleMobileThreadOverflowMenu = () => {
@@ -1769,7 +1751,7 @@ function Recents() {
   };
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-white dark:bg-slate-900">
+    <div className="h-[100dvh] lg:h-screen overflow-hidden flex flex-col bg-white dark:bg-slate-900">
       {/* Desktop View - 3 panels: Chats list | Inline Chat / Empty | Dialer (same theme as mobile) */}
       <div className="hidden lg:flex flex-1 overflow-hidden min-h-0">
         {/* Left Panel - Recent Chats (same as mobile Chats/Recents tabs) */}
@@ -1782,8 +1764,8 @@ function Recents() {
               onOpenDetails={() => navigate('/subscription-details')}
             />
             <div className="flex gap-2 mb-3">
-              <button onClick={() => setActiveTab('chats')} className={`flex-1 py-2 rounded-xl text-sm font-medium transition-all ${activeTab === 'chats' ? 'bg-indigo-600 text-white shadow-md' : 'bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-600'}`}>Chats</button>
-              <button onClick={() => setActiveTab('all')} className={`flex-1 py-2 rounded-xl text-sm font-medium transition-all ${activeTab === 'all' ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-md' : 'bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-600'}`}>Recents</button>
+              <button onClick={() => setActiveTab('chats')} className={`flex-1 py-2 rounded-xl text-sm font-medium transition-all ${activeTab === 'chats' ? 'bg-indigo-600 text-white shadow-md' : 'bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-600'}`}>Inbox</button>
+              <button onClick={() => setActiveTab('all')} className={`flex-1 py-2 rounded-xl text-sm font-medium transition-all ${activeTab === 'all' ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-md' : 'bg-gray-100 dark:bg-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-600'}`}>Activity</button>
             </div>
             <div className="flex gap-2">
               <button onClick={handleNewChat} className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium flex items-center justify-center gap-2 text-sm">
@@ -1992,7 +1974,7 @@ function Recents() {
                   <button
                     onClick={() => handleCall(selectedChat)}
                     disabled={calling || !canUseService || userNumbers.length === 0}
-                    className="p-2 rounded-full text-[#007AFF] hover:bg-black/[0.04] dark:hover:bg-slate-700/60 disabled:opacity-40"
+                    className="p-2 rounded-full text-[#4F46E5] hover:bg-black/[0.04] dark:hover:bg-slate-700/60 disabled:opacity-40"
                     title="Call"
                   >
                     <PhoneIcon className="w-5 h-5" />
@@ -2082,7 +2064,7 @@ function Recents() {
                         <div
                           className={`max-w-[75%] px-3.5 py-2 select-none shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] dark:shadow-none ${
                             isOutbound
-                              ? `rounded-[1.125rem] rounded-br-[0.25rem] bg-[#007AFF] text-white ${isPending ? 'opacity-85 ring-1 ring-white/30' : ''}`
+                              ? `rounded-[1.125rem] rounded-br-[0.25rem] bg-[#4F46E5] text-white ${isPending ? 'opacity-85 ring-1 ring-white/30' : ''}`
                               : 'rounded-[1.125rem] rounded-bl-[0.25rem] bg-[#E9E9EB] text-black dark:bg-slate-700 dark:text-white shadow-[0_1px_0.5px_rgba(0,0,0,0.08)]'
                           }`}
                           {...bubbleLongPressHandlers(getBubblePlainText(item))}
@@ -2147,12 +2129,12 @@ function Recents() {
                         : 'New line: Enter · Send: tap the send button'
                     }
                     rows={1}
-                    className="flex-1 min-h-[2.75rem] max-h-36 resize-none rounded-[1.25rem] bg-white dark:bg-slate-800 px-3.5 py-2 text-[17px] text-black dark:text-white placeholder:text-[#8E8E93] dark:placeholder:text-slate-500 border-0 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/35 dark:focus:ring-indigo-500/40 leading-snug shadow-sm"
+                    className="flex-1 min-h-[2.75rem] max-h-36 resize-none rounded-[1.25rem] bg-white dark:bg-slate-800 px-3.5 py-2 text-[17px] text-black dark:text-white placeholder:text-[#8E8E93] dark:placeholder:text-slate-500 border-0 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/35 dark:focus:ring-indigo-500/40 leading-snug shadow-sm"
                   />
                   <button
                     type="submit"
                     disabled={!inputMessage.trim()}
-                    className="mb-0.5 h-9 w-9 shrink-0 rounded-full bg-[#007AFF] text-white flex items-center justify-center shadow-sm hover:bg-[#0066DB] disabled:bg-[#C7C7CC] dark:disabled:bg-[#48484A] disabled:cursor-not-allowed transition-colors"
+                    className="mb-0.5 h-9 w-9 shrink-0 rounded-full bg-[#4F46E5] text-white flex items-center justify-center shadow-sm hover:bg-[#0066DB] disabled:bg-[#C7C7CC] dark:disabled:bg-[#48484A] disabled:cursor-not-allowed transition-colors"
                     title="Send"
                   >
                     <IosSendArrowIcon className="w-4 h-4" />
@@ -2225,7 +2207,7 @@ function Recents() {
                 <button
                   type="button"
                   onClick={() => setSelectedChat(null)}
-                  className="p-2 -ml-1 rounded-full text-[#007AFF] hover:bg-black/[0.04] dark:hover:bg-slate-700/60"
+                  className="p-2 -ml-1 rounded-full text-[#4F46E5] hover:bg-black/[0.04] dark:hover:bg-slate-700/60"
                   aria-label="Back"
                 >
                   <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
@@ -2240,7 +2222,7 @@ function Recents() {
                     type="button"
                     onClick={() => handleCall(selectedChat)}
                     disabled={calling || !canUseService || userNumbers.length === 0}
-                    className="p-2 rounded-full text-[#007AFF] hover:bg-black/[0.04] dark:hover:bg-slate-700/60 disabled:opacity-40"
+                    className="p-2 rounded-full text-[#4F46E5] hover:bg-black/[0.04] dark:hover:bg-slate-700/60 disabled:opacity-40"
                     title="Call"
                   >
                     <PhoneIcon className="w-6 h-6" />
@@ -2265,7 +2247,7 @@ function Recents() {
               <>
                 <div className="w-10"></div>
                 <h1 className="text-xl font-bold text-gray-900 dark:text-white flex-1 text-center">
-            {mobileTab === 'chats' ? 'Chats' : mobileTab === 'recents' ? 'Recents' : 'Dialer'}
+            {mobileTab === 'chats' ? 'Inbox' : mobileTab === 'recents' ? 'Activity' : 'Dialer'}
           </h1>
                 {mobileTab === 'chats' ? (
                   <div className="flex items-center gap-0.5 flex-shrink-0">
@@ -2273,7 +2255,7 @@ function Recents() {
                       <button
                         type="button"
                         onClick={() => setArchivedChatsModalOpen(true)}
-                        className="px-1.5 py-1 text-[11px] font-semibold text-[#007AFF] whitespace-nowrap max-w-[5.5rem] truncate"
+                        className="px-1.5 py-1 text-[11px] font-semibold text-[#4F46E5] whitespace-nowrap max-w-[5.5rem] truncate"
                         title="Archived chats"
                       >
                         Archived ({archivedPhonesCount})
@@ -2392,7 +2374,7 @@ function Recents() {
                           <div
                             className={`max-w-[75%] px-3.5 py-2 select-none shadow-[0_1px_0.5px_rgba(0,0,0,0.13)] dark:shadow-none ${
                               isOutbound
-                                ? `rounded-[1.125rem] rounded-br-[0.25rem] bg-[#007AFF] text-white ${isPending ? 'opacity-85 ring-1 ring-white/30' : ''}`
+                                ? `rounded-[1.125rem] rounded-br-[0.25rem] bg-[#4F46E5] text-white ${isPending ? 'opacity-85 ring-1 ring-white/30' : ''}`
                                 : 'rounded-[1.125rem] rounded-bl-[0.25rem] bg-[#E9E9EB] text-black dark:bg-slate-700 dark:text-white shadow-[0_1px_0.5px_rgba(0,0,0,0.08)]'
                             }`}
                             {...bubbleLongPressHandlers(getBubblePlainText(item))}
@@ -2459,12 +2441,12 @@ function Recents() {
                         : 'New line: Enter · Send: tap the send button'
                     }
                     rows={1}
-                    className="flex-1 min-h-[2.75rem] max-h-36 resize-none rounded-[1.25rem] bg-white dark:bg-slate-800 px-3.5 py-2 text-[17px] text-black dark:text-white placeholder:text-[#8E8E93] dark:placeholder:text-slate-500 border-0 focus:outline-none focus:ring-2 focus:ring-[#007AFF]/35 dark:focus:ring-indigo-500/40 leading-snug shadow-sm"
+                    className="flex-1 min-h-[2.75rem] max-h-36 resize-none rounded-[1.25rem] bg-white dark:bg-slate-800 px-3.5 py-2 text-[17px] text-black dark:text-white placeholder:text-[#8E8E93] dark:placeholder:text-slate-500 border-0 focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/35 dark:focus:ring-indigo-500/40 leading-snug shadow-sm"
                   />
                   <button
                     type="submit"
                     disabled={!inputMessage.trim()}
-                    className="mb-0.5 h-9 w-9 shrink-0 rounded-full bg-[#007AFF] text-white flex items-center justify-center shadow-sm hover:bg-[#0066DB] disabled:bg-[#C7C7CC] dark:disabled:bg-[#48484A] disabled:cursor-not-allowed transition-colors"
+                    className="mb-0.5 h-9 w-9 shrink-0 rounded-full bg-[#4F46E5] text-white flex items-center justify-center shadow-sm hover:bg-[#0066DB] disabled:bg-[#C7C7CC] dark:disabled:bg-[#48484A] disabled:cursor-not-allowed transition-colors"
                     title="Send"
                   >
                     <IosSendArrowIcon className="w-4 h-4" />
@@ -2688,7 +2670,9 @@ function Recents() {
       </div>
 
       {/* Mobile Bottom Navigation - hidden only inside an open chat thread */}
-      {!(selectedChat && mobileTab === 'chats') && <MobileBottomNav />}
+      {!(selectedChat && mobileTab === 'chats') && (
+        <MobileDock active={dockActive} onSelect={handleDockSelect} badges={{ inbox: unreadTotal }} />
+      )}
 
       {/* Delete chat confirmation */}
       {deleteChatTarget && (
@@ -3037,7 +3021,7 @@ function Recents() {
                     <span className="text-sm text-gray-900 dark:text-white truncate min-w-0">{getContactName(phone) || phone}</span>
                     <button
                       type="button"
-                      className="text-sm font-semibold text-[#007AFF] shrink-0"
+                      className="text-sm font-semibold text-[#4F46E5] shrink-0"
                       onClick={() => {
                         unarchiveSmsChat(archiveUserKey, phone);
                         setArchiveTick((x) => x + 1);

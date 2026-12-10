@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import AccountHub from '../components/profile/AccountHub';
 import { BadgeCheck, Clock3, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import API from '../api';
@@ -57,12 +58,6 @@ function verificationMeta(status, isVerified) {
     Icon: ShieldCheck,
   };
 }
-
-const BackChevronIcon = () => (
-  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-  </svg>
-);
 
 const CheckIcon = ({ className = 'w-5 h-5' }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -417,35 +412,20 @@ function Profile() {
   }
 
   return (
-    <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900">
+    <div className="h-full overflow-auto bg-oto-bg dark:bg-slate-900">
       <div className="max-w-5xl mx-auto p-6 lg:p-8 pt-4 lg:pt-8">
-        {/* Mobile: back + title in one row (replaces floating layout button) */}
-        <div className="mb-6 lg:hidden flex items-start gap-3">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="flex-shrink-0 w-10 h-10 mt-0.5 flex items-center justify-center rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-slate-700"
-            aria-label="Go back"
-          >
-            <BackChevronIcon />
-          </button>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
-              Profile Settings
-            </h1>
-            <p className="text-sm text-gray-600 dark:text-gray-300 mt-1">
-              Manage your account details and verification status
-            </p>
-          </div>
+        {/* Mobile header — Profile is a top-level tab (docked bar), so no back button */}
+        <div className="mb-4 lg:hidden">
+          <h1 className="text-2xl font-bold text-oto-ink dark:text-oto-night-ink leading-tight">Profile</h1>
         </div>
 
         {/* Desktop header */}
         <div className="mb-8 hidden lg:block text-center">
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            Profile Settings
+            Profile
           </h1>
           <p className="text-gray-600 dark:text-gray-300">
-            Manage your account details and verification status
+            Your account, plan, numbers and support
           </p>
         </div>
 
@@ -462,6 +442,13 @@ function Profile() {
             <span className="ml-2">{success}</span>
           </div>
         )}
+
+        <div className="max-w-2xl mx-auto">
+          <AccountHub profilePicture={profilePicture} />
+          <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wider text-oto-muted dark:text-oto-night-muted">
+            Account settings
+          </h2>
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main Content */}

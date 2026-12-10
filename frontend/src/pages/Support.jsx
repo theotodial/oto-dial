@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import API from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -70,6 +70,9 @@ export default function Support() {
   const [creating, setCreating] = useState(false);
   const [replying, setReplying] = useState(false);
   const [selectedScreenshotFile, setSelectedScreenshotFile] = useState(null);
+  // Inline status banner (replaces blocking browser alert dialogs): { tone: 'success' | 'error', text }
+  const [notice, setNotice] = useState(null);
+  const noticeRef = useRef(null);
   
   // Create form state
   const [formData, setFormData] = useState({
@@ -125,6 +128,11 @@ export default function Support() {
     openTicketById(ticketId);
   }, [searchParams, loading]);
 
+  const notify = (text) => {
+    setNotice({ tone: 'error', text: String(text) });
+    setTimeout(() => noticeRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 0);
+  };
+
   const fileToDataUrl = (file) =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -137,12 +145,12 @@ export default function Support() {
     e.preventDefault();
 
     if (!formData.issueType) {
-      alert('Please select a support subject');
+      notify('Please select a support subject');
       return;
     }
 
     if (!formData.description.trim()) {
-      alert('Please enter a description of your issue');
+      notify('Please enter a description of your issue');
       return;
     }
 
@@ -153,7 +161,7 @@ export default function Support() {
       if (selectedScreenshotFile) {
         const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
         if (!allowedTypes.includes(selectedScreenshotFile.type)) {
-          alert('Only PNG, JPG, JPEG, and WEBP screenshots are allowed');
+          notify('Only PNG, JPG, JPEG, and WEBP screenshots are allowed');
           setCreating(false);
           return;
         }
@@ -161,7 +169,7 @@ export default function Support() {
         const imageData = await fileToDataUrl(selectedScreenshotFile);
         const uploadResponse = await API.post('/api/support/upload-screenshot', { imageData });
         if (uploadResponse.error || !uploadResponse.data?.success) {
-          alert(uploadResponse.error || uploadResponse.data?.error || 'Failed to upload screenshot');
+          notify(uploadResponse.error || uploadResponse.data?.error || 'Failed to upload screenshot');
           setCreating(false);
           return;
         }
@@ -181,7 +189,7 @@ export default function Support() {
       const response = await API.post('/api/support/tickets', payload);
       
       if (response.error) {
-        alert(response.error || 'Failed to create ticket');
+        notify(response.error || 'Failed to create ticket');
         return;
       }
       
@@ -195,6 +203,8 @@ export default function Support() {
           category: ''
         });
         setSelectedScreenshotFile(null);
+        setNotice({ tone: 'success', text: 'Request submitted. Our team will reply here — you can track it under Your Requests.' });
+        setTimeout(() => noticeRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 0);
         await fetchTickets();
         // Select the newly created ticket
         if (response.data.ticket) {
@@ -204,12 +214,12 @@ export default function Support() {
           }
         }
       } else {
-        alert(response.data?.error || 'Failed to create ticket');
+        notify(response.data?.error || 'Failed to create ticket');
       }
     } catch (err) {
       console.error('Failed to create ticket:', err);
       const errorMessage = err.response?.data?.error || err.message || 'Failed to create ticket. Please try again.';
-      alert(errorMessage);
+      notify(errorMessage);
     } finally {
       setCreating(false);
     }
@@ -237,7 +247,7 @@ export default function Support() {
       }
     } catch (err) {
       console.error('Failed to send reply:', err);
-      alert(err.response?.data?.error || 'Failed to send reply');
+      notify(err.response?.data?.error || 'Failed to send reply');
     } finally {
       setReplying(false);
     }
@@ -257,7 +267,7 @@ export default function Support() {
 
   return (
     <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900">
-      <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 pt-16 sm:pt-6">
+      <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
         {/* Header - Mobile Optimized */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
           <div>
@@ -266,12 +276,27 @@ export default function Support() {
           </div>
           <button
             onClick={() => setShowCreateForm(!showCreateForm)}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition-all"
+            className="flex items-center justify-center gap-2 px-4 h-11 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition-all"
           >
             <PlusIcon />
-            New Request
+            {showCreateForm ? 'Close form' : 'New request'}
           </button>
         </div>
+
+        {notice && (
+          <div
+            ref={noticeRef}
+            role={notice.tone === 'error' ? 'alert' : 'status'}
+            className={`mb-6 flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+              notice.tone === 'error'
+                ? 'bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300'
+                : 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+            }`}
+          >
+            <span>{notice.text}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="shrink-0 font-semibold opacity-70 hover:opacity-100">✕</button>
+          </div>
+        )}
 
         {/* Create Ticket Form */}
         {showCreateForm && (
@@ -285,7 +310,7 @@ export default function Support() {
                 <select
                   value={formData.issueType}
                   onChange={(e) => setFormData({ ...formData, issueType: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                   required
                 >
                   {ISSUE_SUBJECT_OPTIONS.map((option) => (
@@ -304,7 +329,7 @@ export default function Support() {
                   <select
                     value={formData.priority}
                     onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                    className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -322,7 +347,7 @@ export default function Support() {
                     value={formData.stripePaymentId}
                     onChange={(e) => setFormData({ ...formData, stripePaymentId: e.target.value })}
                     placeholder="e.g., pi_..., in_..., or checkout session ID"
-                    className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                    className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                   />
                 </div>
               </div>
@@ -335,7 +360,7 @@ export default function Support() {
                   value={formData.category}
                   onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                   placeholder="e.g., Billing, Technical, Account"
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
                 />
               </div>
               
@@ -348,7 +373,7 @@ export default function Support() {
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                   placeholder="Describe your issue in detail. Include what you purchased and what is missing."
                   rows={6}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none"
+                  className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none"
                   required
                 />
               </div>
@@ -374,7 +399,7 @@ export default function Support() {
                 <button
                   type="submit"
                   disabled={creating}
-                  className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {creating ? 'Creating...' : 'Submit Request'}
                 </button>
@@ -416,7 +441,7 @@ export default function Support() {
                     <p>No support requests yet</p>
                     <button
                       onClick={() => setShowCreateForm(true)}
-                      className="mt-2 text-emerald-600 hover:text-emerald-700 font-medium"
+                      className="mt-2 text-indigo-600 hover:text-indigo-700 font-medium"
                     >
                       Create your first request
                     </button>
@@ -433,7 +458,7 @@ export default function Support() {
                         });
                       }}
                       className={`w-full p-4 text-left hover:bg-gray-50 dark:hover:bg-slate-700 transition-all ${
-                        selectedTicket?.id === ticket.id ? 'bg-emerald-50 dark:bg-emerald-900/20' : ''
+                        selectedTicket?.id === ticket.id ? 'bg-indigo-50 dark:bg-indigo-900/20' : ''
                       }`}
                     >
                       <div className="flex items-start justify-between mb-2">
@@ -448,7 +473,7 @@ export default function Support() {
                         {ticket.message}
                       </p>
                       {(ticket.screenshotUrl || ticket.stripePaymentId) && (
-                        <p className="text-xs text-emerald-600 dark:text-emerald-400 mb-2">
+                        <p className="text-xs text-indigo-600 dark:text-indigo-400 mb-2">
                           {ticket.screenshotUrl ? 'Screenshot attached' : ''}
                           {ticket.screenshotUrl && ticket.stripePaymentId ? ' • ' : ''}
                           {ticket.stripePaymentId ? 'Payment reference included' : ''}
@@ -461,7 +486,7 @@ export default function Support() {
                         <span>{formatDate(ticket.createdAt)}</span>
                       </div>
                       {ticket.replies && ticket.replies.length > 0 && (
-                        <div className="mt-2 text-xs text-emerald-600 dark:text-emerald-400">
+                        <div className="mt-2 text-xs text-indigo-600 dark:text-indigo-400">
                           {ticket.replies.length} {ticket.replies.length === 1 ? 'reply' : 'replies'}
                         </div>
                       )}
@@ -506,8 +531,8 @@ export default function Support() {
                   {/* Original Message */}
                   <div>
                     <div className="flex items-center gap-2 mb-2">
-                      <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900 flex items-center justify-center">
-                        <span className="text-emerald-600 dark:text-emerald-400 font-medium text-sm">
+                      <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900 flex items-center justify-center">
+                        <span className="text-indigo-600 dark:text-indigo-400 font-medium text-sm">
                           {selectedTicket.name?.charAt(0)?.toUpperCase() || 'U'}
                         </span>
                       </div>
@@ -529,7 +554,7 @@ export default function Support() {
                             href={selectedTicket.screenshotUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-sm text-emerald-600 dark:text-emerald-400 hover:underline"
+                            className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
                           >
                             View uploaded screenshot
                           </a>
@@ -547,12 +572,12 @@ export default function Support() {
                             <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
                               reply.from === 'admin' 
                                 ? 'bg-blue-100 dark:bg-blue-900' 
-                                : 'bg-emerald-100 dark:bg-emerald-900'
+                                : 'bg-indigo-100 dark:bg-indigo-900'
                             }`}>
                               <span className={`font-medium text-sm ${
                                 reply.from === 'admin' 
                                   ? 'text-blue-600 dark:text-blue-400' 
-                                  : 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-indigo-600 dark:text-indigo-400'
                               }`}>
                                 {reply.from === 'admin' ? 'A' : (reply.fromName?.charAt(0)?.toUpperCase() || 'U')}
                               </span>
@@ -586,13 +611,13 @@ export default function Support() {
                           onChange={(e) => setReplyMessage(e.target.value)}
                           placeholder="Type your reply..."
                           rows={4}
-                          className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none"
+                          className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none"
                           required
                         />
                         <button
                           type="submit"
                           disabled={replying || !replyMessage.trim()}
-                          className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {replying ? 'Sending...' : 'Send Reply'}
                         </button>
@@ -602,7 +627,7 @@ export default function Support() {
                 </div>
               </div>
             ) : (
-              <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-12 text-center">
+              <div className="hidden lg:block bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-12 text-center">
                 <SupportIcon />
                 <h3 className="text-xl font-semibold text-gray-900 dark:text-white mt-4 mb-2">Select a Request</h3>
                 <p className="text-gray-600 dark:text-gray-400">

@@ -6,27 +6,7 @@ import { track } from '../utils/analyticsClient';
 import { ANALYTICS_EVENTS } from '../constants/analyticsEvents';
 import { normalizeViteApiBaseUrl } from '../utils/viteApiBase';
 
-const GoogleIcon = () => (
-  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
-    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-  </svg>
-);
-
-const EyeIcon = () => (
-  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-  </svg>
-);
-
-const EyeOffIcon = () => (
-  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-  </svg>
-);
+import { AuthShell, AuthAlert, AuthField, PasswordField, GoogleButton, AuthDivider, PrimaryButton, FieldLabel, INPUT_BASE } from '../components/auth/AuthUI';
 
 // Country codes with flags (emoji) - extended global & European coverage
 const countries = [
@@ -118,8 +98,6 @@ function Signup() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showCountryDropdown, setShowCountryDropdown] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [affiliateCode, setAffiliateCode] = useState('');
 
   const buildGoogleOAuthUrl = (refCode = '') => {
@@ -201,228 +179,123 @@ function Signup() {
     window.location.href = buildGoogleOAuthUrl(affiliateCode);
   };
 
+  const flag = countries.find((c) => c.code === formData.countryCode)?.flag || '🇺🇸';
+  const mismatch = formData.confirmPassword.length > 0 && formData.password !== formData.confirmPassword;
+
   return (
-    <div className="min-h-screen pt-24 pb-12 px-4 bg-gray-50 dark:bg-slate-900">
-      <div className="max-w-md mx-auto p-8 border border-gray-200 dark:border-slate-700 rounded-2xl bg-white dark:bg-slate-800 shadow-lg transition-all duration-300 hover:shadow-2xl hover:-translate-y-0.5">
-        <h2 className="text-2xl font-bold text-center mb-6 text-gray-900 dark:text-white">Sign Up</h2>
+    <AuthShell
+      title="Create your account"
+      subtitle="Get a number and start calling in minutes"
+      footer={
+        <>
+          Already have an account?{' '}
+          <Link to="/login" className="font-semibold text-oto-brand dark:text-oto-night-brand hover:underline">
+            Sign in
+          </Link>
+        </>
+      }
+    >
+      <AuthAlert tone="error">{error}</AuthAlert>
+      {affiliateCode ? (
+        <AuthAlert tone="info">
+          Referral applied: <span className="font-semibold">{affiliateCode}</span>
+        </AuthAlert>
+      ) : null}
 
-        {error && (
-          <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-lg text-sm">
-            {error}
-          </div>
-        )}
-        {affiliateCode && (
-          <div className="mb-4 p-3 bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 rounded-lg text-sm">
-            Affiliate referral detected: <span className="font-semibold">{affiliateCode}</span>
-          </div>
-        )}
+      <GoogleButton onClick={handleGoogleSignup} disabled={loading} label="Sign up with Google" />
+      <AuthDivider>or use email</AuthDivider>
 
-        <button 
-          onClick={handleGoogleSignup} 
-          className="w-full mb-6 p-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-600 transition-all duration-200 active:scale-[0.97] font-medium flex items-center justify-center gap-3"
-        >
-          <GoogleIcon />
-          <span>Continue with Google</span>
-        </button>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <AuthField label="First name" name="firstName" autoComplete="given-name" value={formData.firstName} onChange={handleChange} required placeholder="John" />
+          <AuthField label="Last name" name="lastName" autoComplete="family-name" value={formData.lastName} onChange={handleChange} required placeholder="Doe" />
+        </div>
+        <AuthField label="Email" type="email" name="email" autoComplete="email" inputMode="email" value={formData.email} onChange={handleChange} required placeholder="you@example.com" />
 
-        <div className="relative mb-6">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-300 dark:border-slate-600"></div>
-          </div>
-          <div className="relative flex justify-center text-sm">
-            <span className="px-2 bg-white dark:bg-slate-800 text-gray-500 dark:text-gray-400">
-              Or continue with email
-            </span>
+        <div>
+          <FieldLabel htmlFor="signup-phone">Phone number</FieldLabel>
+          <div className="flex gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowCountryDropdown(!showCountryDropdown)}
+                aria-haspopup="listbox"
+                aria-expanded={showCountryDropdown}
+                className="h-12 px-3 rounded-xl border border-oto-stroke dark:border-oto-night-stroke bg-white dark:bg-oto-night-card-alt text-oto-ink dark:text-oto-night-ink flex items-center gap-1.5 min-w-[5.5rem] hover:bg-oto-card-alt dark:hover:bg-oto-night-bg-alt focus:outline-none focus-visible:ring-2 focus-visible:ring-oto-brand/40"
+              >
+                <span className="text-lg leading-none">{flag}</span>
+                <span className="text-sm font-medium">{formData.countryCode}</span>
+                <svg className="w-4 h-4 text-oto-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+              {showCountryDropdown && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setShowCountryDropdown(false)} />
+                  <div role="listbox" className="absolute top-full mt-1 left-0 z-20 w-64 max-h-60 overflow-y-auto bg-white dark:bg-oto-night-card-alt border border-oto-stroke dark:border-oto-night-stroke rounded-xl shadow-xl">
+                    {countries.map((country, i) => (
+                      <button
+                        key={`${country.code}-${country.name}-${i}`}
+                        type="button"
+                        role="option"
+                        aria-selected={country.code === formData.countryCode}
+                        onClick={() => {
+                          setFormData({ ...formData, countryCode: country.code });
+                          setShowCountryDropdown(false);
+                        }}
+                        className="w-full px-4 py-2 text-left hover:bg-oto-card-alt dark:hover:bg-oto-night-bg-alt flex items-center gap-3 text-oto-ink dark:text-oto-night-ink transition-colors"
+                      >
+                        <span className="text-lg">{country.flag}</span>
+                        <span className="flex-1 text-sm">{country.name}</span>
+                        <span className="text-xs text-oto-muted dark:text-oto-night-muted">{country.code}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <input
+              id="signup-phone"
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              value={formData.phone}
+              onChange={handleChange}
+              placeholder="Phone (optional)"
+              className={`${INPUT_BASE} flex-1 min-w-0 border-oto-stroke dark:border-oto-night-stroke`}
+            />
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* First Name */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              First Name *
-            </label>
-            <input
-              name="firstName"
-              type="text"
-              value={formData.firstName}
-              onChange={handleChange}
-              required
-              placeholder="John"
-              className="w-full p-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-            />
-          </div>
+        <PasswordField label="Password" name="password" autoComplete="new-password" value={formData.password} onChange={handleChange} required minLength={6} placeholder="At least 6 characters" />
+        <PasswordField
+          label="Confirm password"
+          name="confirmPassword"
+          autoComplete="new-password"
+          value={formData.confirmPassword}
+          onChange={handleChange}
+          required
+          placeholder="Re-enter your password"
+          error={mismatch ? 'Passwords do not match' : undefined}
+        />
 
-          {/* Last Name */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Last Name *
-            </label>
-            <input
-              name="lastName"
-              type="text"
-              value={formData.lastName}
-              onChange={handleChange}
-              required
-              placeholder="Doe"
-              className="w-full p-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-            />
-          </div>
+        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={agreedToTerms}
+            onChange={(e) => setAgreedToTerms(e.target.checked)}
+            className="mt-0.5 w-4 h-4 rounded border-oto-stroke dark:border-oto-night-stroke accent-indigo-600 focus:ring-2 focus:ring-oto-brand/40"
+          />
+          <span className="text-sm text-oto-soft dark:text-oto-night-soft">
+            I agree to the{' '}
+            <Link to="/terms" className="font-semibold text-oto-brand dark:text-oto-night-brand hover:underline">Terms and Conditions</Link>
+          </span>
+        </label>
 
-          {/* Email */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Email Address *
-            </label>
-            <input
-              name="email"
-              type="email"
-              value={formData.email}
-              onChange={handleChange}
-              required
-              placeholder="john.doe@example.com"
-              className="w-full p-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-            />
-          </div>
-
-          {/* Phone Number with Country Code */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Phone Number
-            </label>
-            <div className="flex gap-2">
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowCountryDropdown(!showCountryDropdown)}
-                  className="px-3 py-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white hover:bg-gray-50 dark:hover:bg-slate-600 transition-all duration-200 active:scale-[0.97] flex items-center gap-2 min-w-[100px]"
-                >
-                  <span className="text-lg">{countries.find(c => c.code === formData.countryCode)?.flag || '🇺🇸'}</span>
-                  <span className="text-sm">{formData.countryCode}</span>
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-                
-                {showCountryDropdown && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-10" 
-                      onClick={() => setShowCountryDropdown(false)}
-                    ></div>
-                    <div className="absolute top-full mt-1 left-0 z-20 w-64 max-h-60 overflow-y-auto bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-600 rounded-lg shadow-lg">
-                      {countries.map((country) => (
-                        <button
-                          key={country.code}
-                          type="button"
-                          onClick={() => {
-                            setFormData({ ...formData, countryCode: country.code });
-                            setShowCountryDropdown(false);
-                          }}
-                          className="w-full px-4 py-2 text-left hover:bg-gray-100 dark:hover:bg-slate-600 flex items-center gap-3 text-gray-900 dark:text-white transition-colors"
-                        >
-                          <span className="text-lg">{country.flag}</span>
-                          <span className="flex-1">{country.name}</span>
-                          <span className="text-sm text-gray-500 dark:text-gray-400">{country.code}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-              <input
-                name="phone"
-                type="tel"
-                value={formData.phone}
-                onChange={handleChange}
-                placeholder="1234567890"
-                className="flex-1 p-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-              />
-            </div>
-          </div>
-
-          {/* Password */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Password *
-            </label>
-            <div className="relative">
-              <input
-                name="password"
-                type={showPassword ? "text" : "password"}
-                value={formData.password}
-                onChange={handleChange}
-                required
-                minLength={6}
-                placeholder="At least 6 characters"
-                className="w-full p-3 pr-12 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
-              >
-                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-              </button>
-            </div>
-          </div>
-
-          {/* Confirm Password */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Confirm Password *
-            </label>
-            <div className="relative">
-              <input
-                name="confirmPassword"
-                type={showConfirmPassword ? "text" : "password"}
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                required
-                placeholder="Re-enter password"
-                className="w-full p-3 pr-12 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-              />
-              <button
-                type="button"
-                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
-              >
-                {showConfirmPassword ? <EyeOffIcon /> : <EyeIcon />}
-              </button>
-            </div>
-          </div>
-
-          {/* Terms Checkbox */}
-          <label className="flex items-center mb-4">
-            <input
-              type="checkbox"
-              checked={agreedToTerms}
-              onChange={(e) => setAgreedToTerms(e.target.checked)}
-              className="mr-2 w-4 h-4 text-indigo-600 border-gray-300 dark:border-slate-600 rounded focus:ring-indigo-500"
-            />
-            <span className="text-sm text-gray-700 dark:text-gray-300">
-              Agree to <Link to="/terms" className="text-indigo-600 dark:text-indigo-400 hover:underline">Terms and Conditions</Link>
-            </span>
-          </label>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className={`w-full p-3 rounded-lg font-medium transition-all duration-200 active:scale-[0.97] ${
-              loading
-                ? 'bg-gray-400 dark:bg-gray-600 text-gray-200 cursor-not-allowed'
-                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg hover:shadow-xl'
-            }`}
-          >
-            {loading ? 'Signing up...' : 'Sign Up'}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center text-sm text-gray-600 dark:text-gray-400">
-          Already have an account? <Link to="/login" className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium">Login</Link>
-        </div>
-      </div>
-    </div>
+        <PrimaryButton loading={loading} loadingLabel="Creating account…">Create account</PrimaryButton>
+      </form>
+    </AuthShell>
   );
 }
 

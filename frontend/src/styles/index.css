@@ -28,7 +28,7 @@ html:not(.dark) body {
 }
 
 html.dark body {
-  background-color: #0f172a;
+  background-color: #090B16;
   color: #e2e8f0;
 }
 
