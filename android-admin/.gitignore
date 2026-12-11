@@ -1,0 +1,11 @@
+# Otodial Admin — build output, local SDK path and signing secrets never go to git
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
