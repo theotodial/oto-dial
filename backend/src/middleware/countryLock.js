@@ -191,9 +191,10 @@ export async function validateSMSCountryLock(req, res, next) {
 
     next();
   } catch (err) {
-    console.error("Country lock validation error:", err);
-    // Don't block on error - allow the SMS to proceed (fail open for safety)
-    // But log the error for investigation
-    next();
+    console.error("[COUNTRY CHECK] Middleware error (failing closed):", err);
+    return res.status(500).json({
+      success: false,
+      error: "Country validation could not be completed. Try again or contact support.",
+    });
   }
 }
