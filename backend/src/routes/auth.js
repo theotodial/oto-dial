@@ -177,6 +177,8 @@ function sendEmailInBackground(payload, contextLabel) {
     } else {
       console.log(`✅ [background:${contextLabel}] finished`);
     }
+  }).catch((err) => {
+    console.error(`❌ [background:${contextLabel}] unexpected email error:`, err?.message || err);
   });
 }
 
@@ -651,7 +653,7 @@ router.post("/register", async (req, res) => {
         email: user.email,
         source: "register"
       }
-    }).catch((err) => {
+  }).catch((err) => {
       console.warn("Failed to create signup notification:", err.message);
     });
 
