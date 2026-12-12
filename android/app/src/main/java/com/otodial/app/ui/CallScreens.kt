@@ -44,11 +44,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otodial.app.CallAudio
+import com.otodial.app.data.ConferenceParticipant
 import com.otodial.app.data.Phone
+import com.otodial.app.data.Api
+import com.otodial.app.data.parseConferenceParticipants
+import com.otodial.app.data.parseConferenceId
 import com.otodial.app.engine.ActiveCall
 import com.otodial.app.engine.CallState
 import com.otodial.app.engine.Quality
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Call surfaces are intentionally always night-styled; these are the only fixed colours and they never depend on the app theme. */
@@ -208,6 +214,7 @@ fun InCallScreen(
     var keypad by rememberSaveable(call.id) { mutableStateOf(keypadInitially) }
     var digits by rememberSaveable(call.id) { mutableStateOf(initialDigits) }
     var routeSheet by remember { mutableStateOf(false) }
+    var conferenceSheet by remember { mutableStateOf(false) }
     val title = displayName ?: Phone.pretty(call.number)
     val ended = call.state == CallState.ENDED
     val active = call.state == CallState.ACTIVE
@@ -271,6 +278,11 @@ fun InCallScreen(
                             GlassControl(Icons.Rounded.PersonAddAlt1, "Save", false, true, Modifier.weight(1f), onSaveContact)
                             GlassControl(Icons.Rounded.ContentCopy, "Copy", false, true, Modifier.weight(1f)) { ctx.copyToClipboard("Number", call.number); haptic(Haptic.CONFIRM) }
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            GlassControl(Icons.Rounded.GroupAdd, "Add person", conferenceSheet, active, Modifier.weight(1f)) { haptic(Haptic.TICK); conferenceSheet = true }
+                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -291,6 +303,7 @@ fun InCallScreen(
         }
     }
     if (routeSheet) AudioRouteSheet(audioRoute, audioAvailable, btName, onPick = { onAudioRoute(it); routeSheet = false }, onDismiss = { routeSheet = false })
+    if (conferenceSheet) ConferenceSheet(call.id, api = remember { Api(ctx.applicationContext) }, onDismiss = { conferenceSheet = false })
 }
 
 private fun routeVisual(route: String, bt: String?, multi: Boolean): Pair<ImageVector, String> = when (route) {

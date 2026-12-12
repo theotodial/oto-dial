@@ -138,6 +138,14 @@ class Api(private val app: Context) {
         JSONObject().put("to", to).put("text", text).put("idempotencyKey", "android-${System.currentTimeMillis()}-${(1000..9999).random()}"),
         90_000,
     )
+
+    // ---- conference
+    suspend fun conferenceActive() = request("GET", "/api/conference/active")
+    suspend fun conferenceMerge() = request("POST", "/api/conference", JSONObject())
+    suspend fun conferenceAdd(id: String, to: String) = request("POST", "/api/conference/${q(id)}/participants", JSONObject().put("to", to))
+    suspend fun conferenceParticipants(id: String) = request("GET", "/api/conference/${q(id)}/participants")
+    suspend fun conferenceControl(id: String, memberId: Int, action: String) = request("POST", "/api/conference/${q(id)}/participants/$memberId/$action", JSONObject())
+    suspend fun conferenceEnd(id: String) = request("DELETE", "/api/conference/${q(id)}")
 }
 
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
