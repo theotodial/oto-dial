@@ -69,7 +69,7 @@ fun PeopleScreen(
                 PageHeader("People", contacts?.let { "${it.size} contacts" }) {
                     IconTile(Icons.Rounded.PersonAddAlt1, "New contact", onAdd, bg = o.card)
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { Avatar(avatarName, avatarName ?: "me", 44.dp) }
+                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { MeAvatar(avatarName, 44.dp) }
                 }
                 SearchPill(q, { q = it }, "Search names or numbers", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }

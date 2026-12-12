@@ -132,7 +132,7 @@ fun HomeScreen(
                         Text(avatarName?.substringBefore(' ')?.takeIf { it.isNotBlank() } ?: "Otodial", style = MaterialTheme.typography.headlineMedium, color = o.ink,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { Avatar(avatarName, avatarName ?: "me", 44.dp) }
+                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { MeAvatar(avatarName, 44.dp) }
                 }
                 if (line.offline) Pill("You're offline · showing saved data", o.warn, o.warn.copy(alpha = 0.12f), Modifier.padding(start = 22.dp, top = 10.dp), Icons.Rounded.CloudOff)
                 LineCard(line, onLineCall, onLineText, onShare, onReconnect, onGetNumber, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))

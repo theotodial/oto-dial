@@ -21,11 +21,13 @@ class ApiResult(val code: Int, val json: JSONObject?, val error: String?) {
 class Api(private val app: Context) {
     private val base = BuildConfig.API_ORIGIN
 
-    suspend fun request(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, auth: Boolean = true): ApiResult =
+    suspend fun request(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, auth: Boolean = true,
+                        onProgress: ((Float) -> Unit)? = null): ApiResult =
         withContext(Dispatchers.IO) {
             try {
                 val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
-                    requestMethod = method
+                    // HttpURLConnection rejects PATCH; Express honours X-HTTP-Method-Override only with middleware, so use reflection fallback.
+                    try { requestMethod = method } catch (_: java.net.ProtocolException) { setPatch(this) }
                     connectTimeout = minOf(timeoutMs, 12_000)
                     readTimeout = timeoutMs
                     setRequestProperty("Accept", "application/json")
@@ -35,7 +37,17 @@ class Api(private val app: Context) {
                     if (body != null) {
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json")
-                        outputStream.use { it.write(body.toString().toByteArray()) }
+                        val bytes = body.toString().toByteArray()
+                        setFixedLengthStreamingMode(bytes.size)
+                        outputStream.use { out ->
+                            // Chunked write so big uploads (KYC photos) can report progress.
+                            var off = 0
+                            while (off < bytes.size) {
+                                val n = minOf(32 * 1024, bytes.size - off)
+                                out.write(bytes, off, n); off += n
+                                onProgress?.invoke(off.toFloat() / bytes.size)
+                            }
+                        }
                     }
                 }
                 val code = conn.responseCode
@@ -53,11 +65,47 @@ class Api(private val app: Context) {
 
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    /** Sets PATCH on an HttpURLConnection (Android's OkHttp-backed impl accepts it; this covers the JVM one). */
+    private fun setPatch(c: HttpURLConnection) {
+        try {
+            val f = HttpURLConnection::class.java.getDeclaredField("method"); f.isAccessible = true; f.set(c, "PATCH")
+        } catch (_: Exception) { c.requestMethod = "POST"; c.setRequestProperty("X-HTTP-Method-Override", "PATCH") }
+    }
+
     suspend fun login(email: String, password: String) =
         request("POST", "/api/auth/login", JSONObject().put("email", email).put("password", password), auth = false)
 
-    suspend fun register(name: String, email: String, password: String) =
-        request("POST", "/api/auth/register", JSONObject().put("name", name).put("email", email).put("password", password), 30_000, auth = false)
+    /** POST /api/auth/register with the full SignupForm.payload() (email, password, firstName, lastName, name, phone, affiliateCode). */
+    suspend fun register(payload: JSONObject) = request("POST", "/api/auth/register", payload, 45_000, auth = false)
+    suspend fun resendVerification(email: String) = request("POST", "/api/auth/resend-verification", JSONObject().put("email", email), auth = false)
+    suspend fun forgotPassword(email: String) = request("POST", "/api/auth/forgot-password", JSONObject().put("email", email), 30_000, auth = false)
+    suspend fun resetPassword(token: String, password: String) =
+        request("POST", "/api/auth/reset-password", JSONObject().put("token", token).put("password", password), auth = false)
+
+    // ---- account (userRoutes.js)
+    suspend fun userProfile() = request("GET", "/api/users/profile", timeoutMs = 25_000)
+    suspend fun patchProfile(body: JSONObject) = request("PATCH", "/api/users/profile", body)
+    suspend fun changePassword(current: String, next: String) =
+        request("POST", "/api/users/change-password", JSONObject().put("currentPassword", current).put("newPassword", next))
+    suspend fun uploadProfilePicture(dataUrl: String) =
+        request("POST", "/api/users/upload-profile-picture", JSONObject().put("profilePicture", dataUrl), 60_000)
+    suspend fun uploadVerification(body: JSONObject, onProgress: (Float) -> Unit) =
+        request("POST", "/api/users/upload-verification", body, 120_000, onProgress = onProgress)
+
+    // ---- plans & billing (subscriptionCatalog.js, subscription.js, stripeCheckoutRoutes.js)
+    suspend fun plans() = request("GET", "/api/subscription/plans", auth = false)
+    suspend fun addons() = request("GET", "/api/subscription/addons", auth = false)
+    suspend fun subscription() = request("GET", "/api/subscription/current")
+    suspend fun checkout(planId: String) = request("POST", "/api/stripe/checkout", JSONObject().put("planId", planId), 30_000)
+    suspend fun checkoutAddon(addonId: String) = request("POST", "/api/stripe/checkout/addon", JSONObject().put("addonId", addonId), 30_000)
+    suspend fun billingPortal() = request("POST", "/api/stripe/portal", JSONObject(), 30_000)
+    suspend fun invoices() = request("GET", "/api/stripe/invoices")
+
+    // ---- numbers (numberRoutes.js + telnyxNumbers.js)
+    suspend fun numberCountries() = request("GET", "/api/numbers/supported-countries")
+    suspend fun searchNumbers(query: String) = request("GET", "/api/numbers/search?$query", timeoutMs = 30_000)
+    suspend fun purchaseNumber(phone: String, country: String) =
+        request("POST", "/api/numbers/purchase", JSONObject().put("phoneNumber", phone).put("countryCode", country), 60_000)
 
     suspend fun googleExchange(code: String, verifier: String) =
         request("POST", "/api/auth/google/mobile/exchange", JSONObject().put("code", code).put("verifier", verifier), auth = false)

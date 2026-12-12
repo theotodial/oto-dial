@@ -136,19 +136,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun signup(name: String, email: String, password: String): String? {
-        val r = api.register(name.trim(), email.trim().lowercase(), password)
+    /**
+     * Creates the account with POST /api/auth/register (which writes the User document to MongoDB), then stores the
+     * country/phone with PATCH /api/users/profile (register ignores country) and queues the guided setup checklist.
+     */
+    suspend fun signup(form: SignupForm): String? {
+        val errs = form.errors()
+        if (errs.isNotEmpty()) return errs.values.first()
+        if (demo) { Prefs.setSetupPending(ctx, true); return null }
+        val r = api.register(form.payload())
         val token = r.json?.str("token")
-        if (!r.ok || token == null) return r.error ?: "Could not create your account"
+        if (!r.ok || token == null) return SignupForm.friendlyError(r.code, r.error)
         Prefs.setAuthMethod(ctx, "email")
-        onToken(token, r.json.optJSONObject("user"))
+        Prefs.setSetupPending(ctx, true)
+        val u = r.json.optJSONObject("user") ?: JSONObject()
+        if (u.str("name") == null) u.put("name", form.fullName)
+        if (u.str("email") == null) u.put("email", form.normalizedEmail)
+        _verificationSent.value = r.json.optBoolean("verificationEmailSent", true)
+        onToken(token, u)
+        scope.launch { api.patchProfile(form.profilePatch()) }
         return null
     }
 
     private fun onToken(token: String, user: JSONObject?) {
         Prefs.setAuthToken(ctx, token)
         Prefs.setTokenSavedAt(ctx, System.currentTimeMillis())
-        user?.let { _user.value = User(it.txt("_id", it.txt("id")), it.txt("name"), it.txt("email"), it.optBoolean("isEmailVerified", true)) }
+        user?.let { _user.value = User(it.txt("_id", it.txt("id")), it.txt("name"), it.txt("email"), it.optBoolean("isEmailVerified", true), it.str("profilePicture")) }
         _loggedIn.value = true
         Push.onLogin(ctx)
         Engine.start(ctx)
@@ -165,6 +178,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Prefs.setGoogleOnly(ctx, false)
         Prefs.setTokenSavedAt(ctx, 0L)
         _user.value = null; _account.value = null; _numbers.value = emptyList()
+        _profile.value = null; _subscription.value = null; _invoices.value = null; Prefs.setSetupPending(ctx, false)
         _recents.value = null; _cloudContacts.value = emptyList(); _threads.value = null
         Prefs.setThreadsCache(ctx, null); messageCache.clear(); contactIndex = emptyMap()
         mergeContacts()
@@ -206,7 +220,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun parseBootstrap(j: JSONObject) {
         j.optJSONObject("user")?.let { u ->
-            _user.value = User(u.txt("_id"), u.txt("name").ifBlank { u.txt("firstName") }, u.txt("email"), u.optBoolean("isEmailVerified", true))
+            _user.value = User(u.txt("_id"), u.txt("name").ifBlank { (u.txt("firstName") + " " + u.txt("lastName")).trim() }, u.txt("email"),
+                u.optBoolean("isEmailVerified", true), u.str("profilePicture"), u.txt("firstName"), u.txt("lastName"))
         }
         val s = j.optJSONObject("subscription")
         val usage = j.optJSONObject("usage")
@@ -217,6 +232,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             creditsLimit = usage?.finiteDouble("creditsLimit"),
             voiceEnabled = s?.optBoolean("voiceCallsEnabled", true) != false,
             identityStatus = j.optJSONObject("user")?.str("identityVerificationStatus"),
+            hasSubscription = s?.optBoolean("hasSubscription") == true, status = s?.str("status"),
+            unlimited = s?.optBoolean("displayUnlimited") == true || s?.optBoolean("isUnlimited") == true,
+            smsRemaining = usage?.finiteDouble("smsRemaining"), smsLimit = usage?.finiteDouble("smsLimit"),
+            minutesRemaining = usage?.finiteDouble("minutesRemaining"), minutesLimit = usage?.finiteDouble("minutesLimit"),
         )
     }
 
@@ -516,6 +535,197 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!r.ok) return r.error ?: "Couldn't send your reply"
         openTicket(id)
         return null
+    }
+
+    // ================================================================ account, billing, numbers, identity (v1.3)
+
+    private val _verificationSent = MutableStateFlow(true)
+    val verificationSent = _verificationSent.asStateFlow()
+    private val _profile = MutableStateFlow<ProfileDetails?>(null)
+    val profile = _profile.asStateFlow()
+
+    /** POST /api/auth/resend-verification (server enforces a 45 s cooldown). Returns (ok, message). */
+    suspend fun resendVerification(): Pair<Boolean, String> {
+        val email = _user.value?.email?.takeIf { it.isNotBlank() } ?: return false to "Sign in again to resend the email."
+        if (demo) return true to "Verification email sent to $email"
+        val r = api.resendVerification(email)
+        if (r.ok) { _verificationSent.value = true; return true to "Verification email sent to $email" }
+        return when {
+            r.error?.contains("already verified", true) == true -> { loadAccount(); true to "Your email is already verified." }
+            r.code == 429 -> false to "Please wait 45 seconds before requesting another email."
+            else -> false to (r.error ?: "Couldn't send the email. Try again.")
+        }
+    }
+
+    /** Re-reads the account; true when the email is now verified. */
+    suspend fun checkEmailVerified(): Boolean { loadAccount(); return _user.value?.verified == true }
+
+    suspend fun forgotPassword(email: String): String? {
+        val e = email.trim().lowercase()
+        if (!SignupForm.isValidEmail(e)) return "Enter the email you signed up with."
+        if (demo) return null
+        val r = api.forgotPassword(e)
+        return if (r.ok || r.code in 500..599) null else (r.error ?: "Couldn't send the reset email. Try again.")
+    }
+
+    suspend fun resetPassword(linkOrToken: String, password: String): String? {
+        val token = ResetLink.token(linkOrToken) ?: return "Paste the full reset link from the email."
+        if (password.length < 8) return "Use at least 8 characters."
+        if (demo) return null
+        val r = api.resetPassword(token, password)
+        return if (r.ok) null else (r.error ?: "That reset link is invalid or expired. Request a new one.")
+    }
+
+    suspend fun loadProfile() {
+        if (demo) { if (_profile.value == null) _profile.value = DemoData.profile(); return }
+        val r = api.userProfile()
+        if (!r.ok) { handleAuthFailure(r); return }
+        KycParse.profile(r.json)?.let { p ->
+            _profile.value = p
+            _user.value = _user.value?.copy(photo = p.photo, firstName = p.firstName, lastName = p.lastName, name = p.name.ifBlank { _user.value?.name.orEmpty() })
+            _account.value = _account.value?.copy(identityStatus = p.kyc.state.name.lowercase().let { if (it == "not_submitted") "not_submitted" else it })
+        }
+    }
+
+    suspend fun updateProfile(first: String, last: String, phone: String, country: String): String? {
+        if (first.isBlank()) return "Enter your first name."
+        val body = JSONObject().put("firstName", first.trim()).put("lastName", last.trim()).put("name", (first.trim() + " " + last.trim()).trim())
+            .put("phone", phone.trim()).put("country", country.trim())
+        if (demo) { _user.value = _user.value?.copy(name = (first + " " + last).trim()); return null }
+        val r = api.patchProfile(body)
+        if (!r.ok) return if (handleAuthFailure(r)) "Please sign in again." else (r.error ?: "Couldn't save your profile.")
+        _user.value = _user.value?.copy(name = (first.trim() + " " + last.trim()).trim(), firstName = first.trim(), lastName = last.trim())
+        scope.launch { loadProfile(); loadAccount() }
+        return null
+    }
+
+    suspend fun changePassword(current: String, next: String, confirm: String): String? {
+        if (current.isEmpty()) return "Enter your current password."
+        if (next.length < 8) return "New password must be at least 8 characters."
+        if (next != confirm) return "The new passwords don't match."
+        if (next == current) return "Choose a password you haven't used here."
+        if (demo) return null
+        val r = api.changePassword(current, next)
+        return if (r.ok) null else (r.error ?: "Couldn't change your password.")
+    }
+
+    /** Resized JPEG data URL -> POST /api/users/upload-profile-picture (stored on the MongoDB User). */
+    suspend fun uploadPhoto(dataUrl: String): String? {
+        if (demo) { _user.value = _user.value?.copy(photo = dataUrl); return null }
+        val r = api.uploadProfilePicture(dataUrl)
+        if (!r.ok) return if (handleAuthFailure(r)) "Please sign in again." else (r.error ?: "Couldn't upload your photo.")
+        _user.value = _user.value?.copy(photo = dataUrl)
+        _profile.value = _profile.value?.copy(photo = dataUrl)
+        scope.launch { loadAccount() }
+        return null
+    }
+
+    // ---------------------------------------------------------------- plans & billing
+    private val _plans = MutableStateFlow<List<Plan>?>(null)
+    val plans = _plans.asStateFlow()
+    private val _addons = MutableStateFlow<List<Addon>>(emptyList())
+    val addons = _addons.asStateFlow()
+    private val _subscription = MutableStateFlow<SubscriptionInfo?>(null)
+    val subscription = _subscription.asStateFlow()
+    private val _invoices = MutableStateFlow<List<Invoice>?>(null)
+    val invoices = _invoices.asStateFlow()
+    private val _billingError = MutableStateFlow<String?>(null)
+    val billingError = _billingError.asStateFlow()
+
+    suspend fun loadBilling() {
+        if (demo) { DemoData.billing(this); return }
+        val (p, ad, s, inv) = kotlinx.coroutines.coroutineScope {
+            val a1 = async { api.plans() }; val a2 = async { api.addons() }; val a3 = async { api.subscription() }; val a4 = async { api.invoices() }
+            listOf(a1.await(), a2.await(), a3.await(), a4.await())
+        }
+        if (handleAuthFailure(s)) return
+        _billingError.value = if (!p.ok) (p.error ?: "Couldn't load plans") else null
+        if (p.ok) _plans.value = BillingParse.plans(p.json) else if (_plans.value == null) _plans.value = emptyList()
+        if (ad.ok) _addons.value = BillingParse.addons(ad.json)
+        if (s.ok) _subscription.value = BillingParse.subscription(s.json)
+        _invoices.value = if (inv.ok) BillingParse.invoices(inv.json) else (_invoices.value ?: emptyList())
+    }
+
+    internal fun demoBilling(plans: List<Plan>, addons: List<Addon>, sub: SubscriptionInfo?, invoices: List<Invoice>) {
+        _plans.value = plans; _addons.value = addons; _subscription.value = sub; _invoices.value = invoices
+    }
+
+    /** Returns (checkoutUrl, error). The URL opens in the in-app Stripe browser, never an external one. */
+    suspend fun checkoutUrl(planId: String? = null, addonId: String? = null, portal: Boolean = false): Pair<String?, String?> {
+        if (demo) return null to "Checkout is disabled in demo mode."
+        val r = when { portal -> api.billingPortal(); addonId != null -> api.checkoutAddon(addonId); else -> api.checkout(planId ?: return null to "Pick a plan") }
+        val url = r.json?.str("url")
+        if (r.ok && url != null && CheckoutUrls.isSecure(url)) return url to null
+        if (handleAuthFailure(r)) return null to "Your session expired. Please sign in again."
+        return null to when {
+            portal && r.code == 404 -> "Card updates and cancellations aren't available in the app yet. Open a billing ticket below and we'll take care of it."
+            portal && r.code == 400 -> r.error ?: "Choose a plan first."
+            else -> r.error ?: "Billing is unavailable right now. Please try again."
+        }
+    }
+
+    /**
+     * After Stripe returns to the app: the webhook activates the plan asynchronously, so poll the account
+     * for up to ~40 s. Returns true once the subscription shows as active.
+     */
+    suspend fun awaitActivation(previousPlan: String? = null, wasActive: Boolean = false): Boolean {
+        if (demo) { delay(1200); return true }
+        // Stripe -> webhook -> subscription. A new plan counts once active; a plan switch once the plan name changes.
+        fun activated() = _account.value?.let { it.active && (!wasActive || !it.planName.equals(previousPlan, true)) } == true
+        repeat(14) { i ->
+            loadAccount()
+            if (activated()) { loadBilling(); return true }
+            delay(if (i < 4) 1500L else 3000L)
+        }
+        loadBilling()
+        return activated()
+    }
+
+    // ---------------------------------------------------------------- numbers
+    private val _numberCountries = MutableStateFlow(listOf(NumberCountry("US", "United States", true)))
+    val numberCountries = _numberCountries.asStateFlow()
+
+    suspend fun loadNumberCountries() {
+        if (demo) { _numberCountries.value = listOf(NumberCountry("US", "United States", true), NumberCountry("CA", "Canada", false)); return }
+        val r = api.numberCountries()
+        if (r.ok) _numberCountries.value = NumberParse.countries(r.json)
+    }
+
+    suspend fun searchNumbers(input: String, country: String, areaCodeOverride: String? = null): NumberSearchResult {
+        val q = if (areaCodeOverride != null) NumberQuery(areaCodeOverride, null) else NumberQuery.parse(input)
+        if (demo) return NumberSearchResult(DemoData.availableNumbers(q.areaCode ?: "415"))
+        val r = api.searchNumbers(q.toQueryString(country))
+        if (r.unauthorized) { handleAuthFailure(r); return NumberSearchResult(error = "Please sign in again.") }
+        return NumberParse.search(r.code, r.json, r.error)
+    }
+
+    /** POST /api/numbers/purchase, then refreshes numbers + the line so the new From number is usable right away. */
+    suspend fun buyNumber(phone: String, country: String): String? {
+        if (demo) { _numbers.value = _numbers.value + phone; return null }
+        val r = api.purchaseNumber(phone, country)
+        if (!r.ok || r.json?.optBoolean("success", true) == false) {
+            if (handleAuthFailure(r)) return "Please sign in again."
+            return NumberParse.purchaseError(r.code, r.error ?: r.json?.str("error"))
+        }
+        loadAccount()
+        if (_numbers.value.none { Phone.key(it) == Phone.key(phone) }) _numbers.value = _numbers.value + (r.json?.str("phoneNumber") ?: phone)
+        com.otodial.app.engine.Engine.reconnect(ctx)
+        return null
+    }
+
+    // ---------------------------------------------------------------- identity verification (KYC)
+    suspend fun submitKyc(form: KycForm, onProgress: (Float) -> Unit): Pair<KycState?, String> {
+        form.stepError(KycStep.REVIEW)?.let { return null to it }
+        if (demo) { delay(800); onProgress(1f); _account.value = _account.value?.copy(identityStatus = "pending"); return KycState.PENDING to "Submitted for review" }
+        val r = api.uploadVerification(form.payload(), onProgress)
+        if (!r.ok) {
+            if (handleAuthFailure(r)) return null to "Please sign in again."
+            return null to when { r.code == 413 -> "Your photos are too large. Retake them and try again."; else -> r.error ?: "Couldn't submit your verification." }
+        }
+        val state = KycState.of(r.json?.str("status") ?: "pending")
+        _account.value = _account.value?.copy(identityStatus = state.name.lowercase())
+        scope.launch { loadProfile() }
+        return state to KycParse.submitMessage(r.json)
     }
 
     // Google / auth UI state

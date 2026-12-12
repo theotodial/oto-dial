@@ -110,4 +110,32 @@ object DemoData {
     }
     fun demoMute(on: Boolean) { Engine.call.value?.let { Engine.demoSet(it.copy(muted = on)) } }
     fun demoHold(on: Boolean) { Engine.call.value?.let { Engine.demoSet(it.copy(held = on)) } }
+
+    // ---- v1.3 showcase data (plans, invoices, numbers, profile)
+    fun profile() = ProfileDetails("Oto", "Dial", "Oto Dial", "oto@otodial.com", "+14155550100", "United States", "", null, KycStatus(KycState.APPROVED), true)
+
+    fun demoPlans() = listOf(
+        Plan("p1", "Basic Plan", null, 19.99, "USD", 1500.0, 1500.0, 100.0, 1, false, false, false, false, true),
+        Plan("p2", "Super Plan", null, 29.99, "USD", 2500.0, 2500.0, 200.0, 1, false, false, false, false, true),
+        Plan("p3", "Unlimited Call", "unlimited", 39.99, "USD", 0.0, 3600.0, 400.0, 1, true, false, true, false, true),
+        Plan("p4", "1000 SMS", "campaign", 70.0, "USD", 0.0, 0.0, 1000.0, 1, false, true, false, false, true),
+    )
+    fun demoAddons() = listOf(Addon("a1", "Credit Pack 1000", "credits", 9.99, "USD", 1000, false), Addon("a2", "Credit Pack 2500", "credits", 19.99, "USD", 2500, false))
+    fun demoSubscription(): SubscriptionInfo {
+        val now = System.currentTimeMillis()
+        return SubscriptionInfo("Super Plan", "active", true, false, now - 12 * D, now + 18 * D, 1840.0, 2500.0, 1840.0, 2500.0, 162.0, 200.0, 1)
+    }
+    fun demoInvoices(): List<Invoice> {
+        val now = System.currentTimeMillis()
+        return listOf(
+            Invoice("in_3", "paid", 29.99, "usd", now - 12 * D, "Super Plan · monthly", "https://invoice.stripe.com/i/demo", null),
+            Invoice("in_2", "paid", 9.99, "usd", now - 25 * D, "Credit Pack 1000", null, null),
+            Invoice("in_1", "paid", 29.99, "usd", now - 42 * D, "Super Plan · monthly", null, null),
+        )
+    }
+    fun billing(vm: AppViewModel) = vm.demoBilling(demoPlans(), demoAddons(), demoSubscription(), demoInvoices())
+
+    fun availableNumbers(area: String): List<AvailableNumber> = listOf("0123", "0147", "0188", "0199", "0222", "0300").mapIndexed { i, s ->
+        AvailableNumber("+1" + area + "555" + s, 1.0, "local", AreaCodes.lookup(area)?.city, AreaCodes.lookup(area)?.state, listOf("voice", "sms"), "US")
+    }
 }

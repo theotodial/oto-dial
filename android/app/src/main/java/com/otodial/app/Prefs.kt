@@ -74,6 +74,9 @@ object Prefs {
     // Last crash (reported once to the server's client log on next launch).
     fun lastCrash(c: Context): String? = sp(c).getString("last_crash", null)
     fun setLastCrash(c: Context, v: String?) = sp(c).edit().putString("last_crash", v).commit()
+    /** Set right after signup: MainShell opens the guided setup checklist (verify email, plan, number, identity) once. */
+    fun setupPending(c: Context) = sp(c).getBoolean("setup_pending", false)
+    fun setSetupPending(c: Context, on: Boolean) = sp(c).edit().putBoolean("setup_pending", on).apply()
     fun preferredCallerId(c: Context): String? = sp(c).getString("caller_id", null)
     fun setPreferredCallerId(c: Context, v: String?) = sp(c).edit().putString("caller_id", v).apply()
 }

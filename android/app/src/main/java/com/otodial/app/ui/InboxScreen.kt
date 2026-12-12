@@ -67,7 +67,7 @@ fun InboxScreen(
                         Text("Inbox", style = MaterialTheme.typography.headlineLarge, color = o.ink)
                         threads?.sumOf { it.unread }?.takeIf { it > 0 }?.let { Text("$it unread", style = MaterialTheme.typography.bodyMedium, color = o.brand) }
                     }
-                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { Avatar(avatarName, avatarName ?: "me", 44.dp) }
+                    Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { MeAvatar(avatarName, 44.dp) }
                 }
                 SearchPill(q, { q = it }, "Search messages", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }

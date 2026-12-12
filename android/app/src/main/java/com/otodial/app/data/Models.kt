@@ -1,10 +1,32 @@
 package com.otodial.app.data
 
-data class User(val id: String, val name: String, val email: String, val verified: Boolean)
+data class User(
+    val id: String, val name: String, val email: String, val verified: Boolean,
+    /** profilePicture from /api/app/bootstrap: a data: URL (web + app upload base64) or an http(s) URL. */
+    val photo: String? = null, val firstName: String = "", val lastName: String = "",
+)
 data class Account(
     val planName: String?, val active: Boolean, val creditsRemaining: Double?, val creditsLimit: Double?,
     val voiceEnabled: Boolean, val identityStatus: String?,
-)
+    val hasSubscription: Boolean = active, val status: String? = null, val unlimited: Boolean = false,
+    val smsRemaining: Double? = null, val smsLimit: Double? = null, val minutesRemaining: Double? = null, val minutesLimit: Double? = null,
+) {
+    val kyc get() = KycState.of(identityStatus)
+}
+
+/** The four guided setup steps after signup (Verify email -> Choose plan -> Get number -> Verify identity). */
+enum class SetupStep(val title: String) { EMAIL("Verify your email"), PLAN("Choose a plan"), NUMBER("Get your Otodial number"), IDENTITY("Verify your identity") }
+
+object Setup {
+    fun done(step: SetupStep, user: User?, account: Account?, numbers: List<String>): Boolean = when (step) {
+        SetupStep.EMAIL -> user?.verified == true
+        SetupStep.PLAN -> account?.active == true
+        SetupStep.NUMBER -> numbers.isNotEmpty()
+        SetupStep.IDENTITY -> account?.kyc == KycState.APPROVED || account?.kyc == KycState.PENDING
+    }
+    fun completed(user: User?, account: Account?, numbers: List<String>) = SetupStep.entries.count { done(it, user, account, numbers) }
+    fun next(user: User?, account: Account?, numbers: List<String>) = SetupStep.entries.firstOrNull { !done(it, user, account, numbers) }
+}
 data class CallItem(
     val id: String, val number: String, val direction: String, val status: String,
     val createdAt: Long, val durationSec: Int, val callType: String? = null,

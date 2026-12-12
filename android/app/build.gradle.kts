@@ -37,8 +37,8 @@ android {
         applicationId = "com.otodial.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         buildConfigField("String", "API_ORIGIN", "\"https://otodial.com\"")
         buildConfigField("boolean", "HAS_FCM", hasGoogleServices.toString())
     }
@@ -111,6 +111,12 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.browser:browser:1.8.0")
+    // v1.3: photo prep (EXIF rotation), live-selfie KYC camera + on-device face tracking (Play services ML Kit, model not bundled)
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

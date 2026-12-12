@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,6 +57,10 @@ data class ProfileActions(
     val onSupport: () -> Unit,
     val onPrivacy: () -> Unit,
     val onSignOut: () -> Unit,
+    // v1.3: everything account-related is native and in-app (no browser hand-offs).
+    val onEditProfile: () -> Unit = {},
+    val onSetup: () -> Unit = {},
+    val onVerifyEmail: () -> Unit = {},
 )
 
 /** Never NaN/Infinity: fillMaxWidth(fraction) throws on those (this crashed Profile for accounts whose credits came back null). */
@@ -69,10 +72,10 @@ fun verificationLabel(user: User?, account: Account?): Triple<String, Int, Strin
     return when {
         id in setOf("verified", "approved") -> Triple("Identity verified", 0, "Your account is fully verified")
         id in setOf("pending", "processing", "submitted", "in_review", "requires_review") -> Triple("Verification in review", 1, "We'll notify you when it's approved")
-        user?.verified == false -> Triple("Email not verified", 2, "Check your inbox for the verification link")
-        id in setOf("failed", "rejected", "requires_input", "canceled") -> Triple("Verification needed", 2, "Finish identity verification to unlock calling")
-        user?.verified == true -> Triple("Email verified", 0, if (id == null || id == "unverified" || id == "not_started") "Identity verification available on otodial.com" else "Your email is confirmed")
-        else -> Triple("Not verified", 2, "Verify your account on otodial.com")
+        user?.verified == false -> Triple("Email not verified", 2, "Tap to verify your email")
+        id in setOf("failed", "rejected", "requires_input", "canceled") -> Triple("Verification needed", 2, "Resubmit your ID to unlock calling")
+        user?.verified == true -> Triple("Email verified", 0, if (id == null || id == "unverified" || id == "not_started" || id == "not_submitted") "Verify your identity in 2 minutes" else "Your email is confirmed")
+        else -> Triple("Not verified", 2, "Verify your account")
     }
 }
 
@@ -95,7 +98,12 @@ fun ProfileScreen(
                 Text("Profile", style = MaterialTheme.typography.labelLarge, color = o.inkMuted)
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(user?.name, user?.email ?: "me", 76.dp)
+                    Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(onClick = a.onEditProfile)) {
+                        Avatar(user?.name, user?.email ?: "me", 76.dp, user?.photo, shape = androidx.compose.foundation.shape.CircleShape)
+                        Box(Modifier.align(Alignment.BottomEnd).size(26.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Brand.gradient), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.PhotoCamera, "Change photo", tint = Color.White, modifier = Modifier.size(14.dp))
+                        }
+                    }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(user?.name?.ifBlank { null } ?: "Otodial user", style = MaterialTheme.typography.headlineSmall, color = o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -106,6 +114,24 @@ fun ProfileScreen(
                             icon = when (lvl) { 0 -> Icons.Rounded.Verified; 1 -> Icons.Rounded.HourglassTop; else -> Icons.Rounded.ErrorOutline })
                     }
                 }
+            }
+        }
+        // Guided setup (email -> plan -> number -> identity) until everything is done
+        val setupDone = com.otodial.app.data.Setup.completed(user, account, numbers)
+        if (setupDone < 4) {
+            val next = com.otodial.app.data.Setup.next(user, account, numbers)
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brand.gradient).clickable(onClick = a.onSetup)
+                .padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(progress = { setupDone / 4f }, modifier = Modifier.fillMaxSize(), color = Color.White, trackColor = Color.White.copy(alpha = 0.25f), strokeWidth = 4.dp)
+                    Text("$setupDone/4", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Finish setting up", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    Text("Next: " + (next?.title ?: "All set"), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
             }
         }
         // Plan & credits
@@ -131,16 +157,19 @@ fun ProfileScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SecondaryButton("Manage plan & credits", a.onBilling, leading = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = o.ink, modifier = Modifier.size(16.dp)) })
+            if (account?.active == true) SecondaryButton("Plans & billing", a.onBilling, leading = { Icon(Icons.Rounded.WorkspacePremium, null, tint = o.ink, modifier = Modifier.size(18.dp)) })
+            else PrimaryButton("Choose a plan", a.onBilling, icon = Icons.Rounded.WorkspacePremium)
         }
-        // Help & support: one tap to lodge a ticket
+        // Account + help: one tap each
         OtoCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            ListRow(Icons.Rounded.ManageAccounts, "Edit profile", "Photo, name, phone and password", onClick = a.onEditProfile)
+            OtoDivider(64.dp)
             ListRow(Icons.Rounded.SupportAgent, "Help & support", "Lodge a ticket and track replies", onClick = a.onSupport)
         }
         // Numbers
         SectionLabel("My Otodial numbers", Modifier.padding(horizontal = 16.dp))
         OtoCard(Modifier.padding(horizontal = 16.dp)) {
-            if (numbers.isEmpty()) ListRow(Icons.Rounded.AddIcCall, "Get an Otodial number", "Choose a local or toll-free number", tint = o.brand, onClick = a.onBuyNumber)
+            if (numbers.isEmpty()) { ListRow(Icons.Rounded.AddIcCall, "Get an Otodial number", "Choose a local or toll-free number", tint = o.brand, onClick = a.onBuyNumber); OtoDivider(64.dp) }
             numbers.forEachIndexed { i, n ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(38.dp).clip(Squircle).background(Brand.gradient), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Tag, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
@@ -155,7 +184,7 @@ fun ProfileScreen(
                 }
                 if (i < numbers.lastIndex) OtoDivider(64.dp)
             }
-            OtoDivider(64.dp)
+            if (numbers.isNotEmpty()) OtoDivider(64.dp)
             val (lab, lvl) = lineStatus(registration)
             ListRow(Icons.Rounded.SettingsInputAntenna, lab, if (lvl == 0) "Ready to make and receive calls" else "Tap to reconnect",
                 tint = when (lvl) { 0 -> o.success; 1 -> o.warn; else -> o.danger }, onClick = a.onReconnect)
@@ -190,8 +219,16 @@ fun ProfileScreen(
             OtoDivider(64.dp)
             SwitchRow(Icons.Rounded.Fingerprint, "App lock", if (settings.bioAvailable) "Fingerprint, face or screen lock to open" else "Set up a screen lock on your phone first",
                 settings.appLock, enabled = settings.bioAvailable || settings.appLock, onChange = a.onAppLock)
-            val (vl, lvl, sub) = verificationLabel(user, account)
-            if (lvl != 0) { OtoDivider(64.dp); ListRow(Icons.Rounded.VerifiedUser, vl, sub, tint = if (lvl == 1) o.warn else o.danger, onClick = a.onVerify) }
+            if (user?.verified == false) { OtoDivider(64.dp); ListRow(Icons.Rounded.MarkEmailUnread, "Verify your email", user.email, tint = o.danger, onClick = a.onVerifyEmail) }
+            OtoDivider(64.dp)
+            val kyc = account?.kyc ?: com.otodial.app.data.KycState.NOT_SUBMITTED
+            ListRow(Icons.Rounded.VerifiedUser, "Identity verification", when (kyc) {
+                com.otodial.app.data.KycState.APPROVED -> "Verified"
+                com.otodial.app.data.KycState.PENDING -> "In review · usually under 1 business day"
+                com.otodial.app.data.KycState.REJECTED -> "Needs attention · tap to resubmit"
+                com.otodial.app.data.KycState.NOT_SUBMITTED -> "Not verified · takes about 2 minutes"
+            }, tint = when (kyc) { com.otodial.app.data.KycState.APPROVED -> o.success; com.otodial.app.data.KycState.PENDING -> o.warn; com.otodial.app.data.KycState.REJECTED -> o.danger; else -> o.ink },
+                onClick = a.onVerify)
         }
         // Calls
         SectionLabel("Calls", Modifier.padding(horizontal = 16.dp))

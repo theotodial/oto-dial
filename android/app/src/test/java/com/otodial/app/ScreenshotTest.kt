@@ -81,7 +81,43 @@ class ScreenshotTest {
 
     @Composable private fun Welcome() = WelcomeScreen({}, {}, {}, animate = false)
     @Composable private fun Login() = AuthFormScreen(false, { _, _, _ -> null }, {}, false, null, {}, {})
-    @Composable private fun Signup() = AuthFormScreen(true, { _, _, _ -> null }, {}, false, "An account with this email already exists", {}, {})
+    @Composable private fun Signup() = SignupScreen({ null }, {}, false, null, {}, {}, {},
+        initial = SignupForm("Oto", "Dial", "oto@otodial.com", "Otodial#2026", Countries.byIso("US")!!, "4155550100", true))
+    @Composable private fun SignupErrors() = SignupScreen({ null }, {}, false, "An account with this email already exists. Sign in instead, or reset your password.", {}, {}, {},
+        initial = SignupForm("", "", "oto@otodial", "short", Countries.byIso("TR")!!, "", false), showErrors = true)
+    /** A real JPEG data URL (what the app uploads) so avatars render the photo path. */
+    private val photo: String by lazy {
+        val b = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        c.drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 256f, 256f, 0xFF0EA5E9.toInt(), 0xFF6366F1.toInt(), android.graphics.Shader.TileMode.CLAMP) })
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFDE2C8.toInt() }
+        c.drawCircle(128f, 104f, 50f, p); c.drawOval(48f, 168f, 208f, 320f, p)
+        Images.toDataUrl(b, 60_000)
+    }
+    private val unverified = User("u", "Oto Dial", "oto@otodial.com", false, firstName = "Oto")
+    @Composable private fun Setup1() = SetupScreen("Oto", unverified.copy(verified = true), Account("Super Plan", true, 2500.0, 2500.0, true, null), emptyList(), {}, {})
+    @Composable private fun Verify() = VerifyEmailScreen("oto@otodial.com", false, { true to "Sent" }, { false }, {}, {}, {}, initialCooldown = 38)
+    @Composable private fun Forgot(stage: Int = 0) = ForgotPasswordScreen("oto@otodial.com", { null }, { _, _ -> null }, {}, {}, startStage = stage)
+    private val billingActions = BillingActions({}, {}, {}, {}, {}, {}, {})
+    @Composable private fun Billing(active: Boolean = true) = BillingScreen(DemoData.demoPlans(), DemoData.demoAddons(), if (active) DemoData.demoSubscription() else null,
+        if (active) account else null, if (active) DemoData.demoInvoices() else emptyList(), null, null, billingActions)
+    @Composable private fun Checkout() = InAppBrowser("https://checkout.stripe.com/c/pay/cs_live_demo", "Checkout · Super Plan", BrowserPurpose.CHECKOUT, {}, { _, _ -> }, previewProgress = 0.62f)
+    @Composable private fun Paid(state: Int) = PaymentResultScreen("plan", state, "Super Plan", {}, {})
+    private val found = NumberSearchResult(DemoData.availableNumbers("415"))
+    @Composable private fun BuyNumber(confirm: Boolean = false) = BuyNumberScreen(listOf(NumberCountry("US", "United States", true), NumberCountry("CA", "Canada", true)), true,
+        { _, _ -> found }, { null }, {}, {}, {}, initialQuery = "415", initialResult = found, initialConfirm = if (confirm) found.numbers[1] else null)
+    @Composable private fun BuyNoPlan() = BuyNumberScreen(emptyList(), false, { _, _ -> found }, { null }, {}, {}, {})
+    @Composable private fun Bought() = BuyNumberScreen(emptyList(), true, { _, _ -> found }, { null }, {}, {}, {}, initialResult = found, initialBought = "+14155550147")
+    private val kycFilled = KycForm(false, "Oto Dial", "1990-05-01", "drivers_license", "United States", "500 Market St", "San Francisco", "CA", "94105")
+    @Composable private fun Kyc(step: KycStep, form: KycForm = kycFilled, camera: Boolean = false) =
+        KycScreen(KycStatus(KycState.NOT_SUBMITTED), "Oto Dial", "United States", { _, _ -> null to "" }, {}, {}, startWizard = true, initialForm = form, initialStep = step, previewCamera = camera)
+    @Composable private fun KycStatusScreen(s: KycStatus) = KycScreen(s, "Oto Dial", "United States", { _, _ -> null to "" }, {}, {})
+    private val details get() = ProfileDetails("Oto", "Dial", "Oto Dial", "oto@otodial.com", "+14155550100", "United States", "", photo, KycStatus(KycState.APPROVED), true)
+    @Composable private fun EditProfile() = EditProfileScreen(details, "Oto Dial", "oto@otodial.com", photo, { _, _, _, _ -> null }, { null }, { _, _, _ -> null }, {}, {})
+    @Composable private fun ProfileNew() = Shell(Tab.PROFILE) {
+        ProfileScreen(unverified.copy(photo = photo), Account("Super Plan", true, 1840.0, 2500.0, true, null), emptyList(), "registered", "password", false, "system", perms,
+            ProfileSettings(true, true, true, true, false, true), "1.3.0", profileActions(), 16.dp)
+    }
     @Composable private fun Onboarding() = OnboardingScreen(listOf(
         OnboardItem(Icons.Rounded.Mic, "Microphone", "So callers can hear you", true) {},
         OnboardItem(Icons.Rounded.NotificationsActive, "Notifications", "Ring for incoming calls and texts", true) {},
@@ -176,4 +212,50 @@ class ScreenshotTest {
     @Test fun incall_dark() = render("14_incall", "dark") { InCall() }
     @Test fun incall_keypad_light() = render("15_incall_keypad", "light") { InCallKeypad() }
     @Test fun incall_keypad_dark() = render("15_incall_keypad", "dark") { InCallKeypad() }
+
+    // v1.3: account features (all native, in-app)
+    @Test fun signup_errors_light() = render("03b_signup_errors", "light") { SignupErrors() }
+    @Test fun signup_errors_dark() = render("03b_signup_errors", "dark") { SignupErrors() }
+    @Test fun setup_light() = render("20_setup", "light") { Setup1() }
+    @Test fun setup_dark() = render("20_setup", "dark") { Setup1() }
+    @Test fun verify_light() = render("21_verify_email", "light") { Verify() }
+    @Test fun verify_dark() = render("21_verify_email", "dark") { Verify() }
+    @Test fun forgot_light() = render("22_forgot", "light") { Forgot() }
+    @Test fun forgot_dark() = render("22_forgot", "dark") { Forgot() }
+    @Test fun forgot_sent_light() = render("22b_forgot_sent", "light") { Forgot(1) }
+    @Test fun forgot_reset_dark() = render("22c_forgot_reset", "dark") { Forgot(2) }
+    @Test fun billing_light() = render("23_billing", "light") { Billing() }
+    @Test fun billing_dark() = render("23_billing", "dark") { Billing() }
+    @Test fun billing_noplan_light() = render("23b_billing_noplan", "light") { Billing(false) }
+    @Test fun billing_noplan_dark() = render("23b_billing_noplan", "dark") { Billing(false) }
+    @Test fun checkout_light() = render("24_checkout", "light") { Checkout() }
+    @Test fun checkout_dark() = render("24_checkout", "dark") { Checkout() }
+    @Test fun paid_light() = render("25_payment_done", "light") { Paid(1) }
+    @Test fun paid_dark() = render("25_payment_done", "dark") { Paid(1) }
+    @Test fun paying_light() = render("25b_payment_confirming", "light") { Paid(0) }
+    @Test fun buy_light() = render("26_buy_number", "light") { BuyNumber() }
+    @Test fun buy_dark() = render("26_buy_number", "dark") { BuyNumber() }
+    @Test fun buy_confirm_light() = render("26b_buy_confirm", "light") { BuyNumber(true) }
+    @Test fun buy_confirm_dark() = render("26b_buy_confirm", "dark") { BuyNumber(true) }
+    @Test fun buy_noplan_light() = render("26c_buy_noplan", "light") { BuyNoPlan() }
+    @Test fun bought_dark() = render("26d_bought", "dark") { Bought() }
+    @Test fun bought_light() = render("26d_bought", "light") { Bought() }
+    @Test fun kyc_details_light() = render("27_kyc_details", "light") { Kyc(KycStep.DETAILS) }
+    @Test fun kyc_details_dark() = render("27_kyc_details", "dark") { Kyc(KycStep.DETAILS) }
+    @Test fun kyc_docs_light() = render("27b_kyc_documents", "light") { Kyc(KycStep.DOCUMENTS, kycFilled.copy(idFront = photo)) }
+    @Test fun kyc_docs_dark() = render("27b_kyc_documents", "dark") { Kyc(KycStep.DOCUMENTS, kycFilled.copy(idFront = photo)) }
+    @Test fun kyc_selfie_light() = render("27c_kyc_selfie", "light") { Kyc(KycStep.SELFIE) }
+    @Test fun kyc_selfie_dark() = render("27c_kyc_selfie", "dark") { Kyc(KycStep.SELFIE) }
+    @Test fun kyc_live_dark() = render("27d_kyc_liveness", "dark") { Kyc(KycStep.SELFIE, camera = true) }
+    @Test fun kyc_review_light() = render("27e_kyc_review", "light") { Kyc(KycStep.REVIEW, kycFilled.copy(idFront = photo, idBack = photo, selfie = photo,
+        liveness = LivenessResult("and_x", now, true, 100, listOf("center", "turn_left", "turn_right", "hold")))) }
+    @Test fun kyc_review_dark() = render("27e_kyc_review", "dark") { Kyc(KycStep.REVIEW, kycFilled.copy(idFront = photo, idBack = photo, selfie = photo,
+        liveness = LivenessResult("and_x", now, true, 100, listOf("center", "turn_left", "turn_right", "hold")))) }
+    @Test fun kyc_pending_light() = render("27f_kyc_pending", "light") { KycStatusScreen(KycStatus(KycState.PENDING, null, now - 2 * H, 0, "Oto Dial", "drivers_license")) }
+    @Test fun kyc_pending_dark() = render("27f_kyc_pending", "dark") { KycStatusScreen(KycStatus(KycState.PENDING, null, now - 2 * H, 0, "Oto Dial", "drivers_license")) }
+    @Test fun kyc_rejected_light() = render("27g_kyc_rejected", "light") { KycStatusScreen(KycStatus(KycState.REJECTED, "The ID photo is blurry. Please retake it in good light.", now - 30 * H, now - 4 * H, "Oto Dial", "passport")) }
+    @Test fun edit_profile_light() = render("28_edit_profile", "light") { EditProfile() }
+    @Test fun edit_profile_dark() = render("28_edit_profile", "dark") { EditProfile() }
+    @Test fun profile_v13_light() = render("29_profile_setup", "light") { ProfileNew() }
+    @Test fun profile_v13_dark() = render("29_profile_setup", "dark") { ProfileNew() }
 }

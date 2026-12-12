@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -97,9 +98,22 @@ fun Avatar(name: String?, seed: String, size: Dp = 46.dp, photo: String? = null,
         val ini = initialsOf(name)
         if (ini.isNotEmpty()) Text(ini, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)
         else Icon(Icons.Rounded.Person, null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(size * 0.5f))
-        if (!photo.isNullOrBlank()) AsyncImage(photo, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        if (!photo.isNullOrBlank()) {
+            if (photo.startsWith("data:")) {
+                // Profile pictures are stored as base64 data URLs on the User document; decode once per value.
+                val bmp = remember(photo) { com.otodial.app.data.Images.decodeDataUrl(photo, 320)?.asImageBitmap() }
+                if (bmp != null) Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            } else AsyncImage(photo, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        }
     }
 }
+
+/** The signed-in user's own photo, provided once by MainShell so every header avatar shows the real picture. */
+val LocalMyPhoto = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
+/** Header avatar for the signed-in user: real photo when set, initials otherwise. */
+@Composable
+fun MeAvatar(name: String?, size: Dp = 44.dp, photo: String? = LocalMyPhoto.current) = Avatar(name, name ?: "me", size, photo)
 
 @Composable
 fun LogoMark(size: Dp = 64.dp, glow: Boolean = false) {

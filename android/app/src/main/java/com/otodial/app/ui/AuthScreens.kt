@@ -123,6 +123,7 @@ fun AuthFormScreen(
     externalError: String?,
     onBack: () -> Unit,
     onSwitch: () -> Unit,
+    onForgot: (() -> Unit)? = null,
 ) {
     val o = Oto.c
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -176,7 +177,7 @@ fun AuthFormScreen(
                             }
                         })
                     if (!signup) Text("Forgot password?", color = o.brand, style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
-                        modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(8.dp)).clickable { ctx.openWeb("/forgot-password") }.padding(horizontal = 4.dp, vertical = 8.dp))
+                        modifier = Modifier.align(Alignment.End).clip(RoundedCornerShape(8.dp)).clickable { onForgot?.invoke() ?: ctx.openWeb("/forgot-password") }.padding(horizontal = 4.dp, vertical = 8.dp))
                 }
             }
             if (error != null) {

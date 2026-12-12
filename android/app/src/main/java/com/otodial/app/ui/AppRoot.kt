@@ -48,6 +48,7 @@ import com.otodial.app.engine.ActiveCall
 import com.otodial.app.engine.CallState
 import com.otodial.app.engine.Engine
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Lets the activity tint system-bar icons light while the (always-dark) call surface is on screen. */
 object CallSurface { var visible by mutableStateOf(false) }
@@ -66,9 +67,41 @@ sealed class Route {
     data object Support : Route()
     data class Contact(val number: String) : Route()
     data class Thread(val phone: String?, val threadId: String? = null) : Route()
+    // v1.3 account screens (all native / in-app)
+    data object Billing : Route()
+    data class Browser(val url: String, val title: String, val purpose: BrowserPurpose) : Route()
+    data class Payment(val kind: String, val cancelled: Boolean, val prevPlan: String?, val wasActive: Boolean) : Route()
+    data object BuyNumber : Route()
+    data object Kyc : Route()
+    data object VerifyEmail : Route()
+    data object EditProfile : Route()
+    data object Setup : Route()
+    data object Forgot : Route()
 }
 
-sealed class AuthRoute { data object Welcome : AuthRoute(); data object Login : AuthRoute(); data object Signup : AuthRoute() }
+sealed class AuthRoute {
+    data object Welcome : AuthRoute(); data object Login : AuthRoute(); data object Signup : AuthRoute(); data object Forgot : AuthRoute()
+    data class Web(val url: String, val title: String, val from: AuthRoute) : AuthRoute()
+}
+
+/** Absolute otodial.com URL for an app path (in-app browser only; nothing opens the external browser). */
+fun webUrl(path: String) = if (path.startsWith("http")) path else BuildConfig.API_ORIGIN + path
+
+fun pageTitle(path: String) = when {
+    path.contains("terms") -> "Terms of Service"
+    path.contains("privacy") -> "Privacy Policy"
+    else -> "Otodial"
+}
+
+/** Opens the user's email app (inbox), for verification and reset links. */
+fun android.content.Context.openMailApp() {
+    try {
+        startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_APP_EMAIL)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        try { startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:")), "Open email").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+}
 
 /** External navigation requests (notification actions, tel: links, shortcuts). */
 data class NavRequest(val tab: Tab? = null, val dial: String? = null, val autoCall: Boolean = false, val text: String? = null,
@@ -102,18 +135,26 @@ fun AppRoot(vm: AppViewModel, nav: NavRequest?, locked: Boolean, onUnlock: () ->
 
 @Composable
 private fun AuthFlow(vm: AppViewModel, onGoogle: () -> Unit) {
+    val ctx = LocalContext.current
     var route by remember { mutableStateOf<AuthRoute>(AuthRoute.Welcome) }
     val googleBusy by vm.googleBusy.collectAsState()
     val authError by vm.authError.collectAsState()
-    BackHandler(route != AuthRoute.Welcome) { route = AuthRoute.Welcome }
+    BackHandler(route != AuthRoute.Welcome) {
+        route = when (val r = route) { is AuthRoute.Web -> r.from; AuthRoute.Forgot -> AuthRoute.Login; else -> AuthRoute.Welcome }
+    }
     AnimatedContent(route, transitionSpec = {
         if (targetState == AuthRoute.Welcome) (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
         else (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 4 } + fadeOut())
     }, label = "auth") { r ->
         when (r) {
             AuthRoute.Welcome -> WelcomeScreen(onGoogle = onGoogle, onLogin = { vm.clearAuthError(); route = AuthRoute.Login }, onSignup = { vm.clearAuthError(); route = AuthRoute.Signup }, googleLoading = googleBusy)
-            AuthRoute.Login -> AuthFormScreen(false, { _, e, p -> vm.login(e, p) }, onGoogle, googleBusy, authError, onBack = { route = AuthRoute.Welcome }, onSwitch = { route = AuthRoute.Signup })
-            AuthRoute.Signup -> AuthFormScreen(true, { n, e, p -> vm.signup(n, e, p) }, onGoogle, googleBusy, authError, onBack = { route = AuthRoute.Welcome }, onSwitch = { route = AuthRoute.Login })
+            AuthRoute.Login -> AuthFormScreen(false, { _, e, p -> vm.login(e, p) }, onGoogle, googleBusy, authError, onBack = { route = AuthRoute.Welcome },
+                onSwitch = { vm.clearAuthError(); route = AuthRoute.Signup }, onForgot = { route = AuthRoute.Forgot })
+            AuthRoute.Signup -> SignupScreen({ f -> vm.signup(f) }, onGoogle, googleBusy, authError, onBack = { route = AuthRoute.Welcome },
+                onSignIn = { vm.clearAuthError(); route = AuthRoute.Login }, onOpenLink = { l -> route = AuthRoute.Web(webUrl(l), pageTitle(l), AuthRoute.Signup) })
+            AuthRoute.Forgot -> ForgotPasswordScreen("", { e -> vm.forgotPassword(e) }, { l, p -> vm.resetPassword(l, p) }, onBack = { route = AuthRoute.Login },
+                onOpenMail = { ctx.openMailApp() })
+            is AuthRoute.Web -> InAppBrowser(r.url, r.title, BrowserPurpose.PAGE, onClose = { route = r.from }, onResult = { _, _ -> route = r.from })
         }
     }
     // Errors from the Google flow that happen while on Welcome are surfaced as a toast.
@@ -175,12 +216,17 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
         if (pendingAnswer) { pendingAnswer = false; if (ok) Engine.answer(ctx) else { vm.emitToast("Microphone access is needed to answer calls"); Engine.decline(ctx) } }
         else if (ok && n != null) Engine.dial(ctx, n, callerId) else if (!ok) vm.emitToast("Microphone access is needed to make calls")
     }
+    val push: (Route) -> Unit = { r -> if (stack.last() != r) stack.add(r) }
+    val pop: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    val replaceTop: (Route) -> Unit = { r -> if (stack.size > 1) stack[stack.lastIndex] = r else stack.add(r) }
+    // After a fresh signup: guided setup (email -> plan -> number -> identity), skippable.
+    LaunchedEffect(Unit) { if (Prefs.setupPending(ctx) && !vm.demo) push(Route.Setup) }
     val placeCall: (String) -> Unit = place@{ raw ->
         val e164 = Phone.e164(raw)
         if (e164 == null || !Phone.valid(raw)) { vm.emitToast("Enter a valid US or Canadian number, e.g. (415) 555-0100"); return@place }
         Prefs.setLastDialed(ctx, e164)
         if (vm.demo) { DemoData.demoCall(ctx, e164, vm.nameFor(e164)); callMinimized = false; return@place }
-        if (numbers.isEmpty() && account != null) { vm.emitToast("Get an Otodial number to start calling"); return@place }
+        if (numbers.isEmpty() && account != null) { vm.emitToast("Get an Otodial number to start calling"); push(Route.BuyNumber); return@place }
         callMinimized = false
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingDial = e164; micLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -209,21 +255,23 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
     val listBottom = 16.dp // lists end above the docked bar, so they only need a little breathing room
     val line = LineState(registration, callerId, numbers, account, user?.name, offline)
 
+    CompositionLocalProvider(LocalMyPhoto provides user?.photo) {
     Box(Modifier.fillMaxSize()) {
         val top = stack.last()
-        AnimatedContent(top, transitionSpec = {
+        // Direction comes from the stack depth, so pushes from any screen slide in and pops slide back.
+        AnimatedContent(stack.size to top, transitionSpec = {
             when {
-                targetState != Route.Home && initialState == Route.Home || (targetState is Route.Thread && initialState is Route.Contact) ->
+                targetState.first >= initialState.first ->
                     (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(320)) { -it / 5 } + fadeOut(tween(250)))
                 else -> (slideInHorizontally(tween(320)) { -it / 5 } + fadeIn(tween(250))) togetherWith (slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)))
             }
-        }, label = "stack") { r ->
+        }, label = "stack") { (_, r) ->
             when (r) {
                 Route.Home -> Column(Modifier.fillMaxSize().background(o.bg)) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "tab") { t ->
                             when (t) {
-                                Tab.ACTIVITY -> ActivityTab(vm, line, placeCall, { openThread(it, null) }, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, listBottom, openDialer)
+                                Tab.ACTIVITY -> ActivityTab(vm, line, placeCall, { openThread(it, null) }, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, listBottom, openDialer, { push(Route.BuyNumber) })
                                 Tab.INBOX -> InboxTab(vm, numbers.isNotEmpty() || vm.demo, { t2 -> openThread(t2.phone, t2.id) }, { openThread(null, null) }, { tab = Tab.PROFILE }, listBottom)
                                 Tab.DIALER -> key(dialSeed.second) {
                                     DialerScreen(dialSeed.first, numbers, callerId, contacts.orEmpty(), Prefs.lastDialed(ctx), { Prefs.speedDial(ctx, it) }, { vm.contactFor(it)?.name },
@@ -232,7 +280,7 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                                         onSpeedDialMissing = { d -> vm.emitToast("No speed dial on $d. Set speed dials in Profile.") })
                                 }
                                 Tab.PEOPLE -> PeopleTab(vm, placeCall, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }, listBottom)
-                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) })
+                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) }, push = push)
                             }
                         }
                         OngoingCallBanner(call, callMinimized, vm, Modifier.align(Alignment.TopCenter)) { callMinimized = false }
@@ -243,6 +291,38 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                 is Route.Contact -> ContactTab(vm, r.number, onBack = { stack.removeAt(stack.lastIndex) }, onCall = placeCall, onMessage = { openThread(it, null) })
                 is Route.Thread -> ThreadTab(vm, r.phone, r.threadId, callerId, onBack = { stack.removeAt(stack.lastIndex) }, onCall = placeCall,
                     onOpenContact = { stack.add(Route.Contact(it)) }, onPick = { p -> stack[stack.lastIndex] = Route.Thread(p, null) })
+                Route.Billing -> BillingTab(vm, push, pop, onSupport = { push(Route.Support) })
+                is Route.Browser -> InAppBrowser(r.url, r.title, r.purpose, onClose = pop, onResult = { act, u ->
+                    when (act) {
+                        com.otodial.app.data.CheckoutUrls.Action.SUCCESS -> replaceTop(Route.Payment(com.otodial.app.data.CheckoutUrls.purchaseKind(u), false, account?.planName, account?.active == true))
+                        com.otodial.app.data.CheckoutUrls.Action.CANCEL -> replaceTop(Route.Payment(com.otodial.app.data.CheckoutUrls.purchaseKind(u), true, null, false))
+                        else -> pop()
+                    }
+                })
+                is Route.Payment -> PaymentTab(vm, r, onDone = { ok ->
+                    pop()
+                    if (ok && r.kind == "plan" && numbers.isEmpty()) push(Route.BuyNumber)
+                })
+                Route.BuyNumber -> BuyNumberTab(vm, onBack = pop, onPlans = { replaceTop(Route.Billing) }, onDone = { pop(); tab = Tab.ACTIVITY })
+                Route.Kyc -> KycTab(vm, onBack = pop)
+                Route.VerifyEmail -> VerifyEmailScreen(user?.email.orEmpty(), user?.verified == true, { vm.resendVerification() }, { vm.checkEmailVerified() },
+                    onOpenMail = { ctx.openMailApp() }, onBack = pop, onContinue = pop)
+                Route.EditProfile -> EditProfileTab(vm, onBack = pop, onForgot = { push(Route.Forgot) })
+                Route.Forgot -> ForgotPasswordScreen(user?.email.orEmpty(), { e -> vm.forgotPassword(e) }, { l, p -> vm.resetPassword(l, p) }, onBack = pop, onOpenMail = { ctx.openMailApp() })
+                Route.Setup -> {
+                    LaunchedEffect(Unit) { vm.loadAccount() }
+                    LaunchedEffect(user, account, numbers) {
+                        if (com.otodial.app.data.Setup.completed(user, account, numbers) == 4) Prefs.setSetupPending(ctx, false)
+                    }
+                    SetupScreen(user?.firstName?.ifBlank { null } ?: user?.name?.substringBefore(' '), user, account, numbers, onStep = { s ->
+                        when (s) {
+                            com.otodial.app.data.SetupStep.EMAIL -> push(Route.VerifyEmail)
+                            com.otodial.app.data.SetupStep.PLAN -> push(Route.Billing)
+                            com.otodial.app.data.SetupStep.NUMBER -> push(Route.BuyNumber)
+                            com.otodial.app.data.SetupStep.IDENTITY -> push(Route.Kyc)
+                        }
+                    }, onSkip = { Prefs.setSetupPending(ctx, false); pop() })
+                }
             }
         }
 
@@ -284,6 +364,7 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                     keypadInitially = DemoData.keypadOpen, initialDigits = if (DemoData.keypadOpen) "1042#" else "")
             }
         }
+    }
     }
 }
 
@@ -339,7 +420,8 @@ private fun OngoingCallBanner(call: ActiveCall?, minimized: Boolean, vm: AppView
 // ----------------------------------------------------------------------------- VM bindings
 
 @Composable
-private fun ActivityTab(vm: AppViewModel, line: LineState, onCall: (String) -> Unit, onMessage: (String) -> Unit, onOpen: (String) -> Unit, onProfile: () -> Unit, bottom: Dp, onDial: (String?) -> Unit) {
+private fun ActivityTab(vm: AppViewModel, line: LineState, onCall: (String) -> Unit, onMessage: (String) -> Unit, onOpen: (String) -> Unit, onProfile: () -> Unit, bottom: Dp, onDial: (String?) -> Unit,
+                        onGetNumber: () -> Unit) {
     val ctx = LocalContext.current
     val recents by vm.recents.collectAsState()
     val contacts by vm.contacts.collectAsState()
@@ -350,7 +432,7 @@ private fun ActivityTab(vm: AppViewModel, line: LineState, onCall: (String) -> U
         onProfile, line.userName,
         onLineCall = { onDial(null) }, onLineText = { onMessage("") },
         onShare = { line.number?.let { ctx.shareText("My Otodial number", "Reach me at ${Phone.pretty(it)}") } },
-        onReconnect = { Engine.reconnect(ctx) }, onGetNumber = { ctx.openWeb("/buy-number") }, bottomPadding = bottom)
+        onReconnect = { Engine.reconnect(ctx) }, onGetNumber = onGetNumber, bottomPadding = bottom)
 }
 
 @Composable
@@ -405,7 +487,8 @@ private fun ThreadTab(vm: AppViewModel, phone: String?, threadId: String?, from:
 }
 
 @Composable
-private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onThemeMode: (String) -> Unit, onGoogle: () -> Unit, bottom: Dp, onSupport: () -> Unit) {
+private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onThemeMode: (String) -> Unit, onGoogle: () -> Unit, bottom: Dp, onSupport: () -> Unit,
+                  push: (Route) -> Unit) {
     val ctx = LocalContext.current
     val user by vm.user.collectAsState()
     val account by vm.account.collectAsState()
@@ -429,7 +512,7 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
             onThemeMode = onThemeMode,
             onCopyNumber = { ctx.copyToClipboard("Number", it); vm.emitToast("Number copied") },
             onShareNumber = { ctx.shareText("My Otodial number", "Reach me at ${Phone.pretty(it)}") },
-            onBuyNumber = { ctx.openWeb("/buy-number") }, onBilling = { ctx.openWeb("/billing") }, onVerify = { ctx.openWeb("/settings") },
+            onBuyNumber = { push(Route.BuyNumber) }, onBilling = { push(Route.Billing) }, onVerify = { push(Route.Kyc) },
             onReconnect = { Engine.reconnect(ctx); vm.emitToast("Reconnecting your line…") },
             onKeepAlive = { keepAlive = it; Prefs.setKeepAlive(ctx, it); CallService.sync(ctx) },
             onTelecom = { telecom = it; Prefs.setUseTelecom(ctx, it); if (it) TelecomBridge.register(ctx) },
@@ -441,7 +524,90 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
             onNotifications = { if (Build.VERSION.SDK_INT >= 33) single.launch(Manifest.permission.POST_NOTIFICATIONS) else ctx.openAppSettings() },
             onFullScreen = { ctx.openFullScreenSettings() }, onBattery = { ctx.requestIgnoreBattery() },
             onContacts = { single.launch(Manifest.permission.READ_CONTACTS) }, onSyncContacts = { vm.importPhoneContacts() },
-            onLinkGoogle = onGoogle, onSupport = onSupport, onPrivacy = { ctx.openWeb("/privacy") },
+            onLinkGoogle = onGoogle, onSupport = onSupport, onPrivacy = { push(Route.Browser(webUrl("/privacy"), "Privacy Policy", BrowserPurpose.PAGE)) },
             onSignOut = { vm.signOut() },
+            onEditProfile = { push(Route.EditProfile) }, onSetup = { push(Route.Setup) }, onVerifyEmail = { push(Route.VerifyEmail) },
         ), bottom)
+}
+
+
+// ----------------------------------------------------------------------------- v1.3 account bindings
+
+@Composable
+private fun BillingTab(vm: AppViewModel, push: (Route) -> Unit, pop: () -> Unit, onSupport: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val plans by vm.plans.collectAsState()
+    val addons by vm.addons.collectAsState()
+    val sub by vm.subscription.collectAsState()
+    val invoices by vm.invoices.collectAsState()
+    val error by vm.billingError.collectAsState()
+    val account by vm.account.collectAsState()
+    var busy by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { vm.loadBilling() }
+    fun open(planId: String?, addonId: String?, portal: Boolean, title: String, purpose: BrowserPurpose) {
+        if (busy != null) return
+        busy = planId ?: addonId ?: "portal"
+        scope.launch {
+            val (url, err) = vm.checkoutUrl(planId, addonId, portal)
+            busy = null
+            if (url != null) push(Route.Browser(url, title, purpose)) else vm.emitToast(err ?: "Couldn't start checkout. Please try again.")
+        }
+    }
+    BillingScreen(plans, addons, sub, account, invoices, error, busy, BillingActions(
+        onBack = pop, onRefresh = { vm.loadBilling() },
+        onChoosePlan = { p -> open(p.id, null, false, "Checkout · " + p.name, BrowserPurpose.CHECKOUT) },
+        onAddon = { a -> open(null, a.id, false, "Checkout · " + a.name.removePrefix("Add-on: "), BrowserPurpose.CHECKOUT) },
+        onManage = { open(null, null, true, "Manage billing", BrowserPurpose.PORTAL) },
+        onInvoice = { inv -> (inv.hostedUrl ?: inv.pdfUrl)?.let { push(Route.Browser(it, "Receipt", BrowserPurpose.INVOICE)) } },
+        onSupport = onSupport,
+    ))
+}
+
+@Composable
+private fun PaymentTab(vm: AppViewModel, r: Route.Payment, onDone: (Boolean) -> Unit) {
+    val account by vm.account.collectAsState()
+    var state by remember { mutableIntStateOf(if (r.cancelled) 3 else 0) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(attempt) {
+        if (r.cancelled) return@LaunchedEffect
+        state = 0
+        val ok = if (r.kind == "addon") { vm.loadAccount(); vm.loadBilling(); true } else vm.awaitActivation(r.prevPlan, r.wasActive)
+        state = if (ok) 1 else 2
+    }
+    BackHandler(state != 0) { onDone(state == 1) }
+    PaymentResultScreen(r.kind, state, account?.planName, onDone = { onDone(state == 1) }, onRetry = { attempt++ })
+}
+
+@Composable
+private fun BuyNumberTab(vm: AppViewModel, onBack: () -> Unit, onPlans: () -> Unit, onDone: () -> Unit) {
+    val countries by vm.numberCountries.collectAsState()
+    val account by vm.account.collectAsState()
+    LaunchedEffect(Unit) { vm.loadNumberCountries() }
+    BuyNumberScreen(countries, account?.active == true || vm.demo, { q, c -> vm.searchNumbers(q, c) }, { n -> vm.buyNumber(n.phone, n.countryCode) },
+        onBack = onBack, onPlans = onPlans, onDone = { onDone() })
+}
+
+@Composable
+private fun KycTab(vm: AppViewModel, onBack: () -> Unit) {
+    val profile by vm.profile.collectAsState()
+    val user by vm.user.collectAsState()
+    val account by vm.account.collectAsState()
+    LaunchedEffect(Unit) { vm.loadProfile() }
+    val p = profile
+    if (p == null && !vm.demo) { Column(Modifier.fillMaxSize().background(Oto.c.bg)) { ScreenTopBar("Identity verification", onBack); Loading() }; return }
+    val status = p?.kyc ?: com.otodial.app.data.KycStatus(account?.kyc ?: com.otodial.app.data.KycState.NOT_SUBMITTED)
+    key(status.state) {
+        KycScreen(status, p?.let { listOf(it.firstName, it.lastName).filter { s -> s.isNotBlank() }.joinToString(" ").ifBlank { it.name } } ?: user?.name.orEmpty(),
+            p?.country.orEmpty(), { f, prog -> vm.submitKyc(f, prog) }, onBack = onBack, onDone = onBack)
+    }
+}
+
+@Composable
+private fun EditProfileTab(vm: AppViewModel, onBack: () -> Unit, onForgot: () -> Unit) {
+    val profile by vm.profile.collectAsState()
+    val user by vm.user.collectAsState()
+    LaunchedEffect(Unit) { vm.loadProfile() }
+    EditProfileScreen(profile, user?.name.orEmpty(), user?.email.orEmpty(), user?.photo,
+        onSave = { f, l, ph, c -> vm.updateProfile(f, l, ph, c) }, onPhoto = { vm.uploadPhoto(it) },
+        onChangePassword = { c, n, k -> vm.changePassword(c, n, k) }, onBack = onBack, onForgot = onForgot)
 }
