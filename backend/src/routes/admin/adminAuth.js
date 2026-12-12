@@ -2,6 +2,8 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import User from "../../models/User.js";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { createRateLimiter } from "../../middleware/simpleRateLimit.js";
 import {
   PRIMARY_ADMIN_EMAIL,
   getAdminRolesForUser,
@@ -10,7 +12,24 @@ import {
 
 const router = express.Router();
 
-const PRIMARY_ADMIN_PASSWORD = "otodialteam";
+// Primary-admin bootstrap password now comes from the environment (was hardcoded in source).
+// If unset, only the bootstrap/auto-grant path is disabled; normal DB-backed admin login still works.
+const PRIMARY_ADMIN_PASSWORD = String(process.env.PRIMARY_ADMIN_PASSWORD || "");
+if (!PRIMARY_ADMIN_PASSWORD) {
+  console.warn(
+    "[ADMIN AUTH] PRIMARY_ADMIN_PASSWORD is not set - primary admin auto-create/re-grant on login is disabled (existing admin accounts can still log in)."
+  );
+}
+
+const sha256 = (v) => crypto.createHash("sha256").update(String(v)).digest();
+const safeEqual = (a, b) => crypto.timingSafeEqual(sha256(a), sha256(b));
+
+// Brute-force protection for admin login: 10 attempts / 15 min per client key.
+const adminLoginLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Too many login attempts. Please try again later."
+});
 
 const escapeRegex = (value = "") => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -54,7 +73,7 @@ const buildAdminUserResponse = (user) => {
  * POST /api/admin/auth/login
  * Admin login (primary admin + team members)
  */
-router.post("/login", async (req, res) => {
+router.post("/login", adminLoginLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     const clientIp = req.ip || req.connection.remoteAddress || 'unknown';
@@ -82,8 +101,9 @@ router.post("/login", async (req, res) => {
     const normalizedEmail = email?.toLowerCase().trim();
     const trimmedPassword = password.trim();
     const isPrimaryLogin =
+      Boolean(PRIMARY_ADMIN_PASSWORD) &&
       normalizedEmail === PRIMARY_ADMIN_EMAIL.toLowerCase() &&
-      trimmedPassword === PRIMARY_ADMIN_PASSWORD;
+      safeEqual(trimmedPassword, PRIMARY_ADMIN_PASSWORD);
 
     let adminUser = await findUserByEmail(normalizedEmail);
 
