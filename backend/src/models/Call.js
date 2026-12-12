@@ -109,7 +109,7 @@ const callSchema = new mongoose.Schema(
     /** Outbound WebRTC (client SDK) vs legacy server-originated voice API */
     source: {
       type: String,
-      enum: ["webrtc", "voice_api", "billing_matrix"],
+      enum: ["webrtc", "voice_api", "billing_matrix", "conference"],
       default: "webrtc",
     },
 

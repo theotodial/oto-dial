@@ -89,6 +89,8 @@ export const FsCallProvider = ({ children }) => {
   const [isMinimized, setIsMinimized] = useState(false);
   const [audioOutputId, setAudioOutputId] = useState(() => readPref(AUDIO_OUT_KEY));
   const [audioInputId, setAudioInputId] = useState(() => readPref(AUDIO_IN_KEY));
+  const [activeCallId, setActiveCallId] = useState(null);
+  const [activeFromNumber, setActiveFromNumber] = useState(null);
   const audioInputIdRef = useRef(audioInputId);
   audioInputIdRef.current = audioInputId;
   const callingMode = 'webrtc';
@@ -196,6 +198,8 @@ export const FsCallProvider = ({ children }) => {
       answeringRef.current = false;
       sessionRef.current = null;
       dbCallIdRef.current = null;
+      setActiveCallId(null);
+      setActiveFromNumber(null);
       setIncomingCall(null);
       setIsMuted(false);
       setIsOnHold(false);
@@ -299,6 +303,8 @@ export const FsCallProvider = ({ children }) => {
       bindSession(session, 'inbound');
       setRemoteNumber(caller);
       setIncomingCall({ id: session.id, from: caller, to: did, engine: 'freeswitch' });
+      setActiveCallId(null);
+      setActiveFromNumber(did);
       setState(CALL_STATES.INCOMING);
       setIsMinimized(false);
       soundManager.startRingtone();
@@ -506,6 +512,8 @@ export const FsCallProvider = ({ children }) => {
           throw new Error(created?.data?.error || 'Could not start the call.');
         }
         dbCallIdRef.current = call._id;
+        setActiveCallId(call._id);
+        setActiveFromNumber(from);
         if (callStateRef.current !== CALL_STATES.DIALING) {
           // User hung up while we were authorizing.
           await API.patch(`/api/calls/${call._id}`, { status: 'canceled', hangupCause: 'originator_cancel' }).catch(() => {});
@@ -533,6 +541,8 @@ export const FsCallProvider = ({ children }) => {
           await API.patch(`/api/calls/${dbCallIdRef.current}`, { status: 'failed', hangupCause: 'client_setup_failed' }).catch(() => {});
         }
         dbCallIdRef.current = null;
+        setActiveCallId(null);
+        setActiveFromNumber(null);
         sessionRef.current = null;
         setCallPhaseLabel(null);
         setState(CALL_STATES.IDLE);
@@ -716,6 +726,9 @@ export const FsCallProvider = ({ children }) => {
     isInitializing,
     isMinimized,
     telephonyEngine: 'freeswitch',
+    activeCallId,
+    activeFromNumber,
+    supportsConference: true,
     initializeClient,
     makeCall,
     answerCall,

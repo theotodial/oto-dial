@@ -3,6 +3,7 @@ import { useCall, CALL_STATES } from '../context/CallContext';
 import InCallKeypad, { dtmfDigitFromKeyboardEvent } from './InCallKeypad';
 import CallerAvatar from './dialer/CallerAvatar';
 import AudioDeviceMenu from './dialer/AudioDeviceMenu';
+import ConferencePanel from './ConferencePanel';
 import {
   ChevronDownIcon,
   HangupGlyph,
@@ -14,6 +15,7 @@ import {
   PhoneGlyph,
   PlayIcon,
   SpeakerIcon,
+  UserPlusIcon,
 } from './dialer/icons';
 import { useContactName } from '../utils/contactDirectory';
 import { formatPhonePretty } from '../utils/phoneFormat';
@@ -89,6 +91,8 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
   const formatDuration =
     callContext?.formatDuration ||
     ((s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`);
+  const supportsConference = callContext?.supportsConference || false;
+  const isActive = callContext?.isActive || false;
 
   const isIncoming = callState === CALL_STATES.INCOMING;
   const isConnected = callState === CALL_STATES.ACTIVE || callState === CALL_STATES.HELD;
@@ -105,6 +109,7 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
   const [showDialpad, setShowDialpad] = useState(false);
   const [dtmfDigits, setDtmfDigits] = useState('');
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
+  const [showConference, setShowConference] = useState(false);
 
   useEffect(() => {
     setDtmfDigits('');
@@ -115,6 +120,7 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
     if (callState === CALL_STATES.IDLE || callState === CALL_STATES.INCOMING || callState === CALL_STATES.ENDING) {
       setShowDialpad(false);
       setAudioMenuOpen(false);
+      setShowConference(false);
     }
     if (callState === CALL_STATES.IDLE || callState === CALL_STATES.INCOMING) setDtmfDigits('');
   }, [callState]);
@@ -315,6 +321,18 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
                 </div>
               )
             )}
+            {supportsConference && isActive && (
+              <div className="col-start-3 flex justify-center">
+                <ControlButton
+                  label="Add person"
+                  active={showConference}
+                  onClick={() => setShowConference((v) => !v)}
+                  disabled={!isActive}
+                >
+                  <UserPlusIcon />
+                </ControlButton>
+              </div>
+            )}
           </div>
           <div className="flex justify-center">
             <button
@@ -327,6 +345,13 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
               <HangupGlyph className="w-8 h-8" />
             </button>
           </div>
+          {showConference && supportsConference && isActive && (
+            <div className="absolute inset-0 z-20 flex items-end px-4 pb-4" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
+              <div className="w-full max-w-sm mx-auto animate-slide-up">
+                <ConferencePanel onClose={() => setShowConference(false)} />
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

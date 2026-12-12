@@ -136,6 +136,7 @@ import userContactRoutes from "./src/routes/userContactRoutes.js";
 import pushRoutes from "./src/routes/pushRoutes.js";
 import mobileRoutes from "./src/routes/mobileRoutes.js";
 import webrtcRoutes from "./src/routes/webrtcRoutes.js";
+import conferenceRoutes from "./src/routes/conferenceRoutes.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
 import blogRoutes from "./src/routes/blogRoutes.js";
@@ -541,6 +542,7 @@ app.use("/api/contacts", authenticateUser, contactRoutes);
 app.use("/api/push", pushRoutes);
 app.use("/api/mobile", authenticateUser, mobileRoutes); // native Android app: FCM devices + decline
 app.use("/api/webrtc", authenticateUser, loadSubscription, requireVoiceEnabled, webrtcRoutes);
+app.use("/api/conference", authenticateUser, loadSubscription, requireVoiceEnabled, conferenceRoutes);
 app.use("/api/usage", authenticateUser, loadSubscription, usageStatisticsRoutes);
 app.use("/api/support", supportRoutes); // Support routes (authenticateUser is in the route file)
 app.use("/api/blog", blogRoutes); // Blog routes (public and admin routes inside)

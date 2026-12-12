@@ -493,6 +493,12 @@ async function onInboundRing(ev) {
   pushCallEvent(uid, { type: "incoming_call", uuid, caller: from || "", did });
 }
 
+let conferenceHangupHook = null;
+/** conferenceService registers this so a conference ends when its owner's call leg hangs up. */
+export function setConferenceHangupHook(fn) {
+  conferenceHangupHook = typeof fn === "function" ? fn : null;
+}
+
 async function handleEvent(ev) {
   const name = ev["Event-Name"];
   const sub = ev["Event-Subclass"];
@@ -510,6 +516,18 @@ async function handleEvent(ev) {
     return serialize(uuid, () => onInboundRing(ev));
   }
 
+  if (leg === "conf_out") {
+    // Participant dialed into a FreeSWITCH conference (mod_conference bgdial): billed like a normal outbound leg.
+    const callId = v(ev, "otodial_call_id");
+    if (!isObjectIdString(callId)) return;
+    return serialize(callId, async () => {
+      if (name === "CHANNEL_PROGRESS") return onPstnOutProgress(ev, false);
+      if (name === "CHANNEL_PROGRESS_MEDIA") return onPstnOutProgress(ev, true);
+      if (name === "CHANNEL_ANSWER") return onAnswered(callId, ev, "outbound");
+      if (name === "CHANNEL_HANGUP_COMPLETE") return finalize(callId, ev, { direction: "outbound" });
+    });
+  }
+
   if (leg === "pstn_out" || leg === "browser_out") {
     const callId = v(ev, "otodial_call_id");
     if (!isObjectIdString(callId)) return;
@@ -518,7 +536,9 @@ async function handleEvent(ev) {
       if (leg === "pstn_out" && name === "CHANNEL_PROGRESS_MEDIA") return onPstnOutProgress(ev, true);
       if (leg === "pstn_out" && name === "CHANNEL_ANSWER") return onAnswered(callId, ev, "outbound");
       if (leg === "browser_out" && name === "CHANNEL_HANGUP_COMPLETE") {
-        return finalize(callId, ev, { direction: "outbound" });
+        await finalize(callId, ev, { direction: "outbound" });
+        if (conferenceHangupHook) await Promise.resolve(conferenceHangupHook(callId)).catch(() => {});
+        return;
       }
     });
   }
@@ -533,7 +553,9 @@ async function handleEvent(ev) {
       }
       if (name === "CHANNEL_HANGUP_COMPLETE") {
         pushCallEvent(call.user, { type: "call_cancel", uuid, reason: "ended" });
-        return finalize(call._id, ev, { direction: "inbound", did: v(ev, "otodial_did") });
+        await finalize(call._id, ev, { direction: "inbound", did: v(ev, "otodial_did") });
+        if (conferenceHangupHook) await Promise.resolve(conferenceHangupHook(String(call._id))).catch(() => {});
+        return;
       }
     });
   }
