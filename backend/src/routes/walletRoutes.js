@@ -135,24 +135,17 @@ router.get("/transactions", async (_req, res) => {
   res.json({ success: true, transactions: [] });
 });
 
-router.post("/topup", async (req, res) => {
-  try {
-    const amount = Number(req.body?.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ error: "Invalid amount" });
-    }
-
-    const wallet = await Wallet.findOneAndUpdate(
-      { userId: req.userId },
-      { $inc: { balance: amount } },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
-    );
-
-    res.json({ success: true, balance: wallet.balance });
-  } catch (err) {
-    console.error("[CALL ERROR] POST /api/wallet/topup", err?.stack || err);
-    res.status(500).json({ error: "Failed to top up wallet" });
-  }
+/**
+ * POST /api/wallet/topup — DISABLED.
+ * This previously credited Wallet.balance with the client-supplied amount and no
+ * payment verification (free-credit exploit for any authenticated user).
+ * Real purchases go through Stripe checkout + webhook.
+ */
+router.post("/topup", async (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    error: "Wallet top-up is no longer available. Purchase credits from the Billing page.",
+  });
 });
 
 export default router;
