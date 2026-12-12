@@ -120,7 +120,15 @@ export function createTelnyxWebhookVerifier({ env = process.env, label = "telnyx
       ip: req.headers["x-forwarded-for"] || req.ip || null,
       stats: { ...stats },
     });
-    // Never lock ourselves out because of our own misconfiguration (missing key / raw body).
+    // Enforce mode: reject anything we cannot positively verify, including a missing raw body
+    // (cannot verify => fail closed). A missing PUBLIC KEY is a deployment misconfiguration, not
+    // attacker-controlled, so it still fails open (loudly) to avoid locking ourselves out of calls/SMS.
+    if (mode === "enforce" && bucket === "noKey") {
+      console.error("[WEBHOOK SIGNATURE] enforce mode but no Telnyx public key configured - NOT verifying; set TELNYX_PUBLIC_KEY");
+    }
+    if (mode === "enforce" && bucket === "noRaw") {
+      return res.status(403).json({ error: "webhook verification failed" });
+    }
     if (mode === "enforce" && (bucket === "missing" || bucket === "stale" || bucket === "invalid")) {
       return res.status(401).json({ error: "invalid webhook signature" });
     }
