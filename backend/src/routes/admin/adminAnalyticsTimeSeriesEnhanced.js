@@ -1,6 +1,7 @@
 import express from "express";
 import requireAdmin from "../../middleware/requireAdmin.js";
 import Call from "../../models/Call.js";
+import PhoneNumber from "../../models/PhoneNumber.js";
 import SMS from "../../models/SMS.js";
 import {
   getTelnyxBillingSummary,
