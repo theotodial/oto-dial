@@ -8,6 +8,7 @@ import { cacheKeys, deleteCachedKey } from "../../services/cache.service.js";
 import { invalidateUserSubscriptionCache } from "../../services/subscriptionService.js";
 import { sanitizeCustomPackageInput } from "../../services/customPackageService.js";
 import { isCountrySupported } from "../../utils/countryUtils.js";
+import bcrypt from "bcryptjs";
 
 const router = express.Router();
 
@@ -126,7 +127,7 @@ router.patch("/:id/password", requireAdmin, async (req, res) => {
       });
     }
 
-    user.password = password;
+    user.password = await bcrypt.hash(password, 10);
     await user.save();
 
     res.json({

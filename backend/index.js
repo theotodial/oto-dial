@@ -380,10 +380,10 @@ app.use((req, res, next) => {
 app.use("/api/webhooks/resend", resendWebhook);
 
 /**
- * Debug only: confirm RESEND_API_KEY + domain. Set TEST_EMAIL_TO in .env.
+ * Debug only (admin-only): confirm RESEND_API_KEY + domain. Set TEST_EMAIL_TO in .env.
  * GET /api/test-email
  */
-app.get("/api/test-email", async (req, res) => {
+app.get("/api/test-email", authenticateUser, requireAdmin, async (req, res) => {
   const apiKey = String(process.env.RESEND_API_KEY || "").trim();
   const keyLooksPlaceholder =
     !apiKey ||
@@ -598,8 +598,8 @@ app.get("/api/debug/voice-hit", (_req, res) => {
   return res.status(200).send("OK");
 });
 
-// Webhook info endpoint (public, for debugging)
-app.get("/api/webhook-info", (req, res) => {
+// Webhook info endpoint (admin-only; exposes webhook URLs and env-var presence)
+app.get("/api/webhook-info", authenticateUser, requireAdmin, (req, res) => {
   const backendUrl = process.env.BACKEND_URL || "YOUR_BACKEND_URL";
   res.json({
     success: true,

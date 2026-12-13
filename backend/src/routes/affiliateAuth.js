@@ -1,6 +1,8 @@
 import express from "express";
 import jwt from "jsonwebtoken";
 import passport from "passport";
+import crypto from "crypto";
+import bcrypt from "bcryptjs";
 import Affiliate from "../models/Affiliate.js";
 import User from "../models/User.js";
 import {
@@ -108,9 +110,10 @@ router.post("/register", async (req, res) => {
       });
     }
 
+    const passwordHash = await bcrypt.hash(password, 12);
     const affiliate = await Affiliate.create({
       email: normalizedEmail,
-      password,
+      password: passwordHash,
       firstName: firstName || "",
       lastName: lastName || "",
       name: name || `${firstName || ""} ${lastName || ""}`.trim(),
@@ -149,7 +152,44 @@ router.post("/login", async (req, res) => {
       email: String(email).trim().toLowerCase()
     });
 
-    if (!affiliate || affiliate.password !== password) {
+    if (!affiliate) {
+      return res.status(401).json({
+        success: false,
+        error: "Invalid credentials"
+      });
+    }
+
+    // Reject the legacy google-oauth literal explicitly
+    if (password === "google-oauth") {
+      return res.status(401).json({
+        success: false,
+        error: "Invalid credentials"
+      });
+    }
+
+    const stored = affiliate.password;
+    let passwordValid = false;
+
+    // Detect bcrypt hash ($2a$, $2b$, $2y$)
+    const isBcryptHash = typeof stored === "string" && /^\$2[aby]\$/.test(stored);
+
+    if (isBcryptHash) {
+      passwordValid = await bcrypt.compare(password, stored);
+    } else {
+      // Legacy plaintext: constant-time compare on equal-length buffers
+      const a = Buffer.from(stored);
+      const b = Buffer.from(password);
+      if (a.length === b.length) {
+        passwordValid = crypto.timingSafeEqual(a, b);
+      }
+      // On successful legacy login, upgrade to bcrypt
+      if (passwordValid) {
+        affiliate.password = await bcrypt.hash(password, 12);
+        await affiliate.save();
+      }
+    }
+
+    if (!passwordValid) {
       return res.status(401).json({
         success: false,
         error: "Invalid credentials"
@@ -271,9 +311,11 @@ router.get("/google/callback", (req, res, next) => {
 
       let affiliate = await Affiliate.findOne({ email });
       if (!affiliate) {
+        const randomSecret = crypto.randomBytes(32).toString("hex");
+        const passwordHash = await bcrypt.hash(randomSecret, 12);
         affiliate = await Affiliate.create({
           email,
-          password: "google-oauth",
+          password: passwordHash,
           firstName: userRecord?.firstName || "",
           lastName: userRecord?.lastName || "",
           name: userRecord?.name || "",
