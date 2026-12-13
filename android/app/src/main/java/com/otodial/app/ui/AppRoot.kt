@@ -77,6 +77,7 @@ sealed class Route {
     data object EditProfile : Route()
     data object Setup : Route()
     data object Forgot : Route()
+    data object Recordings : Route()
 }
 
 sealed class AuthRoute {
@@ -116,6 +117,15 @@ fun AppRoot(vm: AppViewModel, nav: NavRequest?, locked: Boolean, onUnlock: () ->
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.toast.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(Unit) { Engine.messages.collect { snackbar.showSnackbar(it) } }
+
+    // Periodic recording sync (every 2 min) while UI is composed
+    val sync = remember { com.otodial.app.data.RecordingSync(ctx.applicationContext) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            try { sync.syncPending() } catch (_: Exception) {}
+            delay(120_000)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(o.bg)) {
         AnimatedContent(targetState = when { locked -> 0; !loggedIn -> 1; !onboarded -> 2; else -> 3 },
@@ -267,6 +277,7 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
             }
         }, label = "stack") { (_, r) ->
             when (r) {
+                Route.Recordings -> RecordingsScreen(onBack = { stack.removeAt(stack.lastIndex) })
                 Route.Home -> Column(Modifier.fillMaxSize().background(o.bg)) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "tab") { t ->
@@ -280,7 +291,7 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                                         onSpeedDialMissing = { d -> vm.emitToast("No speed dial on $d. Set speed dials in Profile.") })
                                 }
                                 Tab.PEOPLE -> PeopleTab(vm, placeCall, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }, listBottom)
-                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) }, push = push)
+                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) }, push = push, onRecordings = { push(Route.Recordings) })
                             }
                         }
                         OngoingCallBanner(call, callMinimized, vm, Modifier.align(Alignment.TopCenter)) { callMinimized = false }
@@ -488,7 +499,7 @@ private fun ThreadTab(vm: AppViewModel, phone: String?, threadId: String?, from:
 
 @Composable
 private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onThemeMode: (String) -> Unit, onGoogle: () -> Unit, bottom: Dp, onSupport: () -> Unit,
-                  push: (Route) -> Unit) {
+                  push: (Route) -> Unit, onRecordings: () -> Unit = {}) {
     val ctx = LocalContext.current
     val user by vm.user.collectAsState()
     val account by vm.account.collectAsState()
@@ -508,7 +519,7 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
     val single = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { perms = readPerms(ctx); vm.loadPhoneContacts() }
     ProfileScreen(user, account, numbers, registration, vm.authMethod, googleOnly, themeMode, perms,
         ProfileSettings(keepAlive, telecom, vibrate, haptics, lock, bioOk), BuildConfig.VERSION_NAME,
-        ProfileActions(
+                    ProfileActions(
             onThemeMode = onThemeMode,
             onCopyNumber = { ctx.copyToClipboard("Number", it); vm.emitToast("Number copied") },
             onShareNumber = { ctx.shareText("My Otodial number", "Reach me at ${Phone.pretty(it)}") },
@@ -527,6 +538,7 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
             onLinkGoogle = onGoogle, onSupport = onSupport, onPrivacy = { push(Route.Browser(webUrl("/privacy"), "Privacy Policy", BrowserPurpose.PAGE)) },
             onSignOut = { vm.signOut() },
             onEditProfile = { push(Route.EditProfile) }, onSetup = { push(Route.Setup) }, onVerifyEmail = { push(Route.VerifyEmail) },
+            onRecordings = onRecordings,
         ), bottom)
 }
 

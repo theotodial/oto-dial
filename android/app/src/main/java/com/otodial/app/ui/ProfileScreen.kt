@@ -61,6 +61,7 @@ data class ProfileActions(
     val onEditProfile: () -> Unit = {},
     val onSetup: () -> Unit = {},
     val onVerifyEmail: () -> Unit = {},
+    val onRecordings: () -> Unit = {},
 )
 
 /** Never NaN/Infinity: fillMaxWidth(fraction) throws on those (this crashed Profile for accounts whose credits came back null). */
@@ -242,6 +243,8 @@ fun ProfileScreen(
             SwitchRow(Icons.Rounded.TouchApp, "Haptic feedback", "Gentle taps on keypad and buttons", settings.haptics, onChange = a.onHaptics)
             OtoDivider(64.dp)
             ListRow(Icons.Rounded.MusicNote, "Ringtone & sounds", "Uses your phone's ringtone", onClick = a.onRingtone)
+            OtoDivider(64.dp)
+            ListRow(Icons.Rounded.FiberManualRecord, "Call recordings", "Auto-record, play and share your recordings", onClick = a.onRecordings)
         }
         // Permissions health
         SectionLabel("Reliability check", Modifier.padding(horizontal = 16.dp), trailing = {

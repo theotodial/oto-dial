@@ -47,8 +47,12 @@ import com.otodial.app.CallAudio
 import com.otodial.app.data.ConferenceParticipant
 import com.otodial.app.data.Phone
 import com.otodial.app.data.Api
+import com.otodial.app.data.RecordingIntent
+import com.otodial.app.data.RecordingSync
+import com.otodial.app.data.RecordingStateResponse
 import com.otodial.app.data.parseConferenceParticipants
 import com.otodial.app.data.parseConferenceId
+import com.otodial.app.data.parseRecordingState
 import com.otodial.app.engine.ActiveCall
 import com.otodial.app.engine.CallState
 import com.otodial.app.engine.Quality
@@ -229,6 +233,60 @@ fun InCallScreen(
         call.state == CallState.INCOMING || call.state == CallState.CONNECTING -> "Connecting…"
         else -> "Calling…"
     }
+
+    // Recording state
+    var recordingActive by remember { mutableStateOf(false) }
+    var recordingStartedAt by remember { mutableStateOf<String?>(null) }
+    var recordingTimer by remember { mutableStateOf(0L) }
+    val api = remember { Api(ctx.applicationContext) }
+    val scope = rememberCoroutineScope()
+
+                // Fetch recording state when call becomes connected
+            LaunchedEffect(key1 = call.id, key2 = active) {
+                if (active) {
+                    val res = api.request("GET", "/api/recordings/calls/${api.encodePath(call.id)}/state")
+                    if (res.ok) res.json?.let { state ->
+                        val parsed = parseRecordingState(state)
+                        recordingActive = parsed.active
+                        recordingStartedAt = parsed.startedAt
+                    }
+                    // Apply pre-call intent
+                    val intent = RecordingIntent.nextCall
+                    if (intent != null) {
+                        RecordingIntent.nextCall = null
+                        if (intent && !recordingActive) {
+                            scope.launch { api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/start") }
+                            recordingActive = true
+                        } else if (!intent && recordingActive) {
+                            scope.launch { api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/stop") }
+                            recordingActive = false
+                        }
+                    }
+                }
+            }
+
+    // Recording timer
+    LaunchedEffect(recordingActive) {
+        if (recordingActive) {
+            var elapsed = 0L
+            while (recordingActive) {
+                delay(1000)
+                elapsed++
+                recordingTimer = elapsed
+            }
+        } else {
+            recordingTimer = 0
+        }
+    }
+
+    // Trigger sync after call ends
+    LaunchedEffect(ended) {
+        if (ended) {
+            delay(20_000)
+            val sync = RecordingSync(ctx.applicationContext)
+            scope.launch { sync.syncPending() }
+        }
+    }
     AuroraBackdrop(accent = if (ended) CallInk.end.copy(alpha = 0.6f) else Brand.Indigo500, animate = animate) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -278,6 +336,28 @@ fun InCallScreen(
                             GlassControl(Icons.Rounded.PersonAddAlt1, "Save", false, true, Modifier.weight(1f), onSaveContact)
                             GlassControl(Icons.Rounded.ContentCopy, "Copy", false, true, Modifier.weight(1f)) { ctx.copyToClipboard("Number", call.number); haptic(Haptic.CONFIRM) }
                         }
+                        // Recording control row
+                        if (active) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val recIcon = if (recordingActive) Icons.Rounded.FiberManualRecord else Icons.Rounded.FiberManualRecord
+                                val recLabel = if (recordingActive) "REC ${formatRecTimer(recordingTimer)}" else "Record"
+                                val recColor = if (recordingActive) CallInk.bad else CallInk.fg
+                                GlassControl(recIcon, recLabel, recordingActive, true, Modifier.weight(1f)) {
+                                    haptic(Haptic.TICK)
+                                    scope.launch {
+                                        if (recordingActive) {
+                                            val r = api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/stop")
+                                            if (r.ok) recordingActive = false
+                                        } else {
+                                            val r = api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/start")
+                                            if (r.ok) recordingActive = true
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             GlassControl(Icons.Rounded.GroupAdd, "Add person", conferenceSheet, active, Modifier.weight(1f)) { haptic(Haptic.TICK); conferenceSheet = true }
                             Spacer(Modifier.weight(1f))
@@ -304,6 +384,12 @@ fun InCallScreen(
     }
     if (routeSheet) AudioRouteSheet(audioRoute, audioAvailable, btName, onPick = { onAudioRoute(it); routeSheet = false }, onDismiss = { routeSheet = false })
     if (conferenceSheet) ConferenceSheet(call.id, api = remember { Api(ctx.applicationContext) }, onDismiss = { conferenceSheet = false })
+}
+
+private fun formatRecTimer(sec: Long): String {
+    val m = sec / 60
+    val s = sec % 60
+    return "$m:${s.toString().padStart(2, '0')}"
 }
 
 private fun routeVisual(route: String, bt: String?, multi: Boolean): Pair<ImageVector, String> = when (route) {

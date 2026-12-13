@@ -19,6 +19,8 @@ class ApiResult(val code: Int, val json: JSONObject?, val error: String?) {
 
 /** Otodial REST client (same endpoints as the web app). */
 class Api(private val app: Context) {
+    /** Expose the context for callers that need it (e.g., RecordingsApi). */
+    val context: Context = app
     private val base = BuildConfig.API_ORIGIN
 
     suspend fun request(method: String, path: String, body: JSONObject? = null, timeoutMs: Int = 20_000, auth: Boolean = true,
@@ -63,7 +65,10 @@ class Api(private val app: Context) {
             }
         }
 
-    private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+    /** URL-encodes a path segment. */
+    fun encodePath(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun q(s: String) = encodePath(s)
 
     /** Sets PATCH on an HttpURLConnection (Android's OkHttp-backed impl accepts it; this covers the JVM one). */
     private fun setPatch(c: HttpURLConnection) {

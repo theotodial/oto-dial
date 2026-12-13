@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="captures" path="captures/" />
+    <external-path name="music_recordings" path="Music/Otodial Recordings/" />
 </paths>

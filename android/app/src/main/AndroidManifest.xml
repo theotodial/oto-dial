@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- v1.3: profile photo + ID capture + live selfie for identity verification -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -138,6 +140,7 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+        <!-- FileProvider for sharing legacy recordings (API <= 28) -->
 
         <!-- Ask Play services to fetch the face-detection model at install time (used only by the KYC live selfie). -->
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="face" />

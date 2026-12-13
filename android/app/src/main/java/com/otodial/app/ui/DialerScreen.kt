@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.otodial.app.data.Contact
 import com.otodial.app.data.Phone
+import com.otodial.app.data.RecordingIntent
+import com.otodial.app.data.fetchRecordingPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 val KEYS = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ", "*" to "", "0" to "+", "#" to "")
 private val T9 = mapOf('a' to '2','b' to '2','c' to '2','d' to '3','e' to '3','f' to '3','g' to '4','h' to '4','i' to '4','j' to '5','k' to '5','l' to '5',
@@ -75,19 +80,44 @@ fun DialerScreen(
     val exact = remember(input, contacts) { nameFor(input) }
     fun press(k: String) { haptic(Haptic.TICK); tone(k[0]); if (input.length < 20) input += k }
 
+    // Pre-call recording toggle
+    var recordNextCall by remember { mutableStateOf(false) }
+    var prefsLoaded by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) {
+        if (!prefsLoaded) {
+            prefsLoaded = true
+            val prefs = fetchRecordingPreferences(ctx.applicationContext)
+            if (prefs != null) recordNextCall = prefs.autoRecord
+        }
+    }
+    // Sync back to RecordingIntent when changed
+    LaunchedEffect(recordNextCall) {
+        RecordingIntent.nextCall = recordNextCall
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(o.bg)) {
         // Keys scale down on short screens so the whole pad + call row always fits.
         val key = ((maxHeight - 56.dp - 110.dp - 30.dp - 40.dp) / 4.85f).coerceIn(54.dp, 76.dp)
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // From-line picker
+            // From-line picker + Record toggle
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                Row(Modifier.clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
-                    .clickable(enabled = numbers.size > 1) { fromMenu = true }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Call, null, tint = o.success, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("From ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
-                    Text(callerId?.let { Phone.pretty(it) } ?: "your Otodial line", style = MaterialTheme.typography.labelLarge, color = o.ink)
-                    if (numbers.size > 1) Icon(Icons.Rounded.UnfoldMore, null, tint = o.inkMuted, modifier = Modifier.size(16.dp).padding(start = 2.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
+                        .clickable(enabled = numbers.size > 1) { fromMenu = true }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Call, null, tint = o.success, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("From ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
+                        Text(callerId?.let { Phone.pretty(it) } ?: "your Otodial line", style = MaterialTheme.typography.labelLarge, color = o.ink)
+                        if (numbers.size > 1) Icon(Icons.Rounded.UnfoldMore, null, tint = o.inkMuted, modifier = Modifier.size(16.dp).padding(start = 2.dp))
+                    }
+                    // Record toggle chip
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
+                        .clickable { recordNextCall = !recordNextCall }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.FiberManualRecord, null, tint = if (recordNextCall) o.danger else o.inkMuted, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Record", style = MaterialTheme.typography.labelMedium, color = if (recordNextCall) o.danger else o.ink)
+                    }
                 }
                 DropdownMenu(fromMenu, { fromMenu = false }) {
                     numbers.forEach { n ->
