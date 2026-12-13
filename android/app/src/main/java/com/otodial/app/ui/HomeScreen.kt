@@ -1,5 +1,10 @@
 package com.otodial.app.ui
 
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.animation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -176,6 +181,8 @@ private fun greeting(): String {
 @Composable
 private fun RecentRow(c: CallItem, name: String?, photo: String?, expanded: Boolean, onToggle: () -> Unit, a: RecentActions) {
     val o = Oto.c
+    var showTranscript by remember { mutableStateOf(false) }
+    if (showTranscript) TranscriptSheet(c.id, name ?: Phone.pretty(c.number)) { showTranscript = false }
     val (icon, tint, what) = when {
         c.missed -> Triple(Icons.AutoMirrored.Rounded.CallMissed, o.danger, "Missed")
         c.direction == "inbound" -> Triple(Icons.AutoMirrored.Rounded.CallReceived, o.success, "Incoming")
@@ -204,6 +211,7 @@ private fun RecentRow(c: CallItem, name: String?, photo: String?, expanded: Bool
                 MiniAction(Icons.AutoMirrored.Rounded.Chat, "Text") { a.onMessage(c.number) }
                 MiniAction(if (name == null) Icons.Rounded.PersonAddAlt1 else Icons.Rounded.Person, if (name == null) "Save" else "Details") { if (name == null) a.onSave(c.number) else a.onOpen(c.number) }
                 MiniAction(Icons.Rounded.ContentCopy, "Copy") { a.onCopy(c.number) }
+                MiniAction(Icons.Rounded.Description, "Transcript") { showTranscript = true }
                 MiniAction(Icons.Rounded.DeleteOutline, "Delete", o.danger) { a.onDelete(c.id) }
             }
         }

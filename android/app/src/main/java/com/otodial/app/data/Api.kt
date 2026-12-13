@@ -116,6 +116,8 @@ class Api(private val app: Context) {
     suspend fun numbers() = request("GET", "/api/numbers", timeoutMs = 15_000)
     suspend fun calls(limit: Int = 200) = request("GET", "/api/calls?limit=$limit")
     suspend fun deleteCall(id: String) = request("DELETE", "/api/calls/${q(id)}")
+    suspend fun transcript(id: String) = request("GET", "/api/calls/${q(id)}/transcript")
+    suspend fun requestTranscript(id: String) = request("POST", "/api/calls/${q(id)}/transcript", JSONObject())
     suspend fun contacts(page: Int) = request("GET", "/api/contacts?page=$page&limit=100")
     suspend fun addContact(name: String, phone: String) =
         request("POST", "/api/contacts", JSONObject().put("name", name).put("phoneNumber", phone))
