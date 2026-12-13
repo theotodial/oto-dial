@@ -137,6 +137,7 @@ import pushRoutes from "./src/routes/pushRoutes.js";
 import mobileRoutes from "./src/routes/mobileRoutes.js";
 import webrtcRoutes from "./src/routes/webrtcRoutes.js";
 import conferenceRoutes from "./src/routes/conferenceRoutes.js";
+import transcriptRoutes from "./src/routes/transcriptRoutes.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
 import blogRoutes from "./src/routes/blogRoutes.js";
@@ -526,6 +527,7 @@ app.use("/api/wallet", authenticateUser, walletRoutes);
 app.use("/api/dialer", authenticateUser, loadSubscription, requireVoiceEnabled, dialerRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, numberRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, telnyxNumbersRoutes);
+app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, transcriptRoutes); // post-call transcripts (VPS disk only)
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);
 console.log("[CALL ROUTES MOUNTED] POST/GET /api/calls → authenticateUser + loadSubscription + callRoutes");
 app.use("/api/sms", authenticateUser, loadSubscription, smsRoutes);

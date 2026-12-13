@@ -20,6 +20,8 @@ import CallerAvatar from '../components/dialer/CallerAvatar';
 import { formatPhonePretty, samePhone, toDialE164 } from '../utils/phoneFormat';
 import { notifyContactsChanged, primeContactDirectory } from '../utils/contactDirectory';
 import { BOOTSTRAP_PENDING_USER_ID } from '../context/AppStateContext';
+import TranscriptModal from '../components/TranscriptModal';
+import { FileText as FileTextIcon } from 'lucide-react';
 
 /** Missed = inbound that never connected. Failed = outbound that never connected. */
 const MISSED_STATUSES = new Set(['no-answer', 'no_answer', 'missed', 'canceled', 'cancelled', 'busy', 'failed', 'rejected']);
@@ -364,6 +366,7 @@ function Recents() {
   const [deleteChatTarget, setDeleteChatTarget] = useState(null); // phoneNumber or null
   const [deleteCallHistoryConfirm, setDeleteCallHistoryConfirm] = useState(false);
   const [deleteCallTarget, setDeleteCallTarget] = useState(null); // single call id or null
+  const [transcriptTarget, setTranscriptTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   // Contacts (synced with backend, visible on mobile + desktop)
   const [contacts, setContacts] = useState([]);
@@ -1944,6 +1947,7 @@ function Recents() {
                           >
                             <PlusIcon className="w-4 h-4" />
                           </button>
+                          <button type="button" title="Transcript" aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className="p-2 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700 transition-colors"><FileTextIcon className="w-4 h-4" /></button>
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteCallTarget(item.id); }}
                             disabled={deleting}
@@ -2611,6 +2615,7 @@ function Recents() {
                               Save
                             </button>
                           )}
+                          <button type="button" title="Transcript" aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className="p-2 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700 transition-colors"><FileTextIcon className="w-4 h-4" /></button>
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteCallTarget(item.id); }}
                             disabled={deleting}
@@ -2696,6 +2701,7 @@ function Recents() {
       )}
 
       {/* Delete single call confirmation */}
+      {transcriptTarget && (<TranscriptModal open callId={transcriptTarget.id} title={transcriptTarget.phoneNumber || transcriptTarget.number || transcriptTarget.to || transcriptTarget.from || 'Call transcript'} onClose={() => setTranscriptTarget(null)} />)}
       {deleteCallTarget && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => !deleting && setDeleteCallTarget(null)}>
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>

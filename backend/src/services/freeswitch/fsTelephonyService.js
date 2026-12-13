@@ -13,6 +13,7 @@ import mongoose from "mongoose";
 import Call from "../../models/Call.js";
 import PhoneNumber from "../../models/PhoneNumber.js";
 import { EslClient } from "./eslClient.js";
+import transcriptService from "../transcriptService.js";
 import { fsSettings, isObjectIdString, normalizeNanpE164 } from "./fsSettings.js";
 import { applyCallTransition } from "../callTransitionService.js";
 import { CALL_STATES, isTerminalStatus, mapHangupToTerminalStatus } from "../../utils/callStateMachine.js";
@@ -299,6 +300,13 @@ async function onPstnOutProgress(ev, media) {
 }
 
 async function onAnswered(callId, ev, direction) {
+  try {
+    if (transcriptService.isRecordingEnabled() && callId && ev?.["Unique-ID"]) {
+      fsApi(transcriptService.startRecordingCommand(ev["Unique-ID"], String(callId))).catch((e) => warn("record start failed", { error: e?.message }));
+    }
+  } catch (e) {
+    warn("record start skipped", { error: e?.message });
+  }
   const at = evDate(ev);
   const call = await Call.findById(callId);
   if (!call || isTerminalStatus(call.status)) return;
@@ -341,6 +349,14 @@ async function withLockRetry(label, fn, tries = 6) {
 }
 
 async function finalize(callId, ev, { direction, did }) {
+  if (transcriptService.isRecordingEnabled() && callId) {
+    const t = setTimeout(() => {
+      Call.findById(callId).select("user").lean()
+        .then((c) => c?.user && transcriptService.enqueueTranscription({ ownerId: String(c.user), callId: String(callId) }))
+        .catch((e) => warn("transcript enqueue failed", { error: e?.message }));
+    }, 4000);
+    t.unref?.();
+  }
   let call = await Call.findById(callId);
   if (!call) return;
   if (isTerminalStatus(call.status)) return;
