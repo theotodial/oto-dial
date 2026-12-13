@@ -19,7 +19,7 @@ export function safeSegment(s) {
   if (!ID_RE.test(v)) throw invalidId();
   return v;
 }
-function within(base, p) {
+export function within(base, p) {
   const b = path.resolve(base);
   const r = path.resolve(p);
   if (!r.startsWith(b + path.sep)) throw invalidId();
@@ -41,6 +41,11 @@ export function createTranscriptService(opts = {}) {
   let running = null;
   let idleWaiters = [];
   const keyOf = (o, c) => o + ":" + c;
+
+  let beforeRecordingDeleteHook = null;
+  function setBeforeRecordingDelete(fn) {
+    beforeRecordingDeleteHook = typeof fn === "function" ? fn : null;
+  }
 
   const transcriptPath = (o, c) => within(transcriptDir, path.join(transcriptDir, safeSegment(o), safeSegment(c) + ".json"));
   const errorPath = (o, c) => within(transcriptDir, path.join(transcriptDir, safeSegment(o), safeSegment(c) + ".error.json"));
@@ -118,8 +123,22 @@ export function createTranscriptService(opts = {}) {
     try {
       const out = await runTranscriber(audio);
       await writeTranscript(ownerId, callId, out);
+      if (beforeRecordingDeleteHook) {
+        try {
+          await beforeRecordingDeleteHook({ ownerId, callId, wavPath: audio });
+        } catch (e) {
+          console.warn("[transcript] beforeRecordingDeleteHook failed", { error: e?.message });
+        }
+      }
       if (process.env.DELETE_RECORDING_AFTER_TRANSCRIPT === "true") await fsp.rm(audio, { force: true });
     } catch (e) {
+      if (beforeRecordingDeleteHook) {
+        try {
+          await beforeRecordingDeleteHook({ ownerId, callId, wavPath: audio });
+        } catch (hookErr) {
+          console.warn("[transcript] beforeRecordingDeleteHook failed (catch path)", { error: hookErr?.message });
+        }
+      }
       await atomicWrite(errorPath(ownerId, callId), { error: String(e?.message || e).slice(0, 300), at: new Date().toISOString() }).catch(() => {});
     }
   }
@@ -180,6 +199,7 @@ export function createTranscriptService(opts = {}) {
     isRecordingEnabled: () => process.env.CALL_RECORDING_ENABLED === "true",
     whenIdle,
     _queueState: () => ({ queued: queue.length, running: running ? 1 : 0, maxConcurrent: 1 }),
+    setBeforeRecordingDelete,
   };
 }
 

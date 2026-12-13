@@ -14,6 +14,7 @@ import Call from "../../models/Call.js";
 import PhoneNumber from "../../models/PhoneNumber.js";
 import { EslClient } from "./eslClient.js";
 import transcriptService from "../transcriptService.js";
+import recordingService, { setFsApi } from "../recordingService.js";
 import { fsSettings, isObjectIdString, normalizeNanpE164 } from "./fsSettings.js";
 import { applyCallTransition } from "../callTransitionService.js";
 import { CALL_STATES, isTerminalStatus, mapHangupToTerminalStatus } from "../../utils/callStateMachine.js";
@@ -307,6 +308,11 @@ async function onAnswered(callId, ev, direction) {
   } catch (e) {
     warn("record start skipped", { error: e?.message });
   }
+  if (callId && ev?.["Unique-ID"]) {
+    Call.findById(callId).select("user").lean()
+      .then((c) => c?.user && recordingService.onCallAnswered({ callId: String(callId), userId: String(c.user), fsUuid: ev["Unique-ID"], at: evDate(ev) }))
+      .catch((e) => warn("recording onCallAnswered failed", { error: e?.message }));
+  }
   const at = evDate(ev);
   const call = await Call.findById(callId);
   if (!call || isTerminalStatus(call.status)) return;
@@ -584,6 +590,8 @@ export function startFreeswitchEngine({ env = process.env } = {}) {
     warn("FREESWITCH_ESL_PASSWORD not set; FreeSWITCH engine not started");
     return null;
   }
+  setFsApi(fsApi);
+  transcriptService.setBeforeRecordingDelete((j) => recordingService.encodeForCall(j));
   esl = new EslClient({
     host: s.eslHost,
     port: s.eslPort,

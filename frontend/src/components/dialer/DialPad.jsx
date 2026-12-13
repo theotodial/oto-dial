@@ -12,8 +12,10 @@ import {
   PhoneGlyph,
   UserPlusIcon,
   XIcon,
+  RecordIcon,
 } from './icons';
 import { formatAsYouType, formatPhonePretty, matchDialSuggestions } from '../../utils/phoneFormat';
+import API from '../../api';
 
 export const DIAL_KEYS = [
   { digit: '1', letters: '' },
@@ -31,6 +33,22 @@ export const DIAL_KEYS = [
 ];
 
 const LONG_PRESS_MS = 450;
+
+let prefsCache = null;
+async function getAutoRecordPref() {
+  if (prefsCache !== null) return prefsCache;
+  try {
+    const res = await API.get('/api/recordings/preferences');
+    if (res.data?.success && res.data.preferences) {
+      prefsCache = res.data.preferences.autoRecord === true;
+      return prefsCache;
+    }
+  } catch {
+    // ignore
+  }
+  prefsCache = false;
+  return false;
+}
 
 /** Key with real long-press (0 → +, backspace → clear) that never double-fires the click. */
 function useLongPress(onLongPress) {
@@ -127,6 +145,7 @@ export default function DialPad({
   const inputRef = useRef(null);
   const [countryOpen, setCountryOpen] = useState(false);
   const [callerOpen, setCallerOpen] = useState(false);
+  const [recordNextCall, setRecordNextCall] = useState(null);
   const isMobile = variant === 'mobile';
   const disabled = Boolean(blocker);
   const trimmed = String(value || '').trim();
@@ -141,6 +160,12 @@ export default function DialPad({
   useEffect(() => {
     if (!isMobile && !disabled) inputRef.current?.focus({ preventScroll: true });
   }, [isMobile, disabled]);
+
+  useEffect(() => {
+    if (recordNextCall === null) {
+      getAutoRecordPref().then((v) => setRecordNextCall(v));
+    }
+  }, []);
 
   const append = (ch) => {
     if (disabled) return;
@@ -226,6 +251,27 @@ export default function DialPad({
           >
             <BoltIcon className="w-3.5 h-3.5" />
             {creditsLabel}
+          </button>
+        )}
+        {!disabled && !calling && trimmed && (
+          <button
+            type="button"
+            onClick={() => {
+              const next = !recordNextCall;
+              setRecordNextCall(next);
+              sessionStorage.setItem('otodial.rec.nextCall', next ? 'on' : 'off');
+            }}
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+              recordNextCall
+                ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-white/5 dark:text-white/80 dark:hover:bg-white/10'
+            }`}
+            title={recordNextCall ? 'Recording will start when call connects' : 'Call will not be recorded'}
+            data-testid="record-toggle"
+          >
+            <RecordIcon className="w-3.5 h-3.5" />
+            <span>{recordNextCall ? 'Record call' : 'Record call'}</span>
+            {recordNextCall && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />}
           </button>
         )}
       </div>

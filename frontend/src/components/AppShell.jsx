@@ -32,6 +32,7 @@ import {
   Profile,
   IdentityVerification,
   Support,
+  Recordings,
   Contact,
   Privacy,
   Terms,
@@ -349,6 +350,18 @@ export default function AppShell() {
         <Route path="/profile" element={<ProtectedRoute><DashboardLayout><Profile /></DashboardLayout></ProtectedRoute>} />
         <Route path="/identity-verification" element={<ProtectedRoute><DashboardLayout><IdentityVerification /></DashboardLayout></ProtectedRoute>} />
         <Route path="/support" element={<ProtectedRoute><DashboardLayout><Support /></DashboardLayout></ProtectedRoute>} />
+        <Route
+          path="/recordings"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout>
+                <FeatureProtectedRoute feature="voice">
+                  <Recordings />
+                </FeatureProtectedRoute>
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

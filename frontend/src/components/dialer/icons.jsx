@@ -58,3 +58,11 @@ export const AlertIcon = (p) => (<I {...p}><path d="M12 9v4M12 17h.01" /><path d
 export const ContactsIcon = (p) => (
   <I {...p}><rect x="4" y="3" width="16" height="18" rx="2" /><circle cx="12" cy="10" r="3" /><path d="M8 17a4 4 0 018 0" /></I>
 );
+
+export function RecordIcon({ className = 'w-5 h-5' } = {}) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="12" cy="12" r="6" />
+    </svg>
+  );
+}

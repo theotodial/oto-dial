@@ -7,6 +7,7 @@ import IdentityVerificationBanner from './IdentityVerificationBanner';
 import { MobileSidebarContext } from '../context/MobileSidebarContext';
 import { useAuth } from '../context/AuthContext';
 import { shouldShowIdentityBanner } from '../utils/identityBanner';
+import RecordingAutoDownloader from './RecordingAutoDownloader';
 
 const MenuIcon = () => (
   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -146,6 +147,7 @@ function DashboardLayout({ children }) {
           <Suspense fallback={<DashboardPageFallback />}>{children}</Suspense>
         </div>
         {showDock && <MobileDock active={dockActive} onSelect={handleDockSelect} />}
+        <RecordingAutoDownloader />
       </div>
     </MobileSidebarContext.Provider>
   );

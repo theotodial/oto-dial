@@ -374,6 +374,12 @@ const userSchema = new mongoose.Schema(
       },
     },
 
+    /** User recording preferences. */
+    recordingPrefs: {
+      autoRecord: { type: Boolean, default: false },
+      disclosure: { type: String, enum: ["beep", "none"], default: "beep" },
+    },
+
     /** SMS automation (Pro); inbound auto-reply + rules */
     messagingAutomation: {
       autoReplyEnabled: {

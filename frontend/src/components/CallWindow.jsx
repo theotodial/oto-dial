@@ -19,6 +19,7 @@ import {
 } from './dialer/icons';
 import { useContactName } from '../utils/contactDirectory';
 import { formatPhonePretty } from '../utils/phoneFormat';
+import API from '../api';
 
 const statusFor = (callState, phaseLabel, durationSec, formatDuration, isOnHold) => {
   if (callState === CALL_STATES.ACTIVE) {
@@ -39,6 +40,14 @@ const statusFor = (callState, phaseLabel, durationSec, formatDuration, isOnHold)
       return 'Calling…';
   }
 };
+
+const RecordIcon = () => (
+  <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+);
+
+const StopIcon = () => (
+  <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+);
 
 function ControlButton({ label, active = false, tone = 'default', onClick, children, disabled = false, ariaPressed }) {
   const ring =
@@ -93,6 +102,7 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
     ((s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`);
   const supportsConference = callContext?.supportsConference || false;
   const isActive = callContext?.isActive || false;
+  const callId = callContext?.activeCallId || callContext?.callId || callContext?.call?.id || callContext?.call?._id || null;
 
   const isIncoming = callState === CALL_STATES.INCOMING;
   const isConnected = callState === CALL_STATES.ACTIVE || callState === CALL_STATES.HELD;
@@ -110,6 +120,10 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
   const [dtmfDigits, setDtmfDigits] = useState('');
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [showConference, setShowConference] = useState(false);
+  const [recordingActive, setRecordingActive] = useState(false);
+  const [recordingTimer, setRecordingTimer] = useState(0);
+  const [recordingError, setRecordingError] = useState(null);
+  const timerRef = useRef(null);
 
   useEffect(() => {
     setDtmfDigits('');
@@ -124,6 +138,83 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
     }
     if (callState === CALL_STATES.IDLE || callState === CALL_STATES.INCOMING) setDtmfDigits('');
   }, [callState]);
+
+  // Recording timer
+  useEffect(() => {
+    if (recordingActive) {
+      timerRef.current = setInterval(() => setRecordingTimer((t) => t + 1), 1000);
+    } else {
+      if (timerRef.current) clearInterval(timerRef.current);
+      timerRef.current = null;
+      setRecordingTimer(0);
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [recordingActive]);
+
+  // Fetch recording state on connect & apply pre-call choice
+  useEffect(() => {
+    if (!callId || !isConnected) return;
+    let mounted = true;
+    const applyPreCallChoice = async () => {
+      try {
+        const stateRes = await API.get(`/api/recordings/calls/${encodeURIComponent(callId)}/state`);
+        if (!mounted) return;
+        if (stateRes.data?.success && typeof stateRes.data.active === 'boolean') {
+          setRecordingActive(stateRes.data.active);
+        }
+        const choice = sessionStorage.getItem('otodial.rec.nextCall');
+        if (choice) {
+          sessionStorage.removeItem('otodial.rec.nextCall');
+          if (choice === 'on' && !stateRes.data?.active) {
+            await startRecording();
+          } else if (choice === 'off' && stateRes.data?.active) {
+            await stopRecording();
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyPreCallChoice();
+    return () => { mounted = false; };
+  }, [callId, isConnected]);
+
+  const startRecording = async () => {
+    if (!callId) return;
+    setRecordingError(null);
+    try {
+      const res = await API.post(`/api/recordings/calls/${encodeURIComponent(callId)}/start`);
+      if (res.data?.success && res.data.active) {
+        setRecordingActive(true);
+      } else {
+        setRecordingError(res.data?.message || 'Failed to start recording');
+      }
+    } catch (err) {
+      setRecordingError(err.response?.data?.message || 'Failed to start recording');
+    }
+  };
+
+  const stopRecording = async () => {
+    if (!callId) return;
+    setRecordingError(null);
+    try {
+      const res = await API.post(`/api/recordings/calls/${encodeURIComponent(callId)}/stop`);
+      if (res.data?.success && res.data.active === false) {
+        setRecordingActive(false);
+      } else {
+        setRecordingError('Failed to stop recording');
+      }
+    } catch {
+      setRecordingError('Failed to stop recording');
+    }
+  };
+
+  const toggleRecording = () => {
+    if (recordingActive) stopRecording();
+    else startRecording();
+  };
 
   const handleDialpadDigit = useCallback(
     (digit) => {
@@ -333,7 +424,30 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
                 </ControlButton>
               </div>
             )}
+            {isConnected && callId && (
+              <div className="col-start-4 flex justify-center">
+                <ControlButton
+                  label={recordingActive ? 'Stop recording' : 'Record'}
+                  active={recordingActive}
+                  tone={recordingActive ? 'danger' : 'default'}
+                  onClick={toggleRecording}
+                  disabled={!isConnected}
+                  ariaPressed={recordingActive}
+                >
+                  {recordingActive ? <StopIcon /> : <RecordIcon />}
+                </ControlButton>
+              </div>
+            )}
           </div>
+          {recordingActive && (
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 animate-pulse" role="status" aria-live="polite">
+              <div className="bg-rose-500/90 text-white px-4 py-2 rounded-full flex items-center gap-2 shadow-lg">
+                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                <span className="font-mono text-sm">REC {formatDuration(recordingTimer)}</span>
+                {recordingError && <span className="text-xs text-rose-100">{recordingError}</span>}
+              </div>
+            </div>
+          )}
           <div className="flex justify-center">
             <button
               type="button"

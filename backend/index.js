@@ -138,6 +138,8 @@ import mobileRoutes from "./src/routes/mobileRoutes.js";
 import webrtcRoutes from "./src/routes/webrtcRoutes.js";
 import conferenceRoutes from "./src/routes/conferenceRoutes.js";
 import transcriptRoutes from "./src/routes/transcriptRoutes.js";
+import recordingRoutes from "./src/routes/recordingRoutes.js";
+import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
 import blogRoutes from "./src/routes/blogRoutes.js";
@@ -528,6 +530,8 @@ app.use("/api/dialer", authenticateUser, loadSubscription, requireVoiceEnabled, 
 app.use("/api/numbers", authenticateUser, loadSubscription, numberRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, telnyxNumbersRoutes);
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, transcriptRoutes); // post-call transcripts (VPS disk only)
+app.use("/api/recordings", authenticateUser, recordingRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
+startRecordingCleanup();
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);
 console.log("[CALL ROUTES MOUNTED] POST/GET /api/calls → authenticateUser + loadSubscription + callRoutes");
 app.use("/api/sms", authenticateUser, loadSubscription, smsRoutes);

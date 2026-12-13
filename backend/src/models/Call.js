@@ -418,6 +418,22 @@ const callSchema = new mongoose.Schema(
       ],
       default: null,
     },
+
+    /** User-controlled recording (separate from system transcription recording). */
+    userRecording: {
+      requested: { type: Boolean, default: false },
+      segments: [{ start: Date, end: Date, _id: false }],
+      status: {
+        type: String,
+        enum: ["none", "processing", "ready", "delivered", "discarded", "expired", "failed"],
+        default: "none",
+      },
+      sizeBytes: Number,
+      durationSec: Number,
+      readyAt: Date,
+      expiresAt: Date,
+      deliveredAt: Date,
+    },
   },
   {
     timestamps: true,
