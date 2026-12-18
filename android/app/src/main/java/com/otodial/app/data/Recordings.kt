@@ -3,6 +3,7 @@ package com.otodial.app.data
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.media.MediaScannerConnection
@@ -47,8 +48,26 @@ data class RecordingListItem(
     val durationSec: Int,
     val sizeBytes: Long,
     val status: String, // "processing" | "ready"
-    val expiresAt: String? // ISO or null
-)
+    val expiresAt: String?, // ISO or null
+    val hasTranscript: Boolean = false
+) {
+    companion object {
+        fun fromJson(o: JSONObject): RecordingListItem = RecordingListItem(
+            callId = o.optString("callId", ""),
+            number = o.optString("number", ""),
+            direction = o.optString("direction", "outbound"),
+            createdAt = o.optString("createdAt", ""),
+            durationSec = o.optInt("durationSec", 0),
+            sizeBytes = o.optLong("sizeBytes", 0L),
+            status = o.optString("status", "processing"),
+            expiresAt = o.optString("expiresAt").takeIf { it.isNotBlank() },
+            hasTranscript = o.optBoolean("hasTranscript", false)
+        )
+    }
+}
+
+// Alias for test compatibility
+typealias ServerRecordingItem = RecordingListItem
 
 data class RecordingListResponse(
     val retentionHours: Int,
@@ -74,16 +93,7 @@ fun parseRecordingList(json: JSONObject): RecordingListResponse {
     val items = mutableListOf<RecordingListItem>()
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        items.add(RecordingListItem(
-            callId = o.optString("callId", ""),
-            number = o.optString("number", ""),
-            direction = o.optString("direction", "outbound"),
-            createdAt = o.optString("createdAt", ""),
-            durationSec = o.optInt("durationSec", 0),
-            sizeBytes = o.optLong("sizeBytes", 0L),
-            status = o.optString("status", "processing"),
-            expiresAt = o.optString("expiresAt").takeIf { it.isNotBlank() }
-        ))
+        items.add(RecordingListItem.fromJson(o))
     }
     return RecordingListResponse(retentionHours, items)
 }
@@ -199,7 +209,8 @@ data class StoredRecording(
     val createdAt: String,
     val durationSec: Int,
     val sizeBytes: Long,
-    val uri: String // content:// or file://
+    val uri: String, // content:// or file://
+    val hasTranscript: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("callId", callId)
@@ -209,6 +220,7 @@ data class StoredRecording(
         put("durationSec", durationSec)
         put("sizeBytes", sizeBytes)
         put("uri", uri)
+        put("hasTranscript", hasTranscript)
     }
 
     companion object {
@@ -219,10 +231,14 @@ data class StoredRecording(
             createdAt = o.optString("createdAt", ""),
             durationSec = o.optInt("durationSec", 0),
             sizeBytes = o.optLong("sizeBytes", 0L),
-            uri = o.optString("uri", "")
+            uri = o.optString("uri", ""),
+            hasTranscript = o.optBoolean("hasTranscript", false)
         )
     }
 }
+
+// Alias for test compatibility
+typealias LocalRecording = StoredRecording
 
 class RecordingStore(private val ctx: Context) {
 
@@ -269,7 +285,8 @@ class RecordingStore(private val ctx: Context) {
         direction: String,
         createdAt: String,
         durationSec: Int,
-        sizeBytes: Long
+        sizeBytes: Long,
+        hasTranscript: Boolean = false
     ): Result<StoredRecording> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val fileName = buildRecordingFileName(number, createdAt)
@@ -280,9 +297,9 @@ class RecordingStore(private val ctx: Context) {
                 uriString = saveLegacy(tempFile, fileName)
             }
             if (uriString == null) {
-                return@withContext Result.failure(Exception("WRITE_EXTERNAL_STORAGE not granted"))
+                return@withContext Result.failure(Exception("Failed to save recording"))
             }
-            val rec = StoredRecording(callId, number, direction, createdAt, durationSec, sizeBytes, uriString)
+            val rec = StoredRecording(callId, number, direction, createdAt, durationSec, sizeBytes, uriString, hasTranscript)
             addToIndex(rec)
             Result.success(rec)
         }
@@ -316,7 +333,8 @@ class RecordingStore(private val ctx: Context) {
             return uri.toString()
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
-            return null
+            // Throw actual cause instead of generic permission message
+            throw RuntimeException("MediaStore insert failed: ${e.message}", e)
         }
     }
 
@@ -393,6 +411,16 @@ class RecordingStore(private val ctx: Context) {
             }
         } catch (_: Exception) { null }
     }
+
+    /** Create a share Intent with FLAG_GRANT_READ_URI_PERMISSION for the recording. */
+    fun createShareIntent(rec: StoredRecording): Intent? {
+        val uri = getShareUri(rec) ?: return null
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "audio/ogg"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
 }
 
 // ========================================================================
@@ -430,7 +458,16 @@ class RecordingSync(private val ctx: Context) {
             val existing = store.loadAll().associateBy { it.callId }
             for (item in parsed.recordings) {
                 if (item.status != "ready") continue
-                if (existing.containsKey(item.callId)) continue
+                // If we already have it locally but ack failed earlier (acked=false), retry ack
+                val existingRec = existing[item.callId]
+                if (existingRec != null) {
+                    // Retry ack for recordings that exist locally but weren't acknowledged
+                    val ackRes = recordingsApi.ackRecording(item.callId)
+                    if (!ackRes.ok) {
+                        failed++
+                    }
+                    continue
+                }
                 // Download to temp file
                 val tempFile = File(ctx.cacheDir, "rec_${item.callId}.opus.tmp")
                 val dlRes = recordingsApi.downloadRecording(item.callId, tempFile)
@@ -453,7 +490,7 @@ class RecordingSync(private val ctx: Context) {
                 // Save to store
                 val saveRes = store.saveRecording(
                     tempFile, item.callId, item.number, item.direction,
-                    item.createdAt, item.durationSec, item.sizeBytes
+                    item.createdAt, item.durationSec, item.sizeBytes, item.hasTranscript
                 )
                 tempFile.delete()
                 if (saveRes.isFailure) {

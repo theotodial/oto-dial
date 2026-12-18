@@ -73,6 +73,7 @@ private object CallInk {
     val fair = Color(0xFFFBBF24)
     val bad = Color(0xFFFF6B7D)
     val end = Color(0xFFF0384F)
+    val recRed = Color(0xFFFF3B30)
 }
 
 @Composable
@@ -204,7 +205,7 @@ fun SlideToAnswer(onAnswer: () -> Unit, onDecline: () -> Unit, animate: Boolean 
     }
 }
 
-// ================================================================================== In call
+// ================================================================================== In call (ActiveCallScreen)
 @Composable
 fun InCallScreen(
     call: ActiveCall, displayName: String?, photo: String?, quality: Quality?,
@@ -241,34 +242,46 @@ fun InCallScreen(
     val api = remember { Api(ctx.applicationContext) }
     val scope = rememberCoroutineScope()
 
-                // Fetch recording state when call becomes connected
-            LaunchedEffect(key1 = call.id, key2 = active) {
-                if (active) {
-                    val res = api.request("GET", "/api/recordings/calls/${api.encodePath(call.id)}/state")
-                    if (res.ok) res.json?.let { state ->
-                        val parsed = parseRecordingState(state)
-                        recordingActive = parsed.active
-                        recordingStartedAt = parsed.startedAt
-                    }
-                    // Apply pre-call intent
-                    val intent = RecordingIntent.nextCall
-                    if (intent != null) {
-                        RecordingIntent.nextCall = null
-                        if (intent && !recordingActive) {
-                            scope.launch { api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/start") }
-                            recordingActive = true
-                        } else if (!intent && recordingActive) {
-                            scope.launch { api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/stop") }
-                            recordingActive = false
-                        }
-                    }
+    // Fetch recording state when call becomes connected, reset when call.id changes
+    LaunchedEffect(key1 = call.id, key2 = active) {
+        if (active) {
+            val callId = call.id.ifBlank { "active" }
+            val res = api.request("GET", "/api/recordings/calls/${api.encodePath(callId)}/state")
+            if (res.ok) res.json?.let { state ->
+                val parsed = parseRecordingState(state)
+                recordingActive = parsed.active
+                recordingStartedAt = parsed.startedAt
+                if (parsed.active && parsed.startedAt != null) {
+                    try {
+                        val start = java.time.Instant.parse(parsed.startedAt).toEpochMilli()
+                        val elapsed = (System.currentTimeMillis() - start) / 1000
+                        recordingTimer = elapsed.coerceAtLeast(0)
+                    } catch (_: Exception) { recordingTimer = 0 }
                 }
             }
+            // Apply pre-call intent
+            val intent = RecordingIntent.nextCall
+            if (intent != null) {
+                RecordingIntent.nextCall = null
+                if (intent && !recordingActive) {
+                    scope.launch { api.request("POST", "/api/recordings/calls/${api.encodePath(callId)}/start") }
+                    recordingActive = true
+                } else if (!intent && recordingActive) {
+                    scope.launch { api.request("POST", "/api/recordings/calls/${api.encodePath(callId)}/stop") }
+                    recordingActive = false
+                }
+            }
+        } else {
+            recordingActive = false
+            recordingTimer = 0
+            recordingStartedAt = null
+        }
+    }
 
     // Recording timer
     LaunchedEffect(recordingActive) {
         if (recordingActive) {
-            var elapsed = 0L
+            var elapsed = recordingTimer
             while (recordingActive) {
                 delay(1000)
                 elapsed++
@@ -287,8 +300,10 @@ fun InCallScreen(
             scope.launch { sync.syncPending() }
         }
     }
+
     AuroraBackdrop(accent = if (ended) CallInk.end.copy(alpha = 0.6f) else Brand.Indigo500, animate = animate) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Top bar: minimize + quality
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassIcon(Icons.Rounded.KeyboardArrowDown, "Minimise call", onMinimize)
                 Spacer(Modifier.weight(1f))
@@ -296,6 +311,8 @@ fun InCallScreen(
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.size(44.dp))
             }
+
+            // Caller header (collapses when keypad open)
             AnimatedContent(keypad, transitionSpec = { (fadeIn(tween(220)) togetherWith fadeOut(tween(160))).using(SizeTransform(clip = false)) }, label = "hdr") { k ->
                 if (!k) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.height(12.dp))
@@ -303,7 +320,7 @@ fun InCallScreen(
                     Text(title, color = CallInk.fg, fontSize = 32.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (displayName != null) Text(Phone.pretty(call.number), color = CallInk.dim, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(12.dp))
-                    StatusPill(status, live = active && !call.held, ended = ended, held = call.held)
+                    StatusPill(status, live = active && !call.held, ended = ended, held = call.held, recordingActive = recordingActive, recordingTimer = recordingTimer)
                 } else Row(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(24.dp)).background(CallInk.glass).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(displayName, call.number, 48.dp, photo)
                     Spacer(Modifier.width(12.dp))
@@ -314,68 +331,107 @@ fun InCallScreen(
                     }
                 }
             }
+
             Spacer(Modifier.weight(1f))
+
+            // Primary control grid (2 rows × 3 cols) or keypad
             AnimatedContent(keypad, transitionSpec = {
                 (slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(200))) togetherWith (slideOutVertically(tween(200)) { it / 4 } + fadeOut(tween(150)))
             }, label = "body") { k ->
-                if (k) InCallKeypad(digits) { d -> haptic(Haptic.TICK); digits += d; onDtmf(d) }
-                else {
+                if (k) {
+                    InCallKeypad(digits) { d -> haptic(Haptic.TICK); digits += d; onDtmf(d) }
+                } else {
                     val canMedia = !ended && call.state in setOf(CallState.ACTIVE, CallState.RINGING, CallState.DIALING, CallState.CONNECTING)
                     val (aIcon, aLabel) = routeVisual(audioRoute, btName, audioAvailable.size > 2)
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Row 1: Mute, Keypad, Speaker
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            GlassControl(if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (call.muted) "Muted" else "Mute", call.muted, canMedia, Modifier.weight(1f)) { haptic(Haptic.TICK); onMute(!call.muted) }
-                            GlassControl(Icons.Rounded.Dialpad, "Keypad", false, active, Modifier.weight(1f)) { haptic(Haptic.TICK); keypad = true }
-                            GlassControl(aIcon, aLabel, audioRoute != CallAudio.EARPIECE, !ended, Modifier.weight(1f)) {
-                                haptic(Haptic.TICK)
-                                if (audioAvailable.size > 2) routeSheet = true else onAudioRoute(if (audioRoute == CallAudio.SPEAKER) CallAudio.EARPIECE else CallAudio.SPEAKER)
-                            }
+                            GlassControl(
+                                icon = if (call.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                label = if (call.muted) "Muted" else "Mute",
+                                on = call.muted,
+                                enabled = canMedia,
+                                modifier = Modifier.weight(1f),
+                                onClick = { haptic(Haptic.TICK); onMute(!call.muted) }
+                            )
+                            GlassControl(
+                                icon = Icons.Rounded.Dialpad,
+                                label = "Keypad",
+                                on = false,
+                                enabled = active,
+                                modifier = Modifier.weight(1f),
+                                onClick = { haptic(Haptic.TICK); keypad = true }
+                            )
+                            GlassControl(
+                                icon = aIcon,
+                                label = aLabel,
+                                on = audioRoute != CallAudio.EARPIECE,
+                                enabled = !ended,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    haptic(Haptic.TICK)
+                                    if (audioAvailable.size > 2) routeSheet = true else onAudioRoute(if (audioRoute == CallAudio.SPEAKER) CallAudio.EARPIECE else CallAudio.SPEAKER)
+                                }
+                            )
                         }
+                        // Row 2: Hold, Record, Add Call
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            GlassControl(if (call.held) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (call.held) "Resume" else "Hold", call.held, active, Modifier.weight(1f)) { haptic(Haptic.TICK); onHold(!call.held) }
-                            GlassControl(Icons.Rounded.PersonAddAlt1, "Save", false, true, Modifier.weight(1f), onSaveContact)
-                            GlassControl(Icons.Rounded.ContentCopy, "Copy", false, true, Modifier.weight(1f)) { ctx.copyToClipboard("Number", call.number); haptic(Haptic.CONFIRM) }
-                        }
-                        // Recording control row
-                        if (active) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                val recIcon = if (recordingActive) Icons.Rounded.FiberManualRecord else Icons.Rounded.FiberManualRecord
-                                val recLabel = if (recordingActive) "REC ${formatRecTimer(recordingTimer)}" else "Record"
-                                val recColor = if (recordingActive) CallInk.bad else CallInk.fg
-                                GlassControl(recIcon, recLabel, recordingActive, true, Modifier.weight(1f)) {
+                            GlassControl(
+                                icon = if (call.held) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                label = if (call.held) "Resume" else "Hold",
+                                on = call.held,
+                                enabled = active,
+                                modifier = Modifier.weight(1f),
+                                onClick = { haptic(Haptic.TICK); onHold(!call.held) }
+                            )
+                            GlassControl(
+                                icon = Icons.Rounded.FiberManualRecord,
+                                label = if (recordingActive) "REC ${formatRecTimer(recordingTimer)}" else "Record",
+                                on = recordingActive,
+                                enabled = active,
+                                modifier = Modifier.weight(1f),
+                                accentColor = if (recordingActive) CallInk.recRed else null,
+                                onClick = {
                                     haptic(Haptic.TICK)
                                     scope.launch {
+                                        val callId = call.id.ifBlank { "active" }
                                         if (recordingActive) {
-                                            val r = api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/stop")
+                                            val r = api.request("POST", "/api/recordings/calls/${api.encodePath(callId)}/stop")
                                             if (r.ok) recordingActive = false
                                         } else {
-                                            val r = api.request("POST", "/api/recordings/calls/${api.encodePath(call.id)}/start")
+                                            val r = api.request("POST", "/api/recordings/calls/${api.encodePath(callId)}/start")
                                             if (r.ok) recordingActive = true
                                         }
                                     }
                                 }
-                                Spacer(Modifier.weight(1f))
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            GlassControl(Icons.Rounded.GroupAdd, "Add person", conferenceSheet, active, Modifier.weight(1f)) { haptic(Haptic.TICK); conferenceSheet = true }
-                            Spacer(Modifier.weight(1f))
-                            Spacer(Modifier.weight(1f))
+                            )
+                            GlassControl(
+                                icon = Icons.Rounded.GroupAdd,
+                                label = "Add call",
+                                on = conferenceSheet,
+                                enabled = active,
+                                modifier = Modifier.weight(1f),
+                                onClick = { haptic(Haptic.TICK); conferenceSheet = true }
+                            )
                         }
                     }
                 }
             }
+
             Spacer(Modifier.height(22.dp))
+
+            // End call button (centered, circular 68dp)
             Box(Modifier.fillMaxWidth().padding(bottom = 26.dp), contentAlignment = Alignment.Center) {
                 val src = remember { MutableInteractionSource() }
-                Row(Modifier.pressScale(src, 0.94f).height(64.dp).widthIn(min = 170.dp).clip(RoundedCornerShape(32.dp))
-                    .background(if (ended) CallInk.glass else CallInk.end)
-                    .clickable(interactionSource = src, indication = ripple(color = Color.White), enabled = !ended) { haptic(Haptic.REJECT); onHangup() }
-                    .padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Rounded.CallEnd, null, tint = Color.White, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (ended) "Ended" else "End call", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Box(
+                    Modifier
+                        .pressScale(src, 0.94f)
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(if (ended) CallInk.glass else CallInk.end)
+                        .clickable(interactionSource = src, indication = ripple(color = Color.White), enabled = !ended) { haptic(Haptic.REJECT); onHangup() }
+                ) {
+                    Icon(Icons.Rounded.CallEnd, null, tint = Color.White, modifier = Modifier.size(28.dp))
                 }
                 if (keypad) Text("Hide", color = CallInk.fg, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.CenterEnd)
                     .clip(RoundedCornerShape(50)).clickable { keypad = false }.padding(horizontal = 14.dp, vertical = 12.dp))
@@ -400,13 +456,29 @@ private fun routeVisual(route: String, bt: String?, multi: Boolean): Pair<ImageV
 }
 
 @Composable
-private fun StatusPill(text: String, live: Boolean, ended: Boolean, held: Boolean) {
+private fun StatusPill(text: String, live: Boolean, ended: Boolean, held: Boolean, recordingActive: Boolean, recordingTimer: Long) {
     Row(Modifier.clip(RoundedCornerShape(50)).background(CallInk.glass).padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (live) StatusDot(CallInk.good, 7.dp, pulse = true)
+        if (live) CallStatusDot(CallInk.good, 7.dp, pulse = true)
         if (held) Icon(Icons.Rounded.Pause, null, tint = CallInk.fair, modifier = Modifier.size(14.dp).padding(end = 2.dp))
-        Text(text, color = if (ended) CallInk.bad else CallInk.fg, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(start = 4.dp))
+        if (recordingActive) {
+            CallStatusDot(CallInk.recRed, 7.dp, pulse = true)
+            Spacer(Modifier.width(4.dp))
+            Text("REC ${formatRecTimer(recordingTimer)}", color = CallInk.recRed, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(start = 2.dp))
+        } else {
+            Text(text, color = if (ended) CallInk.bad else CallInk.fg, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"), modifier = Modifier.padding(start = 4.dp))
+        }
     }
+}
+
+@Composable
+private fun CallStatusDot(color: Color, size: Dp, pulse: Boolean = false) {
+    val alpha by if (pulse) {
+        val t = rememberInfiniteTransition(label = "pulse")
+        t.animateFloat(0.4f, 1f, infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
+    } else remember { mutableFloatStateOf(1f) }
+    Box(Modifier.size(size).clip(CircleShape).background(color.copy(alpha = alpha)))
 }
 
 @Composable
@@ -415,14 +487,30 @@ private fun GlassIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GlassControl(icon: ImageVector, label: String, on: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun GlassControl(
+    icon: ImageVector,
+    label: String,
+    on: Boolean,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    accentColor: Color? = null,
+    onClick: () -> Unit
+) {
     val src = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(if (on) CallInk.on else CallInk.glass, label = "bg")
-    val fg by animateColorAsState(if (on) CallInk.onFg else CallInk.fg, label = "fg")
-    Column(modifier.pressScale(src, 0.93f).alpha(if (enabled) 1f else 0.38f).height(88.dp).clip(RoundedCornerShape(26.dp)).background(bg)
-        .border(1.dp, if (on) Color.Transparent else CallInk.glassStroke, RoundedCornerShape(26.dp))
-        .clickable(interactionSource = src, indication = ripple(color = if (on) Brand.Indigo500 else Color.White), enabled = enabled, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    val bg by animateColorAsState(if (on) (accentColor?.copy(alpha = 0.2f) ?: CallInk.on) else CallInk.glass, label = "bg")
+    val fg by animateColorAsState(if (on) (accentColor ?: CallInk.onFg) else CallInk.fg, label = "fg")
+    Column(
+        modifier
+            .pressScale(src, 0.93f)
+            .alpha(if (enabled) 1f else 0.38f)
+            .height(88.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(bg)
+            .border(1.dp, if (on) Color.Transparent else CallInk.glassStroke, RoundedCornerShape(26.dp))
+            .clickable(interactionSource = src, indication = ripple(color = if (on) (accentColor ?: Brand.Indigo500) else Color.White), enabled = enabled, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
         Icon(icon, null, tint = fg, modifier = Modifier.size(26.dp))
         Spacer(Modifier.height(6.dp))
         Text(label, color = fg.copy(alpha = if (on) 1f else 0.8f), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)

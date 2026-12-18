@@ -62,6 +62,7 @@ data class ProfileActions(
     val onSetup: () -> Unit = {},
     val onVerifyEmail: () -> Unit = {},
     val onRecordings: () -> Unit = {},
+    val onTranscripts: () -> Unit = {},
 )
 
 /** Never NaN/Infinity: fillMaxWidth(fraction) throws on those (this crashed Profile for accounts whose credits came back null). */
@@ -245,6 +246,8 @@ fun ProfileScreen(
             ListRow(Icons.Rounded.MusicNote, "Ringtone & sounds", "Uses your phone's ringtone", onClick = a.onRingtone)
             OtoDivider(64.dp)
             ListRow(Icons.Rounded.FiberManualRecord, "Call recordings", "Auto-record, play and share your recordings", onClick = a.onRecordings)
+            OtoDivider(64.dp)
+            ListRow(Icons.Rounded.Description, "Call transcripts", "Search, read and share post-call transcripts", onClick = a.onTranscripts)
         }
         // Permissions health
         SectionLabel("Reliability check", Modifier.padding(horizontal = 16.dp), trailing = {

@@ -77,7 +77,8 @@ sealed class Route {
     data object EditProfile : Route()
     data object Setup : Route()
     data object Forgot : Route()
-    data object Recordings : Route()
+    data class Recordings(val initialCallId: String? = null) : Route()
+    data class Transcripts(val initialCallId: String? = null) : Route()
 }
 
 sealed class AuthRoute {
@@ -277,7 +278,16 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
             }
         }, label = "stack") { (_, r) ->
             when (r) {
-                Route.Recordings -> RecordingsScreen(onBack = { stack.removeAt(stack.lastIndex) })
+                is Route.Recordings -> RecordingsScreen(
+                    initialCallId = r.initialCallId,
+                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onOpenTranscript = { cid -> push(Route.Transcripts(cid)) }
+                )
+                is Route.Transcripts -> TranscriptsScreen(
+                    initialCallId = r.initialCallId,
+                    onBack = { stack.removeAt(stack.lastIndex) },
+                    onOpenRecording = { cid -> push(Route.Recordings(cid)) }
+                )
                 Route.Home -> Column(Modifier.fillMaxSize().background(o.bg)) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "tab") { t ->
@@ -291,7 +301,7 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                                         onSpeedDialMissing = { d -> vm.emitToast("No speed dial on $d. Set speed dials in Profile.") })
                                 }
                                 Tab.PEOPLE -> PeopleTab(vm, placeCall, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }, listBottom)
-                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) }, push = push, onRecordings = { push(Route.Recordings) })
+                                Tab.PROFILE -> MeTab(vm, registration, themeMode, onThemeMode, onGoogle, listBottom, onSupport = { stack.add(Route.Support) }, push = push, onRecordings = { push(Route.Recordings()) }, onTranscripts = { push(Route.Transcripts()) })
                             }
                         }
                         OngoingCallBanner(call, callMinimized, vm, Modifier.align(Alignment.TopCenter)) { callMinimized = false }
@@ -499,7 +509,7 @@ private fun ThreadTab(vm: AppViewModel, phone: String?, threadId: String?, from:
 
 @Composable
 private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onThemeMode: (String) -> Unit, onGoogle: () -> Unit, bottom: Dp, onSupport: () -> Unit,
-                  push: (Route) -> Unit, onRecordings: () -> Unit = {}) {
+                  push: (Route) -> Unit, onRecordings: () -> Unit = {}, onTranscripts: () -> Unit = {}) {
     val ctx = LocalContext.current
     val user by vm.user.collectAsState()
     val account by vm.account.collectAsState()
@@ -539,6 +549,7 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
             onSignOut = { vm.signOut() },
             onEditProfile = { push(Route.EditProfile) }, onSetup = { push(Route.Setup) }, onVerifyEmail = { push(Route.VerifyEmail) },
             onRecordings = onRecordings,
+            onTranscripts = onTranscripts,
         ), bottom)
 }
 
