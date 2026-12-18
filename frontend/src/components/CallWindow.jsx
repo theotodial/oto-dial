@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCall, CALL_STATES } from '../context/CallContext';
 import InCallKeypad, { dtmfDigitFromKeyboardEvent } from './InCallKeypad';
 import CallerAvatar from './dialer/CallerAvatar';
 import AudioDeviceMenu from './dialer/AudioDeviceMenu';
 import ConferencePanel from './ConferencePanel';
+import { useToast } from '../context/ToastContext';
 import {
   ChevronDownIcon,
   HangupGlyph,
@@ -49,14 +50,20 @@ const StopIcon = () => (
   <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
 );
 
+const TranscriptIcon = () => (
+  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+  </svg>
+);
+
 function ControlButton({ label, active = false, tone = 'default', onClick, children, disabled = false, ariaPressed }) {
   const ring =
     tone === 'danger' && active
-      ? 'bg-rose-500 text-white'
+      ? 'bg-rose-500 text-white shadow-lg shadow-rose-500/30'
       : tone === 'warn' && active
-        ? 'bg-amber-400 text-slate-900'
+        ? 'bg-amber-400 text-slate-900 shadow-lg shadow-amber-400/30'
         : active
-          ? 'bg-white text-slate-900'
+          ? 'bg-white text-slate-900 shadow-lg shadow-white/20'
           : 'bg-white/10 text-white hover:bg-white/20';
   return (
     <button
@@ -68,7 +75,7 @@ function ControlButton({ label, active = false, tone = 'default', onClick, child
       title={label}
       className="group flex flex-col items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed touch-manipulation"
     >
-      <span className={`w-16 h-16 [@media(max-height:700px)]:w-14 [@media(max-height:700px)]:h-14 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95 ${ring}`}>
+      <span className={`w-14 h-14 rounded-xl flex items-center justify-center transition-all duration-150 active:scale-95 ${ring}`}>
         {children}
       </span>
       <span className="text-xs font-medium text-white/80">{label}</span>
@@ -103,6 +110,8 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
   const supportsConference = callContext?.supportsConference || false;
   const isActive = callContext?.isActive || false;
   const callId = callContext?.activeCallId || callContext?.callId || callContext?.call?.id || callContext?.call?._id || null;
+
+  const { toast } = useToast();
 
   const isIncoming = callState === CALL_STATES.INCOMING;
   const isConnected = callState === CALL_STATES.ACTIVE || callState === CALL_STATES.HELD;
@@ -188,11 +197,15 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
       const res = await API.post(`/api/recordings/calls/${encodeURIComponent(callId)}/start`);
       if (res.data?.success && res.data.active) {
         setRecordingActive(true);
+        toast({ type: 'success', message: 'Recording started' });
       } else {
         setRecordingError(res.data?.message || 'Failed to start recording');
+        toast({ type: 'error', message: res.data?.message || 'Failed to start recording' });
       }
     } catch (err) {
-      setRecordingError(err.response?.data?.message || 'Failed to start recording');
+      const msg = err.response?.data?.message || 'Failed to start recording';
+      setRecordingError(msg);
+      toast({ type: 'error', message: msg });
     }
   };
 
@@ -203,11 +216,14 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
       const res = await API.post(`/api/recordings/calls/${encodeURIComponent(callId)}/stop`);
       if (res.data?.success && res.data.active === false) {
         setRecordingActive(false);
+        toast({ type: 'success', message: 'Recording stopped' });
       } else {
         setRecordingError('Failed to stop recording');
+        toast({ type: 'error', message: 'Failed to stop recording' });
       }
     } catch {
       setRecordingError('Failed to stop recording');
+      toast({ type: 'error', message: 'Failed to stop recording' });
     }
   };
 
@@ -252,6 +268,24 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
 
   const compact = showDialpad && !isIncoming;
 
+  // Determine status pill variant
+  const getStatusVariant = () => {
+    if (callState === CALL_STATES.ACTIVE) {
+      if (isOnHold) return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+      return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
+    }
+    if (callState === CALL_STATES.RINGING || callState === CALL_STATES.DIALING || callState === CALL_STATES.CONNECTING) {
+      return 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
+    }
+    if (callState === CALL_STATES.INCOMING) {
+      return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+    }
+    if (callState === CALL_STATES.HELD) {
+      return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+    }
+    return 'bg-white/10 text-white/70 border-white/20';
+  };
+
   return (
     <div
       data-testid="call-window"
@@ -283,7 +317,7 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
         </div>
       </div>
 
-      {/* Identity */}
+      {/* Caller Header */}
       <div className={`flex flex-col items-center px-6 relative z-10 text-center ${compact ? 'pt-1 pb-2' : 'flex-1 justify-center pb-4'}`}>
         <div className={`relative ${compact ? 'mb-2' : 'mb-5'}`}>
           {(isRingingOut || isIncoming) && (
@@ -308,12 +342,23 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
           {title}
         </h2>
         {subtitle && !compact && <p className="text-sm text-white/60 mt-1 tabular-nums">{subtitle}</p>}
-        <p
-          className={`mt-1.5 font-medium tabular-nums ${isConnected && !isOnHold ? 'text-emerald-300' : isOnHold ? 'text-amber-200' : 'text-white/70'} ${compact ? 'text-sm' : 'text-base'}`}
-          data-testid="call-status"
-        >
-          {statusText}
-        </p>
+        
+        {/* Status pill with live timer */}
+        <div className="mt-2 flex items-center justify-center gap-2">
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-medium border ${getStatusVariant()}`}
+            data-testid="call-status"
+          >
+            {statusText}
+          </span>
+          {recordingActive && (
+            <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 text-rose-200 border border-rose-500/30 text-xs font-mono font-semibold animate-pulse" role="status" aria-live="polite">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+              REC {formatDuration(recordingTimer)}
+            </span>
+          )}
+        </div>
+        
         {isIncoming && incomingTo && (
           <p className="mt-2 text-xs text-white/50">to your Otodial number {formatPhonePretty(incomingTo)}</p>
         )}
@@ -372,7 +417,9 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
         </>
       ) : (
         <div className="px-6 relative z-10" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
+          {/* Primary Control Grid - 3 columns */}
           <div className="grid grid-cols-3 gap-x-4 gap-y-5 max-w-[19rem] mx-auto mb-8 [@media(max-height:700px)]:mb-5">
+            {/* Row 1 */}
             <ControlButton label={isMuted ? 'Unmute' : 'Mute'} active={isMuted} tone="danger" onClick={toggleMute} disabled={!isConnected} ariaPressed={isMuted}>
               {isMuted ? <MicOffIcon /> : <MicIcon />}
             </ControlButton>
@@ -382,8 +429,10 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
             <ControlButton label={isOnHold ? 'Resume' : 'Hold'} active={isOnHold} tone="warn" onClick={toggleHold} disabled={!isConnected} ariaPressed={isOnHold}>
               {isOnHold ? <PlayIcon /> : <PauseIcon />}
             </ControlButton>
+
+            {/* Row 2 */}
             {canPickAudio ? (
-              <div className="relative col-start-2 flex justify-center">
+              <div className="relative col-start-1 flex justify-center">
                 <ControlButton label="Audio" active={audioMenuOpen} onClick={() => setAudioMenuOpen((v) => !v)}>
                   <HeadsetIcon />
                 </ControlButton>
@@ -405,13 +454,23 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
               </div>
             ) : (
               toggleSpeaker && (
-                <div className="col-start-2 flex justify-center">
+                <div className="col-start-1 flex justify-center">
                   <ControlButton label="Speaker" active={isSpeaker} onClick={toggleSpeaker}>
                     <SpeakerIcon />
                   </ControlButton>
                 </div>
               )
             )}
+            <ControlButton
+              label={recordingActive ? 'Stop recording' : 'Record'}
+              active={recordingActive}
+              tone={recordingActive ? 'danger' : 'default'}
+              onClick={toggleRecording}
+              disabled={!isConnected}
+              ariaPressed={recordingActive}
+            >
+              {recordingActive ? <StopIcon /> : <RecordIcon />}
+            </ControlButton>
             {supportsConference && isActive && (
               <div className="col-start-3 flex justify-center">
                 <ControlButton
@@ -424,30 +483,16 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
                 </ControlButton>
               </div>
             )}
-            {isConnected && callId && (
-              <div className="col-start-4 flex justify-center">
-                <ControlButton
-                  label={recordingActive ? 'Stop recording' : 'Record'}
-                  active={recordingActive}
-                  tone={recordingActive ? 'danger' : 'default'}
-                  onClick={toggleRecording}
-                  disabled={!isConnected}
-                  ariaPressed={recordingActive}
-                >
-                  {recordingActive ? <StopIcon /> : <RecordIcon />}
-                </ControlButton>
-              </div>
-            )}
           </div>
-          {recordingActive && (
-            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 animate-pulse" role="status" aria-live="polite">
-              <div className="bg-rose-500/90 text-white px-4 py-2 rounded-full flex items-center gap-2 shadow-lg">
-                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                <span className="font-mono text-sm">REC {formatDuration(recordingTimer)}</span>
-                {recordingError && <span className="text-xs text-rose-100">{recordingError}</span>}
-              </div>
+
+          {/* Recording error toast inline */}
+          {recordingError && !recordingActive && (
+            <div className="mb-4 text-center text-xs text-rose-200 bg-rose-500/15 border border-rose-400/20 rounded-xl px-3 py-2 max-w-xs mx-auto" role="alert">
+              {recordingError}
             </div>
           )}
+
+          {/* End Call Button - centered, prominent */}
           <div className="flex justify-center">
             <button
               type="button"
@@ -459,10 +504,22 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
               <HangupGlyph className="w-8 h-8" />
             </button>
           </div>
+
+          {/* Expandable Conference Panel */}
           {showConference && supportsConference && isActive && (
             <div className="absolute inset-0 z-20 flex items-end px-4 pb-4" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
               <div className="w-full max-w-sm mx-auto animate-slide-up">
                 <ConferencePanel onClose={() => setShowConference(false)} />
+              </div>
+            </div>
+          )}
+
+          {/* Expandable DTMF Keypad Panel */}
+          {showDialpad && (
+            <div className="absolute inset-0 z-20 flex flex-col" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
+              <div className="flex-1 overflow-hidden" />
+              <div className="animate-slide-up">
+                <InCallKeypad onDigit={handleDialpadDigit} onHide={hideDialpad} digits={dtmfDigits} enableKeyboard className="mx-4 mb-4" />
               </div>
             </div>
           )}

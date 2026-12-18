@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import API from '../api';
 import { formatPhonePretty } from '../utils/phoneFormat';
 import { useToast } from '../context/ToastContext';
 
 const RECORDINGS_POLL_MS = 30_000;
 const AUTO_DL_KEY = 'otodial.rec.autodl';
-const DONE_KEY = 'otodial.rec.done';
 
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -35,15 +35,35 @@ function timeUntil(iso) {
 
 export default function Recordings() {
   const { toast } = useToast();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const [prefs, setPrefs] = useState({ autoRecord: false, disclosure: 'beep' });
   const [recordings, setRecordings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [savingPref, setSavingPref] = useState(false);
+  const [search, setSearch] = useState(searchParams.get('q') || '');
+  const [from, setFrom] = useState(searchParams.get('from') || '');
+  const [to, setTo] = useState(searchParams.get('to') || '');
+
+  // Audio player state
+  const audioElsRef = useRef(new Map()); // callId -> HTMLAudioElement
+  const playingIdRef = useRef(null);
+  const [progress, setProgress] = useState({}); // callId -> { current, duration }
   const pollTimerRef = useRef(null);
   const isMountedRef = useRef(true);
-  const audioRefs = useRef(new Map());
-  const playingIdRef = useRef(null);
+
+  // Highlight/auto-select from URL
+  const urlCallId = searchParams.get('callId');
+
+  const buildQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (search) params.set('q', search);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    return params.toString();
+  }, [search, from, to]);
 
   const fetchPrefs = useCallback(async () => {
     try {
@@ -58,7 +78,8 @@ export default function Recordings() {
 
   const fetchRecordings = useCallback(async () => {
     try {
-      const res = await API.get('/api/recordings');
+      const query = buildQuery();
+      const res = await API.get(`/api/recordings${query ? `?${query}` : ''}`);
       if (res.data?.success && Array.isArray(res.data.recordings)) {
         setRecordings(res.data.recordings);
         setError(null);
@@ -74,7 +95,7 @@ export default function Recordings() {
     } finally {
       if (isMountedRef.current) setLoading(false);
     }
-  }, []);
+  }, [buildQuery]);
 
   const startPolling = useCallback(() => {
     if (pollTimerRef.current) return;
@@ -98,8 +119,12 @@ export default function Recordings() {
     return () => {
       isMountedRef.current = false;
       stopPolling();
-      audioRefs.current.forEach((url) => URL.revokeObjectURL(url));
-      audioRefs.current.clear();
+      audioElsRef.current.forEach((audio) => {
+        audio.pause();
+        audio.src = '';
+        URL.revokeObjectURL(audio.src);
+      });
+      audioElsRef.current.clear();
     };
   }, [fetchPrefs, fetchRecordings, startPolling, stopPolling]);
 
@@ -110,6 +135,18 @@ export default function Recordings() {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [fetchRecordings]);
+
+  // Auto-select recording from URL param
+  useEffect(() => {
+    if (urlCallId) {
+      const rec = recordings.find((r) => r.callId === urlCallId);
+      if (rec) {
+        // Scroll into view if needed
+        const el = document.getElementById(`rec-${urlCallId}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  }, [urlCallId, recordings]);
 
   const savePref = async (patch) => {
     setSavingPref(true);
@@ -137,43 +174,85 @@ export default function Recordings() {
     toast(checked ? 'Auto-download enabled' : 'Auto-download disabled');
   };
 
-  const playRecording = async (rec) => {
-    const existingUrl = audioRefs.current.get(rec.callId);
-    if (existingUrl && playingIdRef.current === rec.callId) {
-      const audio = new Audio(existingUrl);
-      audio.play().catch(() => {});
+  // Audio player functions
+  const ensureAudioEl = useCallback((callId, url) => {
+    let audio = audioElsRef.current.get(callId);
+    if (!audio) {
+      audio = new Audio(url);
+      audio.preload = 'metadata';
+      audio.addEventListener('timeupdate', () => {
+        setProgress((prev) => ({
+          ...prev,
+          [callId]: { current: audio.currentTime, duration: audio.duration || 0 }
+        }));
+      });
+      audio.addEventListener('loadedmetadata', () => {
+        setProgress((prev) => ({
+          ...prev,
+          [callId]: { current: 0, duration: audio.duration || 0 }
+        }));
+      });
+      audio.addEventListener('ended', () => {
+        if (playingIdRef.current === callId) {
+          playingIdRef.current = null;
+          setProgress((prev) => ({ ...prev, [callId]: { ...prev[callId], current: 0 } }));
+        }
+      });
+      audio.addEventListener('error', () => {
+        toast('Playback error', 'error');
+        if (playingIdRef.current === callId) playingIdRef.current = null;
+      });
+      audioElsRef.current.set(callId, audio);
+    }
+    return audio;
+  }, [toast]);
+
+  const playRecording = useCallback(async (rec) => {
+    const existingAudio = audioElsRef.current.get(rec.callId);
+    if (existingAudio && playingIdRef.current === rec.callId) {
+      // Resume
+      existingAudio.play().catch(() => {});
       return;
     }
+
+    // Pause any other playing
     if (playingIdRef.current && playingIdRef.current !== rec.callId) {
-      const prevAudio = new Audio(audioRefs.current.get(playingIdRef.current));
-      prevAudio.pause();
+      const prevAudio = audioElsRef.current.get(playingIdRef.current);
+      if (prevAudio) {
+        prevAudio.pause();
+      }
     }
+
     try {
       const res = await API.get(`/api/recordings/${encodeURIComponent(rec.callId)}/audio`, { responseType: 'blob' });
       const blob = res.data;
       const url = URL.createObjectURL(blob);
-      audioRefs.current.set(rec.callId, url);
+      const audio = ensureAudioEl(rec.callId, url);
       playingIdRef.current = rec.callId;
-      const audio = new Audio(url);
-      audio.play().catch(() => {});
-      audio.onended = () => {
-        if (playingIdRef.current === rec.callId) playingIdRef.current = null;
-      };
+      audio.currentTime = progress[rec.callId]?.current || 0;
+      await audio.play();
     } catch {
       toast('Failed to play recording', 'error');
     }
-  };
+  }, [ensureAudioEl, progress, toast]);
 
-  const pauseRecording = (callId) => {
-    const url = audioRefs.current.get(callId);
-    if (url) {
-      const audio = new Audio(url);
+  const pauseRecording = useCallback((callId) => {
+    const audio = audioElsRef.current.get(callId);
+    if (audio) {
       audio.pause();
-      playingIdRef.current = null;
+      if (playingIdRef.current === callId) playingIdRef.current = null;
     }
-  };
+  }, []);
 
-  const downloadRecording = async (rec) => {
+  const seekRecording = useCallback((callId, time) => {
+    const audio = audioElsRef.current.get(callId);
+    if (audio) {
+      audio.currentTime = time;
+      setProgress((prev) => ({ ...prev, [callId]: { ...prev[callId], current: time } }));
+    }
+  }, []);
+
+  const downloadRecording = useCallback(async (rec) => {
     try {
       const res = await API.get(`/api/recordings/${encodeURIComponent(rec.callId)}/audio`, { responseType: 'blob' });
       const blob = res.data;
@@ -197,17 +276,42 @@ export default function Recordings() {
         toast('Download failed', 'error');
       }
     }
-  };
+  }, [toast]);
 
-  const deleteRecording = async (rec) => {
+  const deleteRecording = useCallback(async (rec) => {
     if (!window.confirm(`Delete recording from ${formatPhonePretty(rec.number)}? This cannot be undone.`)) return;
     try {
       await API.delete(`/api/recordings/${encodeURIComponent(rec.callId)}`);
+      // Clean up audio element if exists
+      const audio = audioElsRef.current.get(rec.callId);
+      if (audio) {
+        audio.pause();
+        audio.src = '';
+        URL.revokeObjectURL(audio.src);
+        audioElsRef.current.delete(rec.callId);
+      }
+      if (playingIdRef.current === rec.callId) playingIdRef.current = null;
       setRecordings((prev) => prev.filter((r) => r.callId !== rec.callId));
       toast('Recording deleted');
     } catch {
       toast('Failed to delete', 'error');
     }
+  }, [toast]);
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    const params = new URLSearchParams();
+    if (search) params.set('q', search);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    // Preserve callId if present
+    if (urlCallId) params.set('callId', urlCallId);
+    setSearchParams(params, { replace: true });
+    fetchRecordings();
+  };
+
+  const handleRefresh = () => {
+    fetchRecordings();
   };
 
   const statusBadge = (status) => (
@@ -221,6 +325,13 @@ export default function Recordings() {
   ) : (
     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l4 4m0 0l-4 4m4-4h14" /></svg>
   );
+
+  const formatTime = (sec) => {
+    if (!sec || isNaN(sec)) return '0:00';
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = Math.floor(sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
 
   return (
     <div className="p-4 lg:p-6 space-y-6 max-w-5xl mx-auto">
@@ -291,6 +402,60 @@ export default function Recordings() {
         </div>
       </div>
 
+      {/* Filters */}
+      <form onSubmit={handleSearchSubmit} className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 p-4 lg:p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="flex-1">
+            <label htmlFor="search" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Search</label>
+            <input
+              id="search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Number or contact name…"
+              className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+            />
+          </div>
+          <div className="flex gap-2">
+            <div>
+              <label htmlFor="from" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From</label>
+              <input
+                id="from"
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              />
+            </div>
+            <div>
+              <label htmlFor="to" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To</label>
+              <input
+                id="to"
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors self-end"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={loading}
+            className="px-4 py-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors self-end flex items-center gap-2"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+            Refresh
+          </button>
+        </div>
+      </form>
+
       {/* Recordings List */}
       <div className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden">
         {loading ? (
@@ -306,7 +471,11 @@ export default function Recordings() {
         ) : (
           <div className="divide-y divide-gray-200 dark:divide-slate-700">
             {recordings.map((rec) => (
-              <div key={rec.callId} className="p-4 lg:p-5 hover:bg-gray-50 dark:hover:bg-slate-700/50 transition-colors">
+              <div
+                key={rec.callId}
+                id={`rec-${rec.callId}`}
+                className={`p-4 lg:p-5 hover:bg-gray-50 dark:hover:bg-slate-700/50 transition-colors ${urlCallId === rec.callId ? 'bg-indigo-50 dark:bg-indigo-900/20' : ''}`}
+              >
                 <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center flex-shrink-0 text-indigo-600 dark:text-indigo-400">
@@ -314,7 +483,7 @@ export default function Recordings() {
                     </div>
                     <div className="min-w-0">
                       <p className="font-medium text-gray-900 dark:text-white truncate">{formatPhonePretty(rec.number)}</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2">
+                      <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-2 flex-wrap">
                         <span className="capitalize">{rec.direction}</span>
                         <span>·</span>
                         <span>{formatDateTime(rec.createdAt)}</span>
@@ -332,24 +501,45 @@ export default function Recordings() {
                     </span>
                     {rec.status === 'ready' && (
                       <>
-                        <button
-                          onClick={() => playRecording(rec)}
-                          disabled={playingIdRef.current === rec.callId}
-                          className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
-                          aria-label="Play"
-                          title="Play"
-                        >
-                          <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-                        </button>
-                        <button
-                          onClick={() => pauseRecording(rec.callId)}
-                          disabled={playingIdRef.current !== rec.callId}
-                          className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
-                          aria-label="Pause"
-                          title="Pause"
-                        >
-                          <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
-                        </button>
+                        {/* Inline Audio Player */}
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => playRecording(rec)}
+                            disabled={playingIdRef.current === rec.callId}
+                            className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+                            aria-label={playingIdRef.current === rec.callId ? 'Playing' : 'Play'}
+                            title={playingIdRef.current === rec.callId ? 'Playing' : 'Play'}
+                          >
+                            {playingIdRef.current === rec.callId ? (
+                              <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
+                            ) : (
+                              <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => pauseRecording(rec.callId)}
+                            disabled={playingIdRef.current !== rec.callId}
+                            className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50 hidden"
+                            aria-label="Pause"
+                            title="Pause"
+                          >
+                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
+                          </button>
+                          <div className="flex-1 max-w-xs min-w-0">
+                            <input
+                              type="range"
+                              min="0"
+                              max={progress[rec.callId]?.duration || 100}
+                              value={progress[rec.callId]?.current || 0}
+                              onChange={(e) => seekRecording(rec.callId, parseFloat(e.target.value))}
+                              className="w-full h-1.5 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none accent-indigo-600 cursor-pointer"
+                              aria-label="Seek"
+                            />
+                          </div>
+                          <span className="text-xs font-mono text-gray-500 dark:text-gray-400 w-20 text-right">
+                            {formatTime(progress[rec.callId]?.current)} / {formatTime(progress[rec.callId]?.duration)}
+                          </span>
+                        </div>
                         <button
                           onClick={() => downloadRecording(rec)}
                           className="p-2 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -358,6 +548,16 @@ export default function Recordings() {
                         >
                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
                         </button>
+                        {rec.hasTranscript && (
+                          <a
+                            href={`/transcripts?callId=${rec.callId}`}
+                            className="p-2 rounded-lg text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                            aria-label="View Transcript"
+                            title="View Transcript"
+                          >
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                          </a>
+                        )}
                       </>
                     )}
                     <button

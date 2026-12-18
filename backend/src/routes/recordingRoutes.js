@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import express from "express";
 import recordingService from "../services/recordingService.js";
+import Call from "../models/Call.js";
+import User from "../models/User.js";
 
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const OBJECT_ID_RE = /^[a-f0-9]{24}$/i;
 
 function validateId(id, res) {
   if (!ID_RE.test(String(id || ""))) {
@@ -12,20 +15,43 @@ function validateId(id, res) {
   return true;
 }
 
-export function createRecordingRouter({ CallModel, UserModel, service = recordingService } = {}) {
+export function createRecordingRouter({ CallModel = Call, UserModel = User, service = recordingService } = {}) {
   const router = express.Router();
 
-  async function loadOwnedCall(req, res, callId) {
+  async function loadOwnedCall(req, res, callId, { allowActiveFallback = false } = {}) {
     const uid = req.user?._id || req.user?.id;
     if (!uid) {
       res.status(401).json({ success: false, message: "Unauthorized" });
       return null;
     }
     let call = null;
-    try {
+    if (OBJECT_ID_RE.test(callId)) {
       call = await CallModel.findOne({ _id: callId, user: uid }).select("_id user fsCallUuid callAnsweredAt callEndedAt status direction fromNumber toNumber phoneNumber userRecording").lean();
-    } catch (e) {
-      if (e?.name !== "CastError") throw e;
+    }
+    if (!call) {
+      call = await CallModel.findOne({
+        user: uid,
+        $or: [
+          { fsCallUuid: callId },
+          { fsBLegUuid: callId },
+          { webrtcRtcCallId: callId },
+          { webrtcLocalCallId: callId },
+          { telnyxCallControlId: callId },
+          { telnyxCallSessionId: callId },
+        ],
+      }).select("_id user fsCallUuid callAnsweredAt callEndedAt status direction fromNumber toNumber phoneNumber userRecording").lean();
+    }
+    if (!call && allowActiveFallback) {
+      const fourHoursAgo = new Date(Date.now() - 4 * 3600 * 1000);
+      call = await CallModel.findOne({
+        user: uid,
+        callEndedAt: null,
+        status: { $in: ["answered", "in-progress", "ringing", "dialing", "early-media"] },
+        createdAt: { $gte: fourHoursAgo },
+      })
+        .sort({ createdAt: -1 })
+        .select("_id user fsCallUuid callAnsweredAt callEndedAt status direction fromNumber toNumber phoneNumber userRecording")
+        .lean();
     }
     if (!call) {
       res.status(404).json({ success: false, message: "Call not found" });
@@ -65,12 +91,12 @@ export function createRecordingRouter({ CallModel, UserModel, service = recordin
       if (process.env.CALL_RECORDING_ENABLED !== "true") {
         return res.status(503).json({ success: false, message: "Recording disabled on server" });
       }
-      const call = await loadOwnedCall(req, res, callId);
+      const call = await loadOwnedCall(req, res, callId, { allowActiveFallback: true });
       if (!call) return;
       if (call.callEndedAt) {
         return res.status(409).json({ success: false, message: "Call already ended" });
       }
-      const callDoc = await CallModel.findById(callId);
+      const callDoc = await CallModel.findById(call._id);
       if (!callDoc) return res.status(404).json({ success: false, message: "Call not found" });
       await service.start(callDoc);
       res.json({ success: true, active: true });
@@ -84,9 +110,9 @@ export function createRecordingRouter({ CallModel, UserModel, service = recordin
     try {
       const callId = String(req.params.callId || "");
       if (!validateId(callId, res)) return;
-      const call = await loadOwnedCall(req, res, callId);
+      const call = await loadOwnedCall(req, res, callId, { allowActiveFallback: true });
       if (!call) return;
-      const callDoc = await CallModel.findById(callId);
+      const callDoc = await CallModel.findById(call._id);
       if (!callDoc) return res.status(404).json({ success: false, message: "Call not found" });
       await service.stop(callDoc);
       res.json({ success: true, active: false });
@@ -100,12 +126,12 @@ export function createRecordingRouter({ CallModel, UserModel, service = recordin
     try {
       const callId = String(req.params.callId || "");
       if (!validateId(callId, res)) return;
-      const call = await loadOwnedCall(req, res, callId);
+      const call = await loadOwnedCall(req, res, callId, { allowActiveFallback: true });
       if (!call) return;
       const ur = call.userRecording || { requested: false, segments: [] };
       const active = ur.requested && ur.segments.some((s) => !s.end);
       const startedAt = ur.segments.length ? ur.segments[0].start : null;
-      res.json({ success: true, active, startedAt: startedAt ? new Date(startedAt).toISOString() : null });
+      res.json({ success: true, active, startedAt: startedAt ? new Date(startedAt).toISOString() : null, callId: String(call._id) });
     } catch (e) {
       console.error("[recordings]", e?.message || e);
       res.status(500).json({ success: false, message: "Failed to get recording state" });
@@ -190,7 +216,7 @@ export function createRecordingRouter({ CallModel, UserModel, service = recordin
       if (!uid) return res.status(401).json({ success: false, message: "Unauthorized" });
       const call = await CallModel.findOne({ _id: callId, user: uid }).select("_id").lean();
       if (!call) return res.status(404).json({ success: false, message: "Call not found" });
-      await service.remove(uid, callId, "delivered");
+      await service.remove(uid, callId, "delivered", { CallModel });
       res.json({ success: true, deleted: true });
     } catch (e) {
       console.error("[recordings]", e?.message || e);
@@ -206,7 +232,7 @@ export function createRecordingRouter({ CallModel, UserModel, service = recordin
       if (!uid) return res.status(401).json({ success: false, message: "Unauthorized" });
       const call = await CallModel.findOne({ _id: callId, user: uid }).select("_id").lean();
       if (!call) return res.status(404).json({ success: false, message: "Call not found" });
-      await service.remove(uid, callId, "discarded");
+      await service.remove(uid, callId, "discarded", { CallModel });
       res.json({ success: true, deleted: true });
     } catch (e) {
       console.error("[recordings]", e?.message || e);

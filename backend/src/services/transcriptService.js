@@ -188,6 +188,134 @@ export function createTranscriptService(opts = {}) {
     return "uuid_record " + u + " start " + recordingFsPath(callId);
   }
 
+  // --- New functions ---
+
+  async function waitForStableFile(filePath, { maxWaitMs = 15000, pollMs = 500 } = {}) {
+    const start = Date.now();
+    let lastSize = -1;
+    let stableCount = 0;
+    while (Date.now() - start < maxWaitMs) {
+      try {
+        const stat = await fsp.stat(filePath);
+        if (stat.size > 44) {
+          if (stat.size === lastSize) {
+            stableCount++;
+            if (stableCount >= 2) return true;
+          } else {
+            stableCount = 0;
+            lastSize = stat.size;
+          }
+        }
+      } catch (e) {
+        if (e.code !== "ENOENT") throw e;
+      }
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+    return false;
+  }
+
+  async function enqueueTranscriptionAfterWait({ ownerId, callId, maxWaitMs = 20000 }) {
+    const audioPath = recordingHostPath(callId);
+    const ok = await waitForStableFile(audioPath, { maxWaitMs });
+    if (!ok) return { status: "not_found" };
+    let attempts = 0;
+    while (attempts < 3) {
+      const res = await enqueueTranscription({ ownerId, callId });
+      if (res.status !== "busy") return res;
+      attempts++;
+      if (attempts < 3) await new Promise((r) => setTimeout(r, 3000));
+    }
+    return { status: "busy" };
+  }
+
+  async function listTranscripts(ownerId, { CallModel, recordingDir = process.env.USER_RECORDING_DIR || "/var/lib/otodial/user-recordings", q = "", from = "", to = "" } = {}) {
+    const o = safeSegment(ownerId);
+    const dir = path.join(transcriptDir, o);
+    let files = [];
+    try {
+      files = await fsp.readdir(dir);
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+      return [];
+    }
+    const jsonFiles = files.filter((f) => f.endsWith(".json") && !f.endsWith(".error.json"));
+    const callIds = jsonFiles.map((f) => f.slice(0, -5));
+    const validIds = callIds.filter((id) => ID_RE.test(id));
+    let callsMap = new Map();
+    if (CallModel && validIds.length) {
+      const calls = await CallModel.find({ _id: { $in: validIds }, user: ownerId })
+        .select("_id direction fromNumber toNumber phoneNumber contactName duration callAnsweredAt createdAt userRecording")
+        .lean();
+      for (const c of calls) callsMap.set(String(c._id), c);
+    }
+    const results = [];
+    for (const callId of validIds) {
+      const tp = transcriptPath(o, callId);
+      let doc;
+      try {
+        doc = JSON.parse(await fsp.readFile(tp, "utf8"));
+      } catch (e) {
+        continue;
+      }
+      const call = callsMap.get(callId);
+      const number = call
+        ? call.direction === "inbound"
+          ? call.fromNumber || call.phoneNumber
+          : call.toNumber || call.phoneNumber
+        : null;
+      const direction = call?.direction || null;
+      const contactName = call?.contactName || null;
+      const recordingFile = path.join(recordingDir, o, safeSegment(callId) + ".opus");
+      const hasRecording = (await exists(recordingFile)) || call?.userRecording?.status === "ready";
+      const item = {
+        callId,
+        ownerId: o,
+        createdAt: doc.createdAt,
+        language: doc.language,
+        durationSec: doc.durationSec,
+        text: doc.text,
+        excerpt: doc.text.slice(0, 180),
+        segmentsCount: doc.segments?.length || 0,
+        segments: doc.segments,
+        number,
+        direction,
+        contactName,
+        hasRecording,
+      };
+      results.push(item);
+    }
+    // Filter by q, from, to
+    let filtered = results;
+    if (q) {
+      const qq = q.toLowerCase();
+      filtered = filtered.filter(
+        (r) =>
+          (r.text && r.text.toLowerCase().includes(qq)) ||
+          (r.number && r.number.toLowerCase().includes(qq)) ||
+          (r.contactName && r.contactName.toLowerCase().includes(qq)) ||
+          r.callId.toLowerCase().includes(qq)
+      );
+    }
+    if (from) {
+      const fromDate = new Date(from);
+      if (!isNaN(fromDate)) filtered = filtered.filter((r) => new Date(r.createdAt) >= fromDate);
+    }
+    if (to) {
+      const toDate = new Date(to);
+      if (!isNaN(toDate)) filtered = filtered.filter((r) => new Date(r.createdAt) <= toDate);
+    }
+    filtered.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return filtered;
+  }
+
+  async function deleteTranscript(ownerId, callId) {
+    const o = safeSegment(ownerId);
+    const c = safeSegment(callId);
+    await fsp.rm(transcriptPath(o, c), { force: true });
+    await fsp.rm(errorPath(o, c), { force: true });
+    return { success: true, deleted: true };
+  }
+
   return {
     readTranscript,
     writeTranscript,
@@ -200,6 +328,11 @@ export function createTranscriptService(opts = {}) {
     whenIdle,
     _queueState: () => ({ queued: queue.length, running: running ? 1 : 0, maxConcurrent: 1 }),
     setBeforeRecordingDelete,
+    // new exports
+    waitForStableFile,
+    enqueueTranscriptionAfterWait,
+    listTranscripts,
+    deleteTranscript,
   };
 }
 
@@ -214,5 +347,9 @@ export const {
   startRecordingCommand,
   isRecordingEnabled,
   whenIdle,
+  waitForStableFile,
+  enqueueTranscriptionAfterWait,
+  listTranscripts,
+  deleteTranscript,
 } = defaultService;
 export default defaultService;

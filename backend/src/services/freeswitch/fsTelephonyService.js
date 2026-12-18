@@ -355,17 +355,26 @@ async function withLockRetry(label, fn, tries = 6) {
 }
 
 async function finalize(callId, ev, { direction, did }) {
-  if (transcriptService.isRecordingEnabled() && callId) {
-    const t = setTimeout(() => {
-      Call.findById(callId).select("user").lean()
-        .then((c) => c?.user && transcriptService.enqueueTranscription({ ownerId: String(c.user), callId: String(callId) }))
-        .catch((e) => warn("transcript enqueue failed", { error: e?.message }));
-    }, 4000);
-    t.unref?.();
-  }
   let call = await Call.findById(callId);
   if (!call) return;
   if (isTerminalStatus(call.status)) return;
+  if (transcriptService.isRecordingEnabled() && callId) {
+    const uuids = [call.fsCallUuid, call.fsBLegUuid].filter(Boolean);
+    for (const u of uuids) {
+      fsApi(`uuid_record ${u} stop all`).catch(() => {});
+    }
+    if (call.userRecording?.requested && call.userRecording.segments?.some((s) => !s.end)) {
+      recordingService.stop(call).catch((e) => warn("recording stop on finalize failed", { error: e?.message }));
+    }
+    const ownerId = call.user ? String(call.user) : null;
+    if (ownerId) {
+      const t = setTimeout(() => {
+        transcriptService.enqueueTranscriptionAfterWait({ ownerId, callId: String(callId), maxWaitMs: 20000 })
+          .catch((e) => warn("transcript enqueue failed", { error: e?.message }));
+      }, 1500);
+      t.unref?.();
+    }
+  }
   const at = evDate(ev);
   const answered = Boolean(call.callAnsweredAt);
   const billsec = answered ? Math.max(0, Number(v(ev, "billsec") || 0)) : 0;

@@ -33,6 +33,7 @@ import {
   IdentityVerification,
   Support,
   Recordings,
+  Transcripts,
   Contact,
   Privacy,
   Terms,
@@ -357,6 +358,18 @@ export default function AppShell() {
               <DashboardLayout>
                 <FeatureProtectedRoute feature="voice">
                   <Recordings />
+                </FeatureProtectedRoute>
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/transcripts"
+          element={
+            <ProtectedRoute>
+              <DashboardLayout>
+                <FeatureProtectedRoute feature="voice">
+                  <Transcripts />
                 </FeatureProtectedRoute>
               </DashboardLayout>
             </ProtectedRoute>

@@ -34,6 +34,7 @@ export default function RecordingAutoDownloader() {
 
   useEffect(() => {
     setMounted(true);
+    // Gate entire polling effect when auto-download is disabled
     if (localStorage.getItem(AUTO_DL_KEY) === '0') return;
 
     const runPass = async () => {
@@ -54,44 +55,72 @@ export default function RecordingAutoDownloader() {
         );
 
         for (const rec of readyItems) {
+          // Check gate before each item
           if (localStorage.getItem(AUTO_DL_KEY) === '0') break;
-          try {
-            const audioRes = await API.get(`/api/recordings/${encodeURIComponent(rec.callId)}/audio`, { responseType: 'blob' });
-            const blob = audioRes.data;
-            const url = URL.createObjectURL(blob);
-            const filename = audioRes.headers?.['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || `otodial-${rec.number.replace(/\D/g, '')}-${new Date(rec.createdAt).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.opus`;
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
 
-            await API.post(`/api/recordings/${encodeURIComponent(rec.callId)}/ack`);
-            done.add(rec.callId);
-            saveDoneSet(done);
+          let itemBackoff = 1;
+          let success = false;
 
-            await new Promise((r) => setTimeout(r, DOWNLOAD_GAP_MS));
-          } catch (err) {
-            if (err.response?.status === 401) {
-              localStorage.setItem(AUTO_DL_KEY, '0');
-              break;
-            }
-            if (err.response?.status === 404) {
+          while (!success && localStorage.getItem(AUTO_DL_KEY) !== '0') {
+            try {
+              const audioRes = await API.get(`/api/recordings/${encodeURIComponent(rec.callId)}/audio`, { responseType: 'blob' });
+              const blob = audioRes.data;
+
+              // Only proceed if blob is valid and has size > 0
+              if (!blob || blob.size === 0) {
+                throw new Error('Empty blob');
+              }
+
+              const url = URL.createObjectURL(blob);
+              const filename = audioRes.headers?.['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || `otodial-${rec.number.replace(/\D/g, '')}-${new Date(rec.createdAt).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.opus`;
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = filename;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              URL.revokeObjectURL(url);
+
+              // Ack only after blob fully fetched and download triggered
+              await API.post(`/api/recordings/${encodeURIComponent(rec.callId)}/ack`);
               done.add(rec.callId);
               saveDoneSet(done);
+
+              success = true;
+              itemBackoff = 1;
+            } catch (err) {
+              if (err.response?.status === 401) {
+                localStorage.setItem(AUTO_DL_KEY, '0');
+                toast('Auto-download disabled: session expired', 'error');
+                break;
+              }
+              if (err.response?.status === 404) {
+                // Recording already gone, mark as done
+                done.add(rec.callId);
+                saveDoneSet(done);
+                success = true;
+                break;
+              }
+              // Per-item backoff, don't stall other recordings
+              await new Promise((r) => setTimeout(r, 5_000 * itemBackoff));
+              itemBackoff = Math.min(itemBackoff + 1, 5);
             }
-            // back off on other errors
-            await new Promise((r) => setTimeout(r, 5_000 * backoffRef.current));
-            backoffRef.current = Math.min(backoffRef.current + 1, 5);
+          }
+
+          // Gap between downloads
+          if (localStorage.getItem(AUTO_DL_KEY) !== '0') {
+            await new Promise((r) => setTimeout(r, DOWNLOAD_GAP_MS));
           }
         }
         backoffRef.current = 1;
       } catch (err) {
         if (err.response?.status === 401) {
           localStorage.setItem(AUTO_DL_KEY, '0');
+          toast('Auto-download disabled: session expired', 'error');
         }
+        // Global backoff on list fetch failure
+        await new Promise((r) => setTimeout(r, 5_000 * backoffRef.current));
+        backoffRef.current = Math.min(backoffRef.current + 1, 5);
       } finally {
         runningRef.current = false;
       }
@@ -115,6 +144,7 @@ export default function RecordingAutoDownloader() {
 
   if (!mounted) return null;
 
+  // Don't render UI when auto-download is disabled
   const autoDownload = localStorage.getItem(AUTO_DL_KEY) !== '0';
   if (!autoDownload) return null;
 
