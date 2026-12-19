@@ -21,7 +21,8 @@ import { formatPhonePretty, samePhone, toDialE164 } from '../utils/phoneFormat';
 import { notifyContactsChanged, primeContactDirectory } from '../utils/contactDirectory';
 import { BOOTSTRAP_PENDING_USER_ID } from '../context/AppStateContext';
 import TranscriptModal from '../components/TranscriptModal';
-import { FileText as FileTextIcon } from 'lucide-react';
+import CallHistoryMediaModal from '../components/CallHistoryMediaModal';
+import { FileText as FileTextIcon, Volume2 as Volume2Icon } from 'lucide-react';
 
 /** Missed = inbound that never connected. Failed = outbound that never connected. */
 const MISSED_STATUSES = new Set(['no-answer', 'no_answer', 'missed', 'canceled', 'cancelled', 'busy', 'failed', 'rejected']);
@@ -367,6 +368,7 @@ function Recents() {
   const [deleteCallHistoryConfirm, setDeleteCallHistoryConfirm] = useState(false);
   const [deleteCallTarget, setDeleteCallTarget] = useState(null); // single call id or null
   const [transcriptTarget, setTranscriptTarget] = useState(null);
+  const [mediaTarget, setMediaTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   // Contacts (synced with backend, visible on mobile + desktop)
   const [contacts, setContacts] = useState([]);
@@ -1947,7 +1949,8 @@ function Recents() {
                           >
                             <PlusIcon className="w-4 h-4" />
                           </button>
-                          <button type="button" title="Transcript" aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className="p-2 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700 transition-colors"><FileTextIcon className="w-4 h-4" /></button>
+                          <button type="button" title={item.hasRecording ? 'Play / download recording' : 'Recording'} aria-label="Call recording" onClick={(e) => { e.stopPropagation(); setMediaTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasRecording ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300 hover:bg-indigo-100' : 'text-gray-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-700'}`}><Volume2Icon className="w-3.5 h-3.5" />{item.hasRecording ? <span>Rec</span> : null}</button>
+                          <button type="button" title={item.hasTranscript ? 'View transcript' : 'Transcript'} aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasTranscript ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300 hover:bg-blue-100' : 'text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700'}`}><FileTextIcon className="w-3.5 h-3.5" />{item.hasTranscript ? <span>Text</span> : null}</button>
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteCallTarget(item.id); }}
                             disabled={deleting}
@@ -2615,7 +2618,8 @@ function Recents() {
                               Save
                             </button>
                           )}
-                          <button type="button" title="Transcript" aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className="p-2 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700 transition-colors"><FileTextIcon className="w-4 h-4" /></button>
+                          <button type="button" title={item.hasRecording ? 'Play / download recording' : 'Recording'} aria-label="Call recording" onClick={(e) => { e.stopPropagation(); setMediaTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasRecording ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300 hover:bg-indigo-100' : 'text-gray-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-700'}`}><Volume2Icon className="w-3.5 h-3.5" />{item.hasRecording ? <span>Rec</span> : null}</button>
+                          <button type="button" title={item.hasTranscript ? 'View transcript' : 'Transcript'} aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasTranscript ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300 hover:bg-blue-100' : 'text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700'}`}><FileTextIcon className="w-3.5 h-3.5" />{item.hasTranscript ? <span>Text</span> : null}</button>
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteCallTarget(item.id); }}
                             disabled={deleting}
@@ -2702,6 +2706,7 @@ function Recents() {
 
       {/* Delete single call confirmation */}
       {transcriptTarget && (<TranscriptModal open callId={transcriptTarget.id} title={transcriptTarget.phoneNumber || transcriptTarget.number || transcriptTarget.to || transcriptTarget.from || 'Call transcript'} onClose={() => setTranscriptTarget(null)} />)}
+      {mediaTarget && (<CallHistoryMediaModal open call={mediaTarget} title={mediaTarget.phoneNumber || mediaTarget.number || mediaTarget.to || mediaTarget.from || 'Call recording'} onClose={() => setMediaTarget(null)} onOpenTranscript={(c) => setTranscriptTarget(c)} />)}
       {deleteCallTarget && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => !deleting && setDeleteCallTarget(null)}>
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl max-w-md w-full p-6" onClick={(e) => e.stopPropagation()}>

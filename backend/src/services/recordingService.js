@@ -29,8 +29,8 @@ export function createRecordingService(opts = {}) {
   const opusBitrate = opts.opusBitrate || process.env.RECORDING_OPUS_BITRATE || "24k";
   const execFileImpl = opts.execFileImpl || nodeExecFile;
   const useNice = opts.useNice ?? (process.platform !== "win32");
-  const CallModel = opts.CallModel || Call;
-  const UserModel = opts.UserModel || User;
+  const DefaultCallModel = opts.CallModel || Call;
+  const DefaultUserModel = opts.UserModel || User;
 
   let cleanupTimer = null;
   let cleanupRunning = false;
@@ -67,8 +67,9 @@ export function createRecordingService(opts = {}) {
     await atomicWrite(sidecarPath(ownerId, callId), data);
   }
 
-  async function getPreferences(UserModel, userId) {
-    const user = await UserModel.findById(userId).select("recordingPrefs").lean();
+  async function getPreferences(UserModel = DefaultUserModel, userId) {
+    const UModel = UserModel || DefaultUserModel;
+    const user = await UModel.findById(userId).select("recordingPrefs").lean();
     const prefs = user?.recordingPrefs || {};
     return {
       autoRecord: Boolean(prefs.autoRecord),
@@ -76,12 +77,13 @@ export function createRecordingService(opts = {}) {
     };
   }
 
-  async function setPreferences(UserModel, userId, body) {
+  async function setPreferences(UserModel = DefaultUserModel, userId, body) {
+    const UModel = UserModel || DefaultUserModel;
     const update = {};
     if (typeof body.autoRecord === "boolean") update["recordingPrefs.autoRecord"] = body.autoRecord;
     if (body.disclosure === "beep" || body.disclosure === "none") update["recordingPrefs.disclosure"] = body.disclosure;
-    await UserModel.updateOne({ _id: userId }, { $set: update });
-    return getPreferences(UserModel, userId);
+    await UModel.updateOne({ _id: userId }, { $set: update });
+    return getPreferences(UModel, userId);
   }
 
   function beepIfNeeded(callDoc, prefs) {
@@ -104,7 +106,7 @@ export function createRecordingService(opts = {}) {
     await callDoc.save();
     let prefs = { disclosure: "beep" };
     try {
-      if (callDoc.user) prefs = await getPreferences(UserModel, callDoc.user?._id || callDoc.user);
+      if (callDoc.user) prefs = await getPreferences(DefaultUserModel, callDoc.user?._id || callDoc.user);
     } catch {
       /* default to beep (safer for consent) */
     }
@@ -124,7 +126,7 @@ export function createRecordingService(opts = {}) {
     await callDoc.save();
   }
 
-  async function onCallAnswered({ callId, userId, fsUuid, at }, CallModel = Call, UserModel = User) {
+  async function onCallAnswered({ callId, userId, fsUuid, at }, CallModel = DefaultCallModel, UserModel = DefaultUserModel) {
     try {
       const call = await CallModel.findById(callId).select("userRecording fsCallUuid").lean();
       if (!call) return;
@@ -142,11 +144,11 @@ export function createRecordingService(opts = {}) {
   }
 
   async function encodeForCall({ ownerId, callId, wavPath }, { CallModel, encoder } = {}) {
-    const Call = CallModel || Call;
-    const call = await Call.findById(callId).select("userRecording callAnsweredAt callEndedAt direction fromNumber toNumber phoneNumber contactName").lean();
+    const Model = CallModel || DefaultCallModel;
+    const call = await Model.findById(callId).select("userRecording callAnsweredAt callEndedAt direction fromNumber toNumber phoneNumber contactName").lean();
     if (!call) return { skipped: true, reason: "call_not_found" };
     if (!call.callAnsweredAt) {
-      await Call.updateOne({ _id: callId }, { $set: { "userRecording.status": "failed" } });
+      await Model.updateOne({ _id: callId }, { $set: { "userRecording.status": "failed" } });
       return { skipped: true, reason: "not_answered" };
     }
     if (!call.userRecording?.requested || !call.userRecording?.segments?.length) {
@@ -177,7 +179,7 @@ export function createRecordingService(opts = {}) {
       .filter((s) => s.end > s.start);
 
     if (offsets.length === 0) {
-      await Call.updateOne({ _id: callId }, { $set: { "userRecording.status": "failed" } });
+      await Model.updateOne({ _id: callId }, { $set: { "userRecording.status": "failed" } });
       return { skipped: true, reason: "no_valid_segments" };
     }
 
@@ -247,7 +249,7 @@ export function createRecordingService(opts = {}) {
         readyAt: readyAt.toISOString(),
         expiresAt: expiresAt.toISOString(),
       });
-      await Call.updateOne(
+      await Model.updateOne(
         { _id: callId },
         {
           $set: {
@@ -262,14 +264,14 @@ export function createRecordingService(opts = {}) {
       return { success: true, path: outPath, size: stat.size, durationSec };
     } catch (e) {
       await fsp.rm(tmpOut, { force: true }).catch(() => {});
-      await Call.updateOne({ _id: callId }, { $set: { "userRecording.status": "failed" } }).catch(() => {});
+      await Model.updateOne({ _id: callId }, { $set: { "userRecording.status": "failed" } }).catch(() => {});
       console.error("[recording] encodeForCall failed", { callId, error: e?.message });
       throw e;
     }
   }
 
   async function list(ownerId, { CallModel } = {}) {
-    const Call = CallModel || Call;
+    const Model = CallModel || DefaultCallModel;
     const dir = userDir(ownerId);
     const results = [];
 
@@ -306,7 +308,7 @@ export function createRecordingService(opts = {}) {
     }
 
     const twelveHoursAgo = new Date(Date.now() - 12 * 3600 * 1000);
-    const processingCalls = await Call.find({
+    const processingCalls = await Model.find({
       user: ownerId,
       "userRecording.status": "processing",
       createdAt: { $gte: twelveHoursAgo },
@@ -360,7 +362,7 @@ export function createRecordingService(opts = {}) {
     const sp = sidecarPath(ownerId, callId);
     await fsp.rm(op, { force: true });
     await fsp.rm(sp, { force: true });
-    const Model = (callModelArg && callModelArg.CallModel) ? callModelArg.CallModel : (callModelArg || InjectedCallModel || Call);
+    const Model = (callModelArg && callModelArg.CallModel) ? callModelArg.CallModel : (callModelArg || DefaultCallModel);
     const status = reason === "delivered" ? "delivered" : "discarded";
     await Model.updateOne(
       { _id: callId, user: ownerId },
@@ -370,7 +372,7 @@ export function createRecordingService(opts = {}) {
   }
 
   async function cleanupExpired(callModelArg) {
-    const CallModel = (callModelArg && callModelArg.CallModel) ? callModelArg.CallModel : (callModelArg || InjectedCallModel || Call);
+    const CleanupCallModel = (callModelArg && callModelArg.CallModel) ? callModelArg.CallModel : (callModelArg || DefaultCallModel);
     let deletedFiles = 0;
     let deletedSidecars = 0;
     let markedExpired = 0;
@@ -418,8 +420,8 @@ export function createRecordingService(opts = {}) {
             await fsp.rm(scPath, { force: true }).catch(() => {});
             deletedFiles++;
             deletedSidecars++;
-            const Call = CallModel;
-            await Call.updateOne(
+            const CallRef = CleanupCallModel;
+            await CleanupCallModel.updateOne(
               { _id: callId, user: ownerId, "userRecording.status": { $in: ["ready", "processing"] } },
               { $set: { "userRecording.status": "expired" } }
             ).catch(() => {});
