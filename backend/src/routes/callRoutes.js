@@ -1223,3 +1223,399 @@ router.patch("/:id", async (req, res) => {
           try {
             await finalizeTelecomCallAccounting(call._id, {
               sourcePath: "callRoutes.js:PATCH",
+              terminationSource: "client_patch_webrtc",
+            });
+          } catch (finalizeErr) {
+            console.warn(
+              "[TELECOM CHARGE] client terminal accounting finalize failed:",
+              finalizeErr?.message || finalizeErr
+            );
+          }
+        } else {
+          const transitioned = await applyCallTransition({
+            callId: call._id,
+            eventAt: patchEventAt,
+            source: "client_patch_webrtc",
+            eventType: status || "heartbeat",
+            targetStatus: requested,
+            guard: { currentStatus: call.status },
+            set,
+            reason: "client_patch_webrtc",
+          });
+          if (!transitioned.ok) {
+            return res.status(409).json({
+              success: false,
+              error: transitioned.reason || "Transition rejected",
+            });
+          }
+          call = transitioned.call || call;
+          if (isRatingV1Enabled()) {
+            try {
+              billingTrace("callRoutes.PATCH /api/calls/:id", "BEFORE_LIFECYCLE_V1_BILLING", {
+                callId: String(call._id),
+                userId: call.user ? String(call.user) : null,
+                requested,
+              });
+              const freshV1 = await Call.findById(call._id).select(
+                "_id user direction billedCallEvents"
+              );
+              if (freshV1?.direction === "outbound") {
+                if (requested === CALL_STATES.RINGING) {
+                  await chargeCallLifecycleEvent(freshV1, CALL_BILLING_EVENT.ROUTED, {
+                    sourcePath: "callRoutes.js:PATCH",
+                    eventType: "client_ringing",
+                  });
+                  await chargeCallLifecycleEvent(freshV1, CALL_BILLING_EVENT.RINGING, {
+                    sourcePath: "callRoutes.js:PATCH",
+                    eventType: "client_ringing",
+                  });
+                } else if (
+                  requested === CALL_STATES.ACTIVE ||
+                  requested === CALL_STATES.ANSWERED
+                ) {
+                  await chargeCallLifecycleEvent(freshV1, CALL_BILLING_EVENT.ROUTED, {
+                    sourcePath: "callRoutes.js:PATCH",
+                    eventType: "client_answered",
+                  });
+                  await chargeCallLifecycleEvent(freshV1, CALL_BILLING_EVENT.ANSWERED, {
+                    sourcePath: "callRoutes.js:PATCH",
+                    eventType: "client_answered",
+                  });
+                  const liveForBilling = await Call.findById(call._id).select(
+                    "_id user status direction callAnsweredAt callStartedAt durationCreditsCharged attemptChargedAt creditReservationHeld"
+                  );
+                  await billConnectedDurationIntervals(liveForBilling);
+                }
+              }
+            } catch (v1Err) {
+              billingTrace("callRoutes.PATCH /api/calls/:id", "LIFECYCLE_V1_BILLING_EXCEPTION", {
+                callId: String(call._id),
+                userId: call.user ? String(call.user) : null,
+                error: v1Err?.message || String(v1Err),
+              });
+              console.warn(
+                "[TELECOM CHARGE] v1 client lifecycle charge failed:",
+                v1Err?.message || v1Err
+              );
+            }
+          } else if (chargeOnRinging) {
+            const freshRing = await Call.findById(call._id);
+            await chargeProviderAcceptedAttempt(freshRing, {
+              sourcePath: "callRoutes.js:PATCH",
+              eventType: "client_ringing",
+            }).catch((err) => {
+              console.warn(
+                "[TELECOM CHARGE] attempt on client ringing failed:",
+                err?.message || err
+              );
+            });
+          }
+        }
+
+        logTelecomCallTransition({
+          callId: call._id,
+          providerCallId: call.telnyxCallControlId,
+          userId: req.userId,
+          direction: call.direction,
+          previousStatus: current,
+          nextStatus: requested,
+          source: "client_patch_webrtc",
+          reason: "accepted",
+          accepted: true,
+        });
+        await recordCallLifecycleTransition({
+          callId: call._id,
+          userId: call.user,
+          previousState: current,
+          nextState: requested,
+          event: "state_transition",
+          action: "applied",
+          severity: "info",
+          details: {
+            source: "client_patch_webrtc",
+          },
+        });
+
+        logCallFlow({
+          userId: String(req.userId),
+          from: normalizeThreadPhone(call.fromNumber),
+          to: normalizeThreadPhone(call.toNumber),
+          state: call.status,
+          callControlId: call.telnyxCallControlId || null,
+          callId: String(call._id),
+        });
+
+        console.log("[CALL UPDATED]", {
+          callId: String(call._id),
+          status: call.status,
+          hangupCause: call.hangupCause || null,
+          hangupCauseCode: call.hangupCauseCode || null,
+        });
+
+        return res.json({ success: true, call });
+      }
+
+      const current = normalizeCallStatus(call.status);
+      const requested = normalizeCallStatus(status);
+      if (
+        requested === CALL_STATES.FAILED &&
+        [CALL_STATES.QUEUED, CALL_STATES.INITIATED, CALL_STATES.DIALING, CALL_STATES.RINGING].includes(current)
+      ) {
+        const transitioned = await applyCallTransition({
+          callId: call._id,
+          eventAt: patchEventAt,
+          source: "client_patch_api",
+          eventType: status || "client_abort",
+          targetStatus: CALL_STATES.FAILED,
+          guard: { currentStatus: call.status },
+          set: {
+            callEndedAt: call.callEndedAt || new Date(),
+            hangupCause: call.hangupCause || "client_abort",
+            failReason: call.failReason || call.hangupCause || "call_connection_failed",
+          },
+          reason: "client_abort",
+        });
+        if (!transitioned.ok) {
+          return res.status(409).json({
+            success: false,
+            error: transitioned.reason || "Transition rejected",
+          });
+        }
+        call = transitioned.call || call;
+      } else {
+        return res.status(400).json({
+          success: false,
+          error: "Call status is server-controlled",
+        });
+      }
+    }
+
+    const metadataSet = {};
+    if (durationSeconds !== undefined) metadataSet.durationSeconds = durationSeconds;
+    if (callEndedAt) metadataSet.callEndedAt = new Date(callEndedAt);
+    if (callStartedAt) metadataSet.callStartedAt = new Date(callStartedAt);
+    if (telnyxCallControlId !== undefined) {
+      metadataSet.telnyxCallControlId = telnyxCallControlId || null;
+    }
+    if (telnyxCallSessionId !== undefined) {
+      metadataSet.telnyxCallSessionId = telnyxCallSessionId || null;
+    }
+    if (webrtcRtcCallId !== undefined) {
+      metadataSet.webrtcRtcCallId = webrtcRtcCallId || null;
+    }
+    if (webrtcLocalCallId !== undefined) {
+      metadataSet.webrtcLocalCallId = webrtcLocalCallId || null;
+    }
+    if (lastHeartbeatAt) {
+      metadataSet.lastHeartbeatAt = new Date(lastHeartbeatAt);
+      metadataSet.lastClientSyncAt = metadataSet.lastHeartbeatAt;
+    }
+    if (Object.keys(metadataSet).length > 0) {
+      const metadataApply = await applyCallTransition({
+        callId: call._id,
+        eventAt: patchEventAt,
+        source: "client_patch_api",
+        eventType: status || "metadata_update",
+        guard: { currentStatus: call.status },
+        set: metadataSet,
+        reason: "metadata_update",
+      });
+      if (!metadataApply.ok) {
+        return res.status(409).json({
+          success: false,
+          error: metadataApply.reason || "Metadata update rejected",
+        });
+      }
+      call = metadataApply.call || call;
+    }
+
+    console.log("[CALL UPDATED]", { callId: String(call._id) });
+
+    res.json({ success: true, call });
+  } catch (err) {
+    console.error("CALL UPDATE ERROR:", err);
+    res.status(500).json({
+      success: false,
+      error: "Failed to update call",
+    });
+  }
+});
+
+/**
+ * DELETE /api/calls
+ * Delete all call history for the current user
+ */
+router.delete("/", async (req, res) => {
+  try {
+    const result = await Call.deleteMany({ user: req.userId });
+    res.json({ success: true, deleted: result.deletedCount });
+  } catch (err) {
+    console.error("DELETE /api/calls error:", err);
+    res.status(500).json({ success: false, error: "Failed to delete call history" });
+  }
+});
+
+/**
+ * POST /api/calls/:id/answer
+ * Answer an incoming call using Telnyx Call Control API (for Voice API)
+ */
+router.post("/:id/answer", requireActiveSubscription, async (req, res) => {
+  try {
+    if (req.user?.mode === "campaign") {
+      return res.status(403).json({
+        success: false,
+        error: "CALLING_DISABLED_FOR_PLAN"
+      });
+    }
+    const call = await Call.findOne({
+      _id: req.params.id,
+      user: req.userId,
+      direction: "inbound",
+      status: { $in: ["ringing", "dialing"] },
+    });
+
+    if (!call) {
+      return res.status(404).json({
+        success: false,
+        error: "Call not found or not answerable"
+      });
+    }
+
+    if (!call.telnyxCallControlId) {
+      return res.status(400).json({
+        success: false,
+        error: "Call control ID not found"
+      });
+    }
+    if (isTerminalStatus(call.status)) {
+      await recordCallLifecycleTransition({
+        callId: call._id,
+        userId: call.user,
+        previousState: normalizeCallStatus(call.status),
+        nextState: CALL_STATES.ACTIVE,
+        event: "invalid_transition",
+        action: "ignored_terminal_call",
+        severity: "warning",
+        details: { source: "answer_api" },
+      });
+      return res.status(409).json({
+        success: false,
+        error: "Call is already in a terminal state",
+      });
+    }
+
+    // Answer the call using Telnyx Call Control API
+    const response = await axios.post(
+      `https://api.telnyx.com/v2/calls/${call.telnyxCallControlId}/actions/answer`,
+      {},
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.TELNYX_API_KEY}`,
+          "Content-Type": "application/json"
+        }
+      }
+    );
+
+    const current = normalizeCallStatus(call.status);
+    const requested = CALL_STATES.ACTIVE;
+    if (!canTransitionTo(current, requested)) {
+      return res.status(409).json({
+        success: false,
+        error: `Invalid transition ${current} -> ${requested}`,
+      });
+    }
+    const answerApply = await applyCallTransition({
+      callId: call._id,
+      eventAt: new Date().toISOString(),
+      source: "answer_api",
+      eventType: "answer_command",
+      targetStatus: requested,
+      guard: { currentStatus: call.status },
+      set: {
+        callStartedAt: call.callStartedAt || new Date(),
+        callAnsweredAt: call.callAnsweredAt || call.callStartedAt || new Date(),
+      },
+      reason: "answer_command",
+    });
+    if (!answerApply.ok) {
+      return res.status(409).json({
+        success: false,
+        error: answerApply.reason || "Answer transition rejected",
+      });
+    }
+    call = answerApply.call || call;
+
+    console.log("[ANSWER RESPONSE]", response?.data || null);
+    emitAdminCallDebugEvent({
+      eventType: "call.answer.command",
+      callControlId: call.telnyxCallControlId,
+      callSessionId: call.telnyxCallSessionId || null,
+      from: normalizeThreadPhone(call.fromNumber),
+      to: normalizeThreadPhone(call.toNumber),
+      state: "answer_sent",
+      response: response?.data || null,
+    });
+
+    logTelecomCallTransition({
+      callId: call._id,
+      providerCallId: call.telnyxCallControlId,
+      userId: call.user,
+      direction: call.direction,
+      previousStatus: current,
+      nextStatus: requested,
+      source: "answer_api",
+      reason: "answer_command",
+      accepted: true,
+    });
+    await recordCallLifecycleTransition({
+      callId: call._id,
+      userId: call.user,
+      previousState: current,
+      nextState: requested,
+      event: "state_transition",
+      action: "applied",
+      severity: "info",
+      details: {
+        source: "answer_api",
+      },
+    });
+    console.log(`[STATE TRANSITION] → in-progress (answer API) ${call._id}`);
+
+    res.json({ 
+      success: true, 
+      call,
+      telnyxResponse: response.data 
+    });
+  } catch (err) {
+    console.error("ANSWER CALL ERROR:", err.response?.data || err.message);
+    res.status(500).json({
+      success: false,
+      error: err.response?.data?.errors?.[0]?.detail || "Failed to answer call"
+    });
+  }
+});
+
+/**
+ * DELETE /api/calls/:id
+ * Delete a single call record
+ */
+router.delete("/:id", async (req, res) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(String(req.params.id || ""))) {
+      return res.status(400).json({ success: false, error: "Invalid call id" });
+    }
+    const call = await Call.findOneAndDelete({
+      _id: req.params.id,
+      user: req.userId
+    });
+    if (!call) {
+      return res.status(404).json({ success: false, error: "Call not found" });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error("DELETE /api/calls/:id error:", err);
+    res.status(500).json({ success: false, error: "Failed to delete call" });
+  }
+});
+
+export default router;
