@@ -253,6 +253,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 createdAt = parseTime(it.str("createdAt")),
                 durationSec = it.optInt("durationSeconds", 0),
                 callType = it.str("callType"),
+                hasRecording = it.optBoolean("hasRecording", false),
+                recordingDelivered = it.optBoolean("recordingDelivered", false),
+                recordingStatus = it.str("recordingStatus"),
+                hasTranscript = it.optBoolean("hasTranscript", false),
             )
         }
     }

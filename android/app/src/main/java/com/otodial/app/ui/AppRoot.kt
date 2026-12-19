@@ -292,7 +292,7 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "tab") { t ->
                             when (t) {
-                                Tab.ACTIVITY -> ActivityTab(vm, line, placeCall, { openThread(it, null) }, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, listBottom, openDialer, { push(Route.BuyNumber) })
+                                Tab.ACTIVITY -> ActivityTab(vm, line, placeCall, { openThread(it, null) }, { stack.add(Route.Contact(it)) }, { tab = Tab.PROFILE }, listBottom, openDialer, { push(Route.BuyNumber) }, { push(Route.Recordings()) }, { push(Route.Transcripts()) })
                                 Tab.INBOX -> InboxTab(vm, numbers.isNotEmpty() || vm.demo, { t2 -> openThread(t2.phone, t2.id) }, { openThread(null, null) }, { tab = Tab.PROFILE }, listBottom)
                                 Tab.DIALER -> key(dialSeed.second) {
                                     DialerScreen(dialSeed.first, numbers, callerId, contacts.orEmpty(), Prefs.lastDialed(ctx), { Prefs.speedDial(ctx, it) }, { vm.contactFor(it)?.name },
@@ -442,14 +442,14 @@ private fun OngoingCallBanner(call: ActiveCall?, minimized: Boolean, vm: AppView
 
 @Composable
 private fun ActivityTab(vm: AppViewModel, line: LineState, onCall: (String) -> Unit, onMessage: (String) -> Unit, onOpen: (String) -> Unit, onProfile: () -> Unit, bottom: Dp, onDial: (String?) -> Unit,
-                        onGetNumber: () -> Unit) {
+                        onGetNumber: () -> Unit, onOpenRecordings: () -> Unit = {}, onOpenTranscripts: () -> Unit = {}) {
     val ctx = LocalContext.current
     val recents by vm.recents.collectAsState()
     val contacts by vm.contacts.collectAsState()
     val nameFor = remember(contacts) { { n: String -> vm.nameFor(n) } }
     val photoFor = remember(contacts) { { n: String -> vm.contactFor(n)?.photo } }
     HomeScreen(line, recents, nameFor, photoFor,
-        RecentActions(onCall, onMessage, { ctx.saveToPhoneContacts(it) }, { ctx.copyToClipboard("Number", it); vm.emitToast("Number copied") }, { vm.deleteCall(it) }, onOpen),
+        RecentActions(onCall, onMessage, { ctx.saveToPhoneContacts(it) }, { ctx.copyToClipboard("Number", it); vm.emitToast("Number copied") }, { vm.deleteCall(it) }, onOpen, onOpenRecordings, onOpenTranscripts),
         onProfile, line.userName,
         onLineCall = { onDial(null) }, onLineText = { onMessage("") },
         onShare = { line.number?.let { ctx.shareText("My Otodial number", "Reach me at ${Phone.pretty(it)}") } },

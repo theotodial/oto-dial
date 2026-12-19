@@ -30,6 +30,8 @@ object Setup {
 data class CallItem(
     val id: String, val number: String, val direction: String, val status: String,
     val createdAt: Long, val durationSec: Int, val callType: String? = null,
+    val hasRecording: Boolean = false, val recordingDelivered: Boolean = false,
+    val recordingStatus: String? = null, val hasTranscript: Boolean = false,
 ) {
     /** Backend (tenant-isolation 37885d8+) sends callType "missed"; older servers: derive it. */
     val missed get() = callType == "missed" || (callType == null && direction == "inbound" && durationSec == 0 &&

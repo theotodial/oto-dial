@@ -1,6 +1,10 @@
 package com.otodial.app.ui
 
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.ui.platform.LocalContext
+import com.otodial.app.data.RecordingStore
+import com.otodial.app.data.RecordingSync
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,11 +111,12 @@ private fun CardAction(icon: ImageVector, label: String, onClick: () -> Unit, mo
     }
 }
 
-enum class CallFilter(val label: String) { ALL("All"), MISSED("Missed"), IN("Incoming"), OUT("Outgoing") }
+enum class CallFilter(val label: String) { ALL("All"), MISSED("Missed"), RECORDED("Recorded"), IN("In"), OUT("Out") }
 
 data class RecentActions(
     val onCall: (String) -> Unit, val onMessage: (String) -> Unit, val onSave: (String) -> Unit, val onCopy: (String) -> Unit,
     val onDelete: (String) -> Unit, val onOpen: (String) -> Unit,
+    val onOpenRecordings: () -> Unit = {}, val onOpenTranscripts: () -> Unit = {},
 )
 
 @Composable
@@ -121,11 +126,24 @@ fun HomeScreen(
     onShare: () -> Unit, onReconnect: () -> Unit, onGetNumber: () -> Unit, bottomPadding: androidx.compose.ui.unit.Dp,
 ) {
     val o = Oto.c
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf(CallFilter.ALL) }
     var expanded by remember { mutableStateOf<String?>(null) }
-    val list = remember(recents, filter) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var localRecIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(recents?.size) {
+        localRecIds = RecordingStore(ctx).loadAll().map { it.callId }.toSet()
+    }
+    val list = remember(recents, filter, localRecIds) {
         recents.orEmpty().filter {
-            when (filter) { CallFilter.ALL -> true; CallFilter.MISSED -> it.missed; CallFilter.IN -> it.direction == "inbound" && !it.missed; CallFilter.OUT -> it.direction == "outbound" }
+            when (filter) {
+                CallFilter.ALL -> true
+                CallFilter.MISSED -> it.missed
+                CallFilter.RECORDED -> it.hasRecording || it.recordingDelivered || localRecIds.contains(it.id) || it.hasTranscript
+                CallFilter.IN -> it.direction == "inbound" && !it.missed
+                CallFilter.OUT -> it.direction == "outbound"
+            }
         }
     }
     LazyColumn(Modifier.fillMaxSize().background(o.bg), contentPadding = PaddingValues(bottom = bottomPadding)) {
@@ -141,10 +159,38 @@ fun HomeScreen(
                 }
                 if (line.offline) Pill("You're offline · showing saved data", o.warn, o.warn.copy(alpha = 0.12f), Modifier.padding(start = 22.dp, top = 10.dp), Icons.Rounded.CloudOff)
                 LineCard(line, onLineCall, onLineText, onShare, onReconnect, onGetNumber, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
-                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Activity", style = MaterialTheme.typography.titleLarge, color = o.ink, modifier = Modifier.weight(1f))
                     val missed = recents.orEmpty().count { it.missed }
                     if (missed > 0) Pill("$missed missed", o.danger, o.dangerSoft)
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Call history menu", tint = o.inkSoft)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Call recordings") },
+                                leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) },
+                                onClick = { menuOpen = false; actions.onOpenRecordings() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Call transcripts") },
+                                leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                                onClick = { menuOpen = false; actions.onOpenTranscripts() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sync recordings") },
+                                leadingIcon = { Icon(Icons.Rounded.Sync, null) },
+                                onClick = {
+                                    menuOpen = false
+                                    scope.launch {
+                                        runCatching { RecordingSync(ctx).syncPending() }
+                                        localRecIds = RecordingStore(ctx).loadAll().map { it.callId }.toSet()
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
                 Segmented(CallFilter.entries.map { it to it.label }, filter, { filter = it; expanded = null }, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
             }
@@ -162,7 +208,7 @@ fun HomeScreen(
                     item(key = "g$g") {
                         OtoCard(Modifier.padding(horizontal = 16.dp)) {
                             items.forEachIndexed { i, c ->
-                                RecentRow(c, nameFor(c.number), photoFor(c.number), expanded == c.id, { expanded = if (expanded == c.id) null else c.id }, actions)
+                                RecentRow(c, nameFor(c.number), photoFor(c.number), localRecIds.contains(c.id), expanded == c.id, { expanded = if (expanded == c.id) null else c.id }, actions)
                                 if (i < items.lastIndex) OtoDivider()
                             }
                         }
@@ -179,10 +225,13 @@ private fun greeting(): String {
 }
 
 @Composable
-private fun RecentRow(c: CallItem, name: String?, photo: String?, expanded: Boolean, onToggle: () -> Unit, a: RecentActions) {
+private fun RecentRow(c: CallItem, name: String?, photo: String?, hasLocalRec: Boolean, expanded: Boolean, onToggle: () -> Unit, a: RecentActions) {
     val o = Oto.c
+    val hasRec = hasLocalRec || c.hasRecording || c.recordingDelivered
     var showTranscript by remember { mutableStateOf(false) }
+    var showRecording by remember { mutableStateOf(false) }
     if (showTranscript) TranscriptSheet(c.id, name ?: Phone.pretty(c.number)) { showTranscript = false }
+    if (showRecording) CallRecordingSheet(c, name ?: Phone.pretty(c.number), { showRecording = false }, { showTranscript = true })
     val (icon, tint, what) = when {
         c.missed -> Triple(Icons.AutoMirrored.Rounded.CallMissed, o.danger, "Missed")
         c.direction == "inbound" -> Triple(Icons.AutoMirrored.Rounded.CallReceived, o.success, "Incoming")
@@ -203,6 +252,12 @@ private fun RecentRow(c: CallItem, name: String?, photo: String?, expanded: Bool
                 Text(name ?: Phone.pretty(c.number), style = MaterialTheme.typography.titleMedium, color = if (c.missed) o.danger else o.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(what, Fmt.relative(c.createdAt).takeIf { it.isNotEmpty() }, Fmt.duration(c.durationSec).takeIf { it.isNotEmpty() }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = o.inkMuted, maxLines = 1)
+                if (hasRec || c.hasTranscript) {
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (hasRec) Pill("Recording", o.brand, o.brand.copy(alpha = 0.12f), icon = Icons.Rounded.GraphicEq)
+                        if (c.hasTranscript) Pill("Transcript", o.success, o.successSoft, icon = Icons.Rounded.Description)
+                    }
+                }
             }
             IconTile(Icons.Rounded.Call, "Call back", { a.onCall(c.number) }, size = 40.dp, tint = o.success, bg = o.successSoft)
         }
@@ -211,7 +266,8 @@ private fun RecentRow(c: CallItem, name: String?, photo: String?, expanded: Bool
                 MiniAction(Icons.AutoMirrored.Rounded.Chat, "Text") { a.onMessage(c.number) }
                 MiniAction(if (name == null) Icons.Rounded.PersonAddAlt1 else Icons.Rounded.Person, if (name == null) "Save" else "Details") { if (name == null) a.onSave(c.number) else a.onOpen(c.number) }
                 MiniAction(Icons.Rounded.ContentCopy, "Copy") { a.onCopy(c.number) }
-                MiniAction(Icons.Rounded.Description, "Transcript") { showTranscript = true }
+                MiniAction(Icons.Rounded.GraphicEq, "Record", if (hasRec) o.brand else o.ink) { showRecording = true }
+                MiniAction(Icons.Rounded.Description, "Transcript", if (c.hasTranscript) o.success else o.ink) { showTranscript = true }
                 MiniAction(Icons.Rounded.DeleteOutline, "Delete", o.danger) { a.onDelete(c.id) }
             }
         }
