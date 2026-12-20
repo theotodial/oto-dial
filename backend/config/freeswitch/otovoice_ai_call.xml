@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<document type="freeswitch/dialplan">
+  <!--
+    OTO Voice Phase 2.
+    This context is 100% isolated from existing human dialer dialplans.
+    It only handles the AI audio bridge extension.
+  -->
+  <include>
+    <context name="otovoice_ai_call">
+      <extension name="otovoice_ai_bridge" continue="false">
+        <condition field="destination_number" expression="^otovoice_ai_bridge$|^(.+)$">
+          <action application="answer"/>
+          <action application="set" data="RECORD_STEREO=false"/>
+          <action application="set" data="otovoice_record_path=/var/lib/freeswitch/recordings/otodial/${uuid}.wav"/>
+          <action application="record_session" data="${otovoice_record_path}"/>
+          <action application="set" data="otovoice_ws_url=ws://127.0.0.1:5000/ws/otovoice?callId=${otovoice_call_id}&amp;agentId=${otovoice_agent_id}&amp;userId=${otovoice_user_id}&amp;uuid=${uuid}&amp;tz=${otovoice_timezone}"/>
+          <action application="export" data="otovoice_ws_url"/>
+          <action application="api" data="uuid_audio_stream ${uuid} both ${otovoice_ws_url} 16000 L16"/>
+          <action application="park"/>
+        </condition>
+      </extension>
+    </context>
+  </include>
+</document>

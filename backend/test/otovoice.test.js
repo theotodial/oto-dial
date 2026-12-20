@@ -62,7 +62,7 @@ test("crypto AES-256-GCM roundTrip, empty, tamper, maskSecret", () => {
 });
 
 test("tools.registry exposes 3 schemas and executes mock sandbox tools", async () => {
-  assert.strictEqual(OTOVOICE_TOOLS.length, 3);
+  assert.ok(OTOVOICE_TOOLS.length >= 4);
   const names = OTOVOICE_TOOLS.map((t) => t.function?.name || t.name);
   assert.ok(names.includes("check_calendar_availability"));
   assert.ok(names.includes("book_calendar_slot"));

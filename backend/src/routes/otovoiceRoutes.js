@@ -1,4 +1,7 @@
 import express from 'express';
+import jwt from 'jsonwebtoken';
+import { buildGoogleAuthUrl, exchangeCodeForTokens, getGoogleRedirectUri } from '../services/otovoice/connectors/googleCalendar.js';
+import { originateTestCall, settleAndAnalyzeCall } from '../services/otovoice/audio/fsBridge.js';
 import authenticateUser from '../middleware/authenticateUser.js';
 import {
   OtoVoiceAgent,
@@ -250,5 +253,81 @@ router.put('/wallet/mode', asyncHandler(async (req, res) => {
   );
   res.json(wallet);
 }));
+
+
+// --- Phase 2: Google Calendar OAuth + Live Test Call + Hangup Hook ---
+
+router.get('/connectors/google-calendar/auth-url', asyncHandler(async (req, res) => {
+  const state = jwt.sign({ userId: String(req.userId), purpose: 'otovoice_gcal' }, process.env.JWT_SECRET || 'otovoice-state', { expiresIn: '15m' });
+  const result = buildGoogleAuthUrl(state);
+  res.json({ ...result, redirectUri: getGoogleRedirectUri() });
+}));
+
+router.post('/test/call-phone', asyncHandler(async (req, res) => {
+  const { agentId, toNumber, callerId, timezone, adminDemoSkip } = req.body || {};
+  if (!agentId || !toNumber) {
+    return res.status(400).json({ ok: false, error: 'agentId and toNumber are required' });
+  }
+  const isAdmin = req.user?.role === 'admin' || req.user?.isAdmin === true || process.env.OTOVOICE_ALLOW_DEMO_SKIP === 'true';
+  const skipWalletGate = Boolean(adminDemoSkip) && isAdmin;
+  const result = await originateTestCall({
+    userId: req.userId,
+    agentId,
+    toNumber,
+    callerId,
+    timezone: timezone || 'America/New_York',
+    skipWalletGate,
+  });
+  if (!result.ok && result.blocked) {
+    return res.status(402).json(result);
+  }
+  res.status(result.ok ? 200 : 503).json(result);
+}));
+
+router.post('/calls/:id/hangup-hook', asyncHandler(async (req, res) => {
+  const call = await OtoVoiceCall.findOne({ _id: req.params.id, userId: req.userId }).lean();
+  if (!call) return res.status(404).json({ error: 'Call not found' });
+  const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
+  const settled = await settleAndAnalyzeCall({
+    callId: call._id,
+    userId: req.userId,
+    agentId: call.agentId,
+    mode: call.mode || 'phone_outbound',
+    rawDurationSeconds: Number(req.body?.rawDurationSeconds ?? call.rawDurationSeconds ?? 0),
+    transcript: req.body?.transcript || call.transcript || [],
+    toolCalls: req.body?.toolCalls || call.toolCalls || [],
+    audioUrl: req.body?.audioUrl || call.audioUrl || null,
+    integration,
+  });
+  res.json({ ok: true, ...settled });
+}));
+
+export async function googleCalendarCallbackHandler(req, res) {
+  try {
+    const { code, state, error } = req.query || {};
+    if (error) return res.redirect('/otovoice/connectors?gcal=error&reason=' + encodeURIComponent(String(error)));
+    if (!code || !state) return res.redirect('/otovoice/connectors?gcal=error&reason=missing_params');
+    const decoded = jwt.verify(String(state), process.env.JWT_SECRET || 'otovoice-state');
+    if (decoded?.purpose !== 'otovoice_gcal' || !decoded?.userId) {
+      return res.redirect('/otovoice/connectors?gcal=error&reason=invalid_state');
+    }
+    const tokens = await exchangeCodeForTokens(String(code));
+    const encryptedCredentials = encryptSecret(JSON.stringify(tokens));
+    await OtoVoiceIntegration.findOneAndUpdate(
+      { userId: decoded.userId },
+      {
+        $set: {
+          'connectors.googleCalendar.status': 'connected',
+          'connectors.googleCalendar.encryptedCredentials': encryptedCredentials,
+        },
+      },
+      { upsert: true, new: true }
+    );
+    return res.redirect('/otovoice/connectors?gcal=connected');
+  } catch (e) {
+    console.warn('[otovoice] Google Calendar OAuth callback error:', e?.message);
+    return res.redirect('/otovoice/connectors?gcal=error&reason=' + encodeURIComponent(e?.message || 'oauth_failed'));
+  }
+}
 
 export default router;

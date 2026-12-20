@@ -15,7 +15,7 @@ import {
   CheckCircle,
   AlertCircle,
 } from 'lucide-react';
-import { getIntegrations, updateIntegrations } from '../api';
+import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl } from '../api';
 
 const PROVIDERS = {
   liveLLM: [
@@ -159,6 +159,21 @@ export default function ConnectorsPage() {
     });
   }, []);
 
+  const gcalStatus = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('gcal') : null;
+
+  const handleConnectGoogleCalendar = async () => {
+    try {
+      const res = await getGoogleCalendarAuthUrl();
+      if (res?.ok && res?.url) {
+        window.location.href = res.url;
+      } else {
+        addToast('Set GOOGLE_CALENDAR_CLIENT_ID & GOOGLE_CALENDAR_CLIENT_SECRET in backend .env first.', 'error');
+      }
+    } catch {
+      addToast('Could not initiate Google Calendar OAuth', 'error');
+    }
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -206,6 +221,20 @@ export default function ConnectorsPage() {
           </div>
         )}
 
+        {gcalStatus === 'connected' && (
+          <div className="mb-4 px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">
+            Google Calendar connected via OAuth! Live availability, booking, and rescheduling are now active.
+          </div>
+        )}
+        <div className="mb-4">
+          <button
+            type="button"
+            onClick={handleConnectGoogleCalendar}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-sm"
+          >
+            Connect Google Calendar (OAuth)
+          </button>
+        </div>
         <section className="mb-8">
           <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Calendar size={18} /> Section 1 — Connectors

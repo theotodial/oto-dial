@@ -291,6 +291,18 @@ export default function CallLogsPage() {
                 </div>
               </div>
 
+              {/* Action Items */}
+              {Array.isArray(selectedCall.actionItems) && selectedCall.actionItems.length > 0 && (
+                <div className="mb-6">
+                  <h3 className="font-semibold text-gray-900 mb-2">Action Items</h3>
+                  <ul className="list-disc pl-5 space-y-1 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg p-3">
+                    {selectedCall.actionItems.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* Email Draft */}
               <div className="mb-6">
                 <div className="flex items-center gap-2 mb-3">

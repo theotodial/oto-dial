@@ -66,3 +66,12 @@ export async function updateWalletMode(billingMode) {
   return res;
 }
 
+export async function getGoogleCalendarAuthUrl() {
+  const { data } = await axiosInstance.get(`${BASE}/connectors/google-calendar/auth-url`);
+  return data ?? {};
+}
+
+export async function callMyPhoneToTest(payload) {
+  const { data } = await axiosInstance.post(`${BASE}/test/call-phone`, payload);
+  return data ?? {};
+}

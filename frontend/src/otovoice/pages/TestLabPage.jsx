@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { io } from "socket.io-client";
-import { listAgents, runTextTest } from "../api";
+import { listAgents, runTextTest, callMyPhoneToTest } from "../api";
 import {
   MessageCircle,
   Mic,
@@ -39,6 +39,31 @@ export default function TestLabPage() {
   const [voiceConnected, setVoiceConnected] = useState(false);
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceError, setVoiceError] = useState(null);
+  const [testPhone, setTestPhone] = useState("");
+  const [testTz, setTestTz] = useState("America/New_York");
+  const [adminDemoSkip, setAdminDemoSkip] = useState(false);
+  const [callingPhone, setCallingPhone] = useState(false);
+  const [phoneCallResult, setPhoneCallResult] = useState(null);
+
+  const handleCallMyPhone = async () => {
+    if (!selectedAgent?._id || !testPhone.trim()) return;
+    setCallingPhone(true);
+    setPhoneCallResult(null);
+    try {
+      const res = await callMyPhoneToTest({
+        agentId: selectedAgent._id,
+        toNumber: testPhone.trim(),
+        timezone: testTz,
+        adminDemoSkip,
+      });
+      setPhoneCallResult({ ok: true, msg: `Live test call queued (Call ID: ${res.callId || "created"})` });
+    } catch (err) {
+      const d = err?.response?.data;
+      setPhoneCallResult({ ok: false, msg: d?.reason === "insufficient_balance" ? `Wallet balance (${Number(d.balanceUsd || 0).toFixed(2)}) is below the $0.50 minimum for real SIP calls.` : (d?.error || err?.message || "Failed to place test call") });
+    } finally {
+      setCallingPhone(false);
+    }
+  };
   const [transcript, setTranscript] = useState("");
   const [telemetry, setTelemetry] = useState({
     sttMs: 0,
@@ -498,6 +523,59 @@ export default function TestLabPage() {
           </div>
         )}
       </div>
-    </div>
+    
+      {/* Phase 2: Call My Phone to Test (Real FreeSWITCH SIP Bridge) */}
+      <div className="mt-6 rounded-xl border border-indigo-500/30 bg-slate-900 p-4 text-slate-200">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 font-semibold text-white text-sm">
+              <Phone className="w-4 h-4 text-indigo-400" />
+              Call My Phone to Test (Live FreeSWITCH Bridge)
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Places a real SIP test call via isolated context <code className="text-indigo-300">otovoice_ai_call</code>. Requires AI wallet balance &gt;= $0.50 (or admin/demo flag).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="tel"
+              placeholder="+15551234567"
+              value={testPhone}
+              onChange={(e) => setTestPhone(e.target.value)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white w-40"
+            />
+            <select
+              value={testTz}
+              onChange={(e) => setTestTz(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white"
+            >
+              <option value="America/New_York">America/New_York</option>
+              <option value="America/Chicago">America/Chicago</option>
+              <option value="America/Los_Angeles">America/Los_Angeles</option>
+              <option value="Asia/Karachi">Asia/Karachi</option>
+              <option value="UTC">UTC</option>
+            </select>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+              <input type="checkbox" checked={adminDemoSkip} onChange={(e) => setAdminDemoSkip(e.target.checked)} />
+              Admin/Demo skip gate
+            </label>
+            <button
+              type="button"
+              disabled={callingPhone || !selectedAgent || !testPhone.trim()}
+              onClick={handleCallMyPhone}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-medium"
+            >
+              {callingPhone ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Phone className="w-3.5 h-3.5" />}
+              Call My Phone to Test
+            </button>
+          </div>
+        </div>
+        {phoneCallResult && (
+          <div className={`mt-3 text-xs px-3 py-2 rounded-lg ${phoneCallResult.ok ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" : "bg-amber-500/15 text-amber-300 border border-amber-500/30"}`}>
+            {phoneCallResult.msg}
+          </div>
+        )}
+      </div>
+</div>
   );
 }

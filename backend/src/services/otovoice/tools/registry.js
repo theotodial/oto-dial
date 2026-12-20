@@ -1,17 +1,66 @@
+import { decryptSecret } from "../utils/crypto.js";
+import {
+  checkCalendarAvailability,
+  bookCalendarSlot,
+  rescheduleCalendarSlot,
+} from "../connectors/googleCalendar.js";
+import { sendConfirmationEmail } from "../connectors/emailSender.js";
+
+export function buildCallDateContext(timezone = "America/New_York", now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const timeParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(date);
+  const get = (type) => dateParts.find((p) => p.type === type)?.value;
+  const getTime = (type) => timeParts.find((p) => p.type === type)?.value;
+  const dayOfWeek = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "long",
+  }).format(date);
+
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  const hour = getTime("hour");
+  const minute = getTime("minute");
+  const second = getTime("second");
+
+  const date_time = `${year}-${month}-${day} ${hour}:${minute}:${second}`;
+  const current_date = `${year}-${month}-${day}`;
+  const systemContextLine = `Current date/time: ${date_time} (${timezone}), ${dayOfWeek}.`;
+
+  return {
+    date_time,
+    current_date,
+    day_of_week: dayOfWeek,
+    timezone,
+    systemContextLine,
+  };
+}
+
 export const OTOVOICE_TOOLS = [
   {
     type: "function",
     function: {
       name: "check_calendar_availability",
-      description: "Check calendar availability for a given date and timezone.",
+      description: "Check available calendar slots for a given date range.",
       parameters: {
         type: "object",
         properties: {
-          date: { type: "string", description: "Date to check (ISO or YYYY-MM-DD)" },
-          timezone: { type: "string", description: "IANA timezone, e.g. America/New_York" },
+          startDateTime: { type: "string", description: "ISO start datetime" },
+          endDateTime: { type: "string", description: "ISO end datetime" },
+          timezone: { type: "string", description: "IANA timezone" },
         },
-        required: ["date", "timezone"],
-        additionalProperties: false,
+        required: ["startDateTime", "endDateTime"],
       },
     },
   },
@@ -19,18 +68,32 @@ export const OTOVOICE_TOOLS = [
     type: "function",
     function: {
       name: "book_calendar_slot",
-      description: "Book a calendar slot for a user.",
+      description: "Book a calendar slot.",
       parameters: {
         type: "object",
         properties: {
-          name: { type: "string", description: "Attendee name" },
-          email: { type: "string", description: "Attendee email" },
-          datetime: { type: "string", description: "ISO datetime for the slot" },
-          timezone: { type: "string", description: "IANA timezone" },
-          notes: { type: "string", description: "Optional notes" },
+          startDateTime: { type: "string" },
+          endDateTime: { type: "string" },
+          summary: { type: "string" },
+          attendeeEmail: { type: "string" },
         },
-        required: ["name", "email", "datetime", "timezone"],
-        additionalProperties: false,
+        required: ["startDateTime", "endDateTime"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "reschedule_calendar_slot",
+      description: "Reschedule an existing calendar event.",
+      parameters: {
+        type: "object",
+        properties: {
+          eventId: { type: "string" },
+          newStartDateTime: { type: "string" },
+          newEndDateTime: { type: "string" },
+        },
+        required: ["eventId", "newStartDateTime", "newEndDateTime"],
       },
     },
   },
@@ -38,66 +101,129 @@ export const OTOVOICE_TOOLS = [
     type: "function",
     function: {
       name: "send_email_confirmation",
-      description: "Send an email confirmation message.",
+      description: "Send an email confirmation to a recipient.",
       parameters: {
         type: "object",
         properties: {
-          to: { type: "string", description: "Recipient email" },
-          subject: { type: "string", description: "Email subject" },
-          body: { type: "string", description: "Email body" },
+          to: { type: "string" },
+          subject: { type: "string" },
+          body: { type: "string" },
         },
         required: ["to", "subject", "body"],
-        additionalProperties: false,
       },
     },
   },
 ];
 
-const MOCK_RESULTS = {
-  check_calendar_availability: (args) => ({
-    available: true,
-    date: args.date,
-    timezone: args.timezone,
-    slots: ["09:00", "10:00", "11:00", "14:00", "15:00"],
-    source: "sandbox_mock",
-  }),
-  book_calendar_slot: (args) => ({
-    bookingId: `mock_${Date.now()}`,
-    status: "confirmed",
-    name: args.name,
-    email: args.email,
-    datetime: args.datetime,
-    timezone: args.timezone,
-    notes: args.notes || "",
-    source: "sandbox_mock",
-  }),
-  send_email_confirmation: (args) => ({
-    messageId: `mock_${Date.now()}`,
-    status: "sent",
-    to: args.to,
-    subject: args.subject,
-    source: "sandbox_mock",
-  }),
-};
-
-export function executeTool(name, args = {}, context = { testMode: true, integrations: null }) {
+export async function executeTool(
+  name,
+  args = {},
+  context = { testMode: true, integrations: null, fetchImpl: undefined }
+) {
   const executedAt = new Date().toISOString();
-  const toolDef = OTOVOICE_TOOLS.find((t) => t.function.name === name);
-  if (!toolDef) {
-    return { ok: false, tool: name, mode: "mock", args, result: { error: `Unknown tool: ${name}` }, executedAt };
+  const testMode = context.testMode !== false;
+  const integrations = context.integrations || null;
+
+  const mock = (result) => ({
+    ok: true,
+    tool: name,
+    mode: "mock",
+    args,
+    result,
+    executedAt,
+  });
+
+  const live = (result) => ({
+    ok: true,
+    tool: name,
+    mode: "live",
+    args,
+    result,
+    executedAt,
+  });
+
+  try {
+    switch (name) {
+      case "check_calendar_availability": {
+        if (!testMode && integrations) {
+          const cal = integrations.connectors?.googleCalendar;
+          if (cal?.enabled && cal.credentials) {
+            const result = await checkCalendarAvailability(args);
+            return live(result);
+          }
+        }
+        return mock({
+          available: true,
+          slots: ["09:00", "10:00", "11:00"],
+          message: "Mock availability retrieved.",
+        });
+      }
+      case "book_calendar_slot": {
+        if (!testMode && integrations) {
+          const cal = integrations.connectors?.googleCalendar;
+          if (cal?.enabled && cal.credentials) {
+            const result = await bookCalendarSlot(args);
+            return live(result);
+          }
+        }
+        return mock({
+          booked: true,
+          eventId: "mock_event_123",
+          message: "Mock booking created.",
+        });
+      }
+      case "reschedule_calendar_slot": {
+        if (!testMode && integrations) {
+          const cal = integrations.connectors?.googleCalendar;
+          if (cal?.enabled && cal.credentials) {
+            const result = await rescheduleCalendarSlot(args);
+            return live(result);
+          }
+        }
+        return mock({
+          rescheduled: true,
+          eventId: args.eventId || "mock_event_123",
+          message: "Mock reschedule completed.",
+        });
+      }
+      case "send_email_confirmation": {
+        if (!testMode && integrations) {
+          const email = integrations.connectors?.email;
+          if (email?.enabled && email.encryptedCredentials) {
+            const result = await sendConfirmationEmail({
+              to: args.to,
+              subject: args.subject,
+              body: args.body,
+              integration: integrations,
+              decryptSecretFn: decryptSecret,
+            });
+            return live(result);
+          }
+        }
+        return mock({
+          sent: false,
+          messageId: null,
+          message: "Mock email confirmation simulated.",
+        });
+      }
+      default:
+        return {
+          ok: false,
+          tool: name,
+          mode: "mock",
+          args,
+          result: { error: `Unknown tool: ${name}` },
+          executedAt,
+        };
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      tool: name,
+      mode: testMode ? "mock" : "live",
+      args,
+      result: { error: err.message },
+      executedAt,
+    };
   }
-
-  const isLive = !context.testMode && Boolean(context.integrations?.connectors);
-  const mode = isLive ? "live" : "mock";
-
-  let result;
-  if (mode === "mock" || !MOCK_RESULTS[name]) {
-    result = MOCK_RESULTS[name] ? MOCK_RESULTS[name](args) : { error: "no mock implementation" };
-  } else {
-    result = MOCK_RESULTS[name](args);
-    result.mode = "live";
-    result.note = "live connector not implemented in Phase 1; returning sandbox shape";
-  }
-
-  return { ok: true, tool: name, mode, args, result, executedAt };
 }
