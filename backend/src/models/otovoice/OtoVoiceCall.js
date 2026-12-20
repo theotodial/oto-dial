@@ -1,0 +1,55 @@
+import mongoose from "mongoose";
+const { Schema, model, models } = mongoose;
+
+const OtoVoiceCallSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    workspaceId: { type: String, default: "" },
+    agentId: { type: Schema.Types.ObjectId, ref: "OtoVoiceAgent" },
+    agentName: { type: String, default: "" },
+    mode: { type: String, enum: ["webrtc_test", "phone_outbound", "phone_inbound"], default: "webrtc_test" },
+    status: { type: String, enum: ["active", "completed", "failed"], default: "completed" },
+    rawDurationSeconds: { type: Number, default: 0 },
+    billedMinutes: { type: Number, default: 0 },
+    costUsd: { type: Number, default: 0 },
+    latency: {
+      sttMs: { type: Number },
+      llmTtftMs: { type: Number },
+      ttsMs: { type: Number },
+      totalMs: { type: Number },
+    },
+    outcome: { type: String, default: "neutral" },
+    summary: { type: String, default: "" },
+    outcomeJson: { type: Schema.Types.Mixed },
+    emailDraft: {
+      to: { type: String, default: "" },
+      subject: { type: String, default: "" },
+      body: { type: String, default: "" },
+    },
+    audioUrl: { type: String, default: "" },
+    transcript: [
+      {
+        role: { type: String },
+        text: { type: String },
+        ts: { type: Date },
+        toolCalls: { type: Schema.Types.Mixed },
+      },
+    ],
+    toolCalls: [
+      {
+        name: { type: String },
+        args: { type: Schema.Types.Mixed },
+        result: { type: Schema.Types.Mixed },
+        mode: { type: String },
+        ts: { type: Date },
+      },
+    ],
+    startedAt: { type: Date },
+    endedAt: { type: Date },
+  },
+  { collection: "otovoice_calls", timestamps: true }
+);
+
+export const OtoVoiceCall = models.OtoVoiceCall || model("OtoVoiceCall", OtoVoiceCallSchema);
+export default OtoVoiceCall;
+

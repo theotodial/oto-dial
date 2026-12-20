@@ -69,3 +69,4 @@ export const BlogPost = lazy(() => import('../pages/BlogPost.jsx'));
 
 /** SEO landing pages */
 export const FreeUsVirtualNumber = lazy(() => import('../pages/FreeUsVirtualNumber.jsx'));
+export const OtoVoiceApp = lazy(() => import('../otovoice/OtoVoiceApp.jsx'));

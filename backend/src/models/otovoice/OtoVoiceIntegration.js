@@ -1,0 +1,61 @@
+import mongoose from "mongoose";
+const { Schema, model, models } = mongoose;
+
+const OtoVoiceIntegrationSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true },
+    workspaceId: { type: String, default: "" },
+    connectors: {
+      googleCalendar: {
+        status: { type: String, default: "not_configured" },
+        encryptedCredentials: { type: String, default: "" },
+        checkAvailability: { type: Boolean, default: true },
+        bookSlot: { type: Boolean, default: true },
+        reschedule: { type: Boolean, default: false },
+      },
+      email: {
+        status: { type: String, default: "not_configured" },
+        mode: { type: String, default: "smtp" },
+        encryptedCredentials: { type: String, default: "" },
+        fromAddress: { type: String, default: "" },
+      },
+      sms10dlc: {
+        status: { type: String, default: "coming_soon" },
+        enabled: { type: Boolean, default: false },
+      },
+      webhook: {
+        status: { type: String, default: "not_configured" },
+        url: { type: String, default: "" },
+        encryptedSecret: { type: String, default: "" },
+      },
+    },
+    providers: {
+      liveLlm: {
+        provider: { type: String, default: "groq_gpt_oss_20b" },
+        model: { type: String, default: "" },
+        baseUrl: { type: String, default: "" },
+        encryptedApiKey: { type: String, default: "" },
+      },
+      postCallLlm: {
+        provider: { type: String, default: "nvidia_nemotron_3_ultra" },
+        model: { type: String, default: "" },
+        baseUrl: { type: String, default: "" },
+        encryptedApiKey: { type: String, default: "" },
+      },
+      stt: {
+        provider: { type: String, default: "groq_whisper_turbo" },
+        encryptedApiKey: { type: String, default: "" },
+      },
+      tts: {
+        provider: { type: String, default: "edge_tts" },
+        voice: { type: String, default: "en-US-AriaNeural" },
+        encryptedApiKey: { type: String, default: "" },
+      },
+    },
+  },
+  { collection: "otovoice_integrations", timestamps: true }
+);
+
+export const OtoVoiceIntegration = models.OtoVoiceIntegration || model("OtoVoiceIntegration", OtoVoiceIntegrationSchema);
+export default OtoVoiceIntegration;
+

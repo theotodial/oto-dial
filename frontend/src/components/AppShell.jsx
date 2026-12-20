@@ -34,6 +34,7 @@ import {
   Support,
   Recordings,
   Transcripts,
+  OtoVoiceApp,
   Contact,
   Privacy,
   Terms,
@@ -372,6 +373,16 @@ export default function AppShell() {
                   <Transcripts />
                 </FeatureProtectedRoute>
               </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/otovoice/*"
+          element={
+            <ProtectedRoute>
+              <Suspense fallback={<RouteFallback />}>
+                <OtoVoiceApp />
+              </Suspense>
             </ProtectedRoute>
           }
         />

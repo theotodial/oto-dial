@@ -139,6 +139,8 @@ import webrtcRoutes from "./src/routes/webrtcRoutes.js";
 import conferenceRoutes from "./src/routes/conferenceRoutes.js";
 import transcriptRoutes, { createStandaloneTranscriptRouter } from "./src/routes/transcriptRoutes.js";
 import recordingRoutes from "./src/routes/recordingRoutes.js";
+import otovoiceRoutes from "./src/routes/otovoiceRoutes.js";
+import { registerOtoVoiceNamespace } from "./src/services/otovoice/audio/pipeline.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
@@ -166,6 +168,7 @@ startRollupWorker();
 startGa4MpWorker();
 startGa4ReconciliationWorker();
 registerUserSmsNamespace(io);
+registerOtoVoiceNamespace(io);
 registerPerformanceTelemetryIo(io);
 startPerformanceTelemetryService();
 startWorkerHeartbeatPublisher();
@@ -531,7 +534,8 @@ app.use("/api/numbers", authenticateUser, loadSubscription, numberRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, telnyxNumbersRoutes);
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, transcriptRoutes); // post-call transcripts (VPS disk only)
 app.use("/api/transcripts", authenticateUser, createStandaloneTranscriptRouter()); // dedicated transcripts list/read/generate/delete (VPS disk only)
-app.use("/api/recordings", authenticateUser, recordingRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
+app.use("/api/recordings", authenticateUser, recordingRoutes);
+app.use("/api/otovoice", authenticateUser, otovoiceRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
 startRecordingCleanup();
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);
 console.log("[CALL ROUTES MOUNTED] POST/GET /api/calls → authenticateUser + loadSubscription + callRoutes");
