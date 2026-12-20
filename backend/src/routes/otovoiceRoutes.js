@@ -166,8 +166,8 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
 }));
 
 router.get('/integrations', asyncHandler(async (req, res) => {
-  const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
-  if (!integration) return res.status(404).json({ error: 'Integration not found' });
+  // No saved integration yet is normal: return an empty config (200) instead of a 404 error object.
+  const integration = (await OtoVoiceIntegration.findOne({ userId: req.userId }).lean()) || {};
 
   const masked = { ...integration };
   for (const key of Object.keys(masked)) {

@@ -15,7 +15,7 @@ import {
   CheckCircle,
   AlertCircle,
 } from 'lucide-react';
-import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl, getProviderStatus } from '../api';
+import { asObject, getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl, getProviderStatus } from '../api';
 
 const PROVIDERS = {
   liveLLM: [
@@ -132,10 +132,11 @@ export default function ConnectorsPage() {
         const res = await getIntegrations();
         if (cancelled) return;
         const data = res?.data ?? res ?? {};
-        const env = data.env ?? data;
+        const env = asObject(data.env ?? data);
+        // Backend reports server env presence as booleans; fall back to masked key fields.
         setEnvMissing({
-          groq: !env.GROQ_API_KEY,
-          encryption: !env.OTOVOICE_ENCRYPTION_KEY,
+          groq: typeof env.hasGroqEnv === 'boolean' ? !env.hasGroqEnv : !env.GROQ_API_KEY,
+          encryption: typeof env.hasEncryptionKey === 'boolean' ? !env.hasEncryptionKey : !env.OTOVOICE_ENCRYPTION_KEY,
         });
         setConfig((prev) => ({
           ...prev,
