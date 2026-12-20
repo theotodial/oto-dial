@@ -12,7 +12,7 @@ import {
   OtoVoiceUsageLog,
 } from '../models/otovoice/index.js';
 import { encryptSecret, decryptSecret, maskSecret } from '../services/otovoice/utils/crypto.js';
-import { canStartCall, roundUpToFullMinute, enforceMaxDuration } from '../services/otovoice/utils/billingGuard.js';
+import { canStartCall, roundUpToFullMinute, enforceMaxDuration, isTestModeEnabled } from '../services/otovoice/utils/billingGuard.js';
 import {
   generateReply,
   renderPromptTemplate,
@@ -23,13 +23,71 @@ import {
   sumBilledMinutes,
 } from '../services/otovoice/providers/index.js';
 import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry.js';
-import { VOICE_CATALOG } from '../services/otovoice/providers/tts/index.js';
+import { VOICE_CATALOG, synthesizeStream } from '../services/otovoice/providers/tts/index.js';
+import PhoneNumber from '../models/PhoneNumber.js';
 
 const router = express.Router();
 router.use(authenticateUser);
 
 const asyncHandler = (fn) => (req, res, next) => {
   Promise.resolve(fn(req, res, next)).catch(next);
+};
+
+const serializeAgent = (doc) => {
+  const obj = doc && typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  if (!obj) return obj;
+  return { ...obj, id: String(obj._id) };
+};
+
+const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
+  const data = {};
+
+  const providedName = body.name !== undefined ? String(body.name).trim() : undefined;
+  if (providedName !== undefined) {
+    if (!providedName) return { error: 'Agent name is required' };
+    data.name = providedName;
+  } else if (!isUpdate) {
+    return { error: 'Agent name is required' };
+  }
+
+  data.voice = body.voice ?? body.voiceId ?? undefined;
+  data.silenceThresholdMs = body.silenceThresholdMs ?? body.endpointingThreshold ?? undefined;
+  data.maxDurationMinutes = body.maxDurationMinutes ?? body.maxCallDuration ?? undefined;
+  data.amdEnabled = body.amdEnabled ?? body.amd ?? undefined;
+  data.comfortNoise = body.comfortNoise ?? body.backgroundNoise ?? undefined;
+  data.active = body.active ?? body.isActive ?? undefined;
+  data.callType = body.callType ?? body.goal ?? undefined;
+
+  const scalarFields = ['workspaceId', 'language', 'firstMessage', 'systemPrompt', 'description'];
+  for (const f of scalarFields) {
+    if (body[f] !== undefined) data[f] = body[f];
+  }
+
+  if (body.variables !== undefined) data.variables = body.variables;
+  if (body.tools !== undefined) data.tools = body.tools;
+  if (body.postCall !== undefined) data.postCall = body.postCall;
+
+  if (data.silenceThresholdMs !== undefined) {
+    const v = Number(data.silenceThresholdMs);
+    if (!Number.isFinite(v) || v < 100 || v > 3000) return { error: 'Endpointing threshold must be between 100 and 3000 ms' };
+    data.silenceThresholdMs = v;
+  }
+
+  if (data.maxDurationMinutes !== undefined) {
+    const v = Number(data.maxDurationMinutes);
+    if (!Number.isFinite(v) || v < 1 || v > 60) return { error: 'Max call duration must be between 1 and 60 minutes' };
+    data.maxDurationMinutes = v;
+  }
+
+  if (data.callType !== undefined && !['inbound', 'outbound', 'appointment_setter', 'support', 'custom'].includes(data.callType)) {
+    return { error: 'Invalid call type' };
+  }
+
+  const clean = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== undefined) clean[k] = v;
+  }
+  return { data: clean };
 };
 
 router.get('/overview', asyncHandler(async (req, res) => {
@@ -42,7 +100,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
       { $match: { userId } },
       { $group: { _id: null, total: { $sum: '$durationSec' } } },
     ]),
-    OtoVoiceAgent.countDocuments({ userId, isActive: true }),
+    OtoVoiceAgent.countDocuments({ userId, active: { $ne: false } }),
     OtoVoiceCall.find({ userId }).sort({ startedAt: -1 }).limit(10).lean(),
   ]);
   const wallet = await OtoVoiceWallet.findOne({ userId }).lean() || { balanceUsd: 0 };
@@ -66,12 +124,13 @@ router.get('/overview', asyncHandler(async (req, res) => {
     minutesUsedMonth,
     providerStack,
     ready: providerStack.ready,
+    testMode: isTestModeEnabled(),
   });
 }));
 
 router.get('/status', asyncHandler(async (req, res) => {
   const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
-  res.json(buildProviderStack(integration));
+  res.json({ ...buildProviderStack(integration), testMode: isTestModeEnabled() });
 }));
 
 router.get('/voices', (_req, res) => {
@@ -79,35 +138,35 @@ router.get('/voices', (_req, res) => {
 });
 
 router.get('/agents', asyncHandler(async (req, res) => {
-  const userId = req.userId;
-  let agents = await OtoVoiceAgent.find({ userId }).sort({ createdAt: -1 }).lean();
-  if (agents.length === 0) {
-    const starter = await OtoVoiceAgent.create({
-      userId,
-      name: 'Sarah — Appointment Setter',
-      role: 'appointment_setter',
-      systemPrompt: 'You are Sarah, a friendly appointment setter. Confirm date, time, and purpose before booking.',
-      voice: process.env.OTOVOICE_EDGE_TTS_VOICE || 'en-US-AriaNeural',
-      isActive: true,
-    });
-    agents = [starter.toObject ? starter.toObject() : starter];
-  }
-  res.json(agents);
+  const agents = await OtoVoiceAgent.find({ userId: req.userId }).sort({ createdAt: -1 }).lean();
+  res.json(agents.map(serializeAgent));
 }));
 
 router.post('/agents', asyncHandler(async (req, res) => {
-  const agent = await OtoVoiceAgent.create({ ...req.body, userId: req.userId });
-  res.status(201).json(agent);
+  const result = normalizeAgentInput(req.body);
+  if (result.error) return res.status(400).json({ error: result.error });
+  const agent = await OtoVoiceAgent.create({ ...result.data, userId: req.userId });
+  res.status(201).json(serializeAgent(agent));
 }));
 
 router.put('/agents/:id', asyncHandler(async (req, res) => {
+  const result = normalizeAgentInput(req.body, { isUpdate: true });
+  if (result.error) return res.status(400).json({ error: result.error });
   const agent = await OtoVoiceAgent.findOneAndUpdate(
     { _id: req.params.id, userId: req.userId },
-    req.body,
+    { $set: result.data },
     { new: true }
   );
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
-  res.json(agent);
+  res.json(serializeAgent(agent));
+}));
+
+router.post('/agents/:id/duplicate', asyncHandler(async (req, res) => {
+  const src = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).lean();
+  if (!src) return res.status(404).json({ error: 'Agent not found' });
+  const { _id, __v, createdAt, updatedAt, ...clone } = src;
+  const copy = await OtoVoiceAgent.create({ ...clone, userId: req.userId, name: `${src.name} (Copy)` });
+  res.status(201).json(serializeAgent(copy));
 }));
 
 router.delete('/agents/:id', asyncHandler(async (req, res) => {
@@ -132,13 +191,8 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
   }
 
   const renderedSystemPrompt = renderPromptTemplate(agent.systemPrompt, variables);
-  const llmResult = await generateReply({
-    userId: req.userId,
-    systemPrompt: renderedSystemPrompt,
-    messages,
-    tools: OTOVOICE_TOOLS,
-    testMode: true,
-  });
+  const llmMessages = [{ role: 'system', content: renderedSystemPrompt }, ...messages.map(m => ({ role: m.role, content: String(m.content || '') }))];
+  const llmResult = await generateReply(llmMessages, OTOVOICE_TOOLS, { provider: 'groq_gpt_oss_20b' });
 
   const end = process.hrtime.bigint();
   const latencyMs = Number(end - start) / 1_000_000;
@@ -146,27 +200,33 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
   let toolCalls = [];
   if (llmResult.toolCalls?.length) {
     toolCalls = await Promise.all(
-      llmResult.toolCalls.map((tc) =>
-        executeTool(tc.name, tc.arguments, { testMode: true, agentId })
-      )
+      llmResult.toolCalls.map(async (tc) => {
+        const func = tc.function || {};
+        let parsedArgs = {};
+        try {
+          parsedArgs = JSON.parse(func.arguments ?? '{}');
+        } catch {
+          parsedArgs = {};
+        }
+        return executeTool(func.name || tc.name, parsedArgs, { testMode: true, agentId });
+      })
     );
   }
 
   res.json({
-    reply: llmResult.reply,
+    reply: llmResult.text || '',
     toolCalls,
     latencyMs: Math.round(latencyMs),
     ttftMs: llmResult.ttftMs ?? 0,
     provider: llmResult.provider,
     model: llmResult.model,
-    mock: llmResult.mock ?? true,
+    mock: Boolean(llmResult.mock),
     warning: llmResult.warning,
     renderedSystemPrompt,
   });
 }));
 
 router.get('/integrations', asyncHandler(async (req, res) => {
-  // No saved integration yet is normal: return an empty config (200) instead of a 404 error object.
   const integration = (await OtoVoiceIntegration.findOne({ userId: req.userId }).lean()) || {};
 
   const masked = { ...integration };
@@ -262,6 +322,7 @@ router.get('/wallet', asyncHandler(async (req, res) => {
       minBalanceUsd: 0.50,
       roundUp: '60/60',
     },
+    testMode: isTestModeEnabled(),
   });
 }));
 
@@ -278,6 +339,86 @@ router.put('/wallet/mode', asyncHandler(async (req, res) => {
   res.json(wallet);
 }));
 
+router.post('/voices/preview', asyncHandler(async (req, res) => {
+  const { voice, text } = req.body || {};
+  const result = await synthesizeStream(String(text || 'Hi, this is your OTO Voice AI agent.').slice(0, 240), voice || 'en-US-AriaNeural');
+  res.json({
+    audioBase64: result.audioBase64,
+    mimeType: result.mimeType,
+    useBrowserSpeech: result.useBrowserSpeech,
+    voice: result.voice ?? voice ?? 'en-US-AriaNeural',
+    mock: result.mock ?? true,
+    warning: result.warning,
+  });
+}));
+
+router.get('/numbers', asyncHandler(async (req, res) => {
+  const userId = req.userId;
+  const purchased = await PhoneNumber.find({ userId, status: 'active', isActive: { $ne: false } }).sort({ createdAt: -1 }).lean();
+  const integration = await OtoVoiceIntegration.findOne({ userId }).lean() || {};
+  const routes = integration.numberRoutes || [];
+  const agents = await OtoVoiceAgent.find({ userId }).select('_id name').lean();
+  const agentMap = new Map();
+  for (const a of agents) agentMap.set(String(a._id), a.name);
+
+  const numbers = purchased.map((n) => {
+    const matchedRoute = routes.find((r) => r.phoneNumber === n.phoneNumber);
+    let matchedAgentName = null;
+    if (matchedRoute?.agentId) matchedAgentName = agentMap.get(String(matchedRoute.agentId)) || null;
+    return {
+      id: String(n._id),
+      phoneNumber: n.phoneNumber,
+      country: n.country || '',
+      region: n.region || '',
+      friendlyName: n.friendlyName || n.label || '',
+      status: n.status,
+      assignment: matchedRoute ? {
+        agentId: matchedRoute.agentId ? String(matchedRoute.agentId) : null,
+        agentName: matchedAgentName,
+        direction: matchedRoute.direction || 'both',
+        enabled: matchedRoute.enabled !== false,
+      } : null,
+    };
+  });
+
+  res.json({ numbers, testMode: isTestModeEnabled() });
+}));
+
+router.put('/numbers/assign', asyncHandler(async (req, res) => {
+  const { phoneNumber, agentId, direction = 'both', enabled = true } = req.body || {};
+  if (typeof phoneNumber !== 'string' || !phoneNumber.trim()) {
+    return res.status(400).json({ error: 'phoneNumber is required' });
+  }
+
+  const owned = await PhoneNumber.findOne({ userId: req.userId, phoneNumber, status: 'active', isActive: { $ne: false } }).lean();
+  if (!owned) return res.status(404).json({ error: 'Number not found' });
+
+  let resolvedAgentId = null;
+  if (agentId !== undefined && agentId !== null && agentId !== '') {
+    const agent = await OtoVoiceAgent.findOne({ _id: agentId, userId: req.userId }).lean();
+    if (!agent) return res.status(404).json({ error: 'Agent not found' });
+    resolvedAgentId = agentId;
+  }
+
+  const updateEnabled = enabled !== false;
+  const updateDirection = direction || 'both';
+
+  await OtoVoiceIntegration.findOneAndUpdate(
+    { userId: req.userId },
+    { $pull: { numberRoutes: { phoneNumber } } },
+    { upsert: true, new: true }
+  );
+
+  if (resolvedAgentId) {
+    await OtoVoiceIntegration.findOneAndUpdate(
+      { userId: req.userId },
+      { $push: { numberRoutes: { phoneNumber, agentId: resolvedAgentId, direction: updateDirection, enabled: updateEnabled, updatedAt: new Date() } } },
+      { upsert: true, new: true }
+    );
+  }
+
+  res.json({ ok: true, phoneNumber, agentId: resolvedAgentId || null, direction: updateDirection, enabled: updateEnabled });
+}));
 
 // --- Phase 2: Google Calendar OAuth + Live Test Call + Hangup Hook ---
 
@@ -293,7 +434,7 @@ router.post('/test/call-phone', asyncHandler(async (req, res) => {
     return res.status(400).json({ ok: false, error: 'agentId and toNumber are required' });
   }
   const isAdmin = req.user?.role === 'admin' || req.user?.isAdmin === true || process.env.OTOVOICE_ALLOW_DEMO_SKIP === 'true';
-  const skipWalletGate = Boolean(adminDemoSkip) && isAdmin;
+  const skipWalletGate = isTestModeEnabled() || (Boolean(adminDemoSkip) && isAdmin);
   const result = await originateTestCall({
     userId: req.userId,
     agentId,

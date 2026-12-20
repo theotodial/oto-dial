@@ -94,3 +94,24 @@ export async function getProviderStatus() {
   const obj = asObject(data);
   return { ...obj, providers: asArray(obj.providers) };
 }
+
+export async function duplicateAgent(id) {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${id}/duplicate`);
+  return asObject(data);
+}
+
+export async function previewVoice(payload) {
+  const { data } = await axiosInstance.post(`${BASE}/voices/preview`, payload);
+  return asObject(data);
+}
+
+export async function getPhoneNumbers() {
+  const { data } = await axiosInstance.get(`${BASE}/numbers`);
+  const obj = asObject(data);
+  return { ...obj, numbers: asArray(obj.numbers) };
+}
+
+export async function assignPhoneNumber(payload) {
+  const { data } = await axiosInstance.put(`${BASE}/numbers/assign`, payload);
+  return asObject(data);
+}

@@ -69,10 +69,13 @@ const SecretInput = ({ value, onChange, placeholder = 'Encrypted value' }) => {
     <div className="relative w-full">
       {!show && value ? (
         <div className="flex items-center gap-2">
-          <span className="flex-1 text-xs text-gray-500 truncate">{maskSecret(value)}</span>
+          <span className="flex-1 text-xs truncate" style={{ color: 'var(--ov-text-muted)' }}>
+            {maskSecret(value)}
+          </span>
           <button
             onClick={() => setShow(true)}
-            className="text-xs text-gray-400 hover:text-gray-600 underline"
+            className="ov-btn-ghost"
+            style={{ color: 'var(--ov-text-muted)', fontSize: '0.75rem', padding: '0.125rem 0.5rem' }}
           >
             Reveal
           </button>
@@ -83,13 +86,26 @@ const SecretInput = ({ value, onChange, placeholder = 'Encrypted value' }) => {
           value={show ? value : ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder={show ? placeholder : ''}
-          className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
+          className="ov-input"
+          style={{
+            color: 'var(--ov-text)',
+            backgroundColor: 'var(--ov-input-bg)',
+            borderColor: 'var(--ov-input-border)',
+          }}
         />
       )}
       {value && (
         <button
           onClick={() => setShow(false)}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-opacity"
+          className="ov-btn-ghost"
+          style={{
+            position: 'absolute',
+            right: '0.75rem',
+            top: '50%',
+            transform: 'translateY(-50%)',
+            color: 'var(--ov-text-muted)',
+            padding: '0.125rem',
+          }}
         >
           {show ? <EyeOff size={14} /> : <Eye size={14} />}
         </button>
@@ -99,13 +115,16 @@ const SecretInput = ({ value, onChange, placeholder = 'Encrypted value' }) => {
 };
 
 const Badge = ({ status }) => {
-  const styles = {
-    Connected: 'bg-green-100 text-green-800 border border-green-200',
-    'Not Configured': 'bg-yellow-100 text-yellow-800 border border-yellow-200',
-    'Coming Soon': 'bg-gray-100 text-gray-600 border border-gray-200',
-  };
+  const cls =
+    status === 'Connected'
+      ? 'ov-badge-live'
+      : status === 'Not Configured'
+        ? 'ov-badge-neutral'
+        : status === 'Coming Soon'
+          ? 'ov-badge-info'
+          : 'ov-badge-neutral';
   return (
-    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${styles[status] || styles['Not Configured']}`}>
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cls}`}>
       {status}
     </span>
   );
@@ -133,7 +152,6 @@ export default function ConnectorsPage() {
         if (cancelled) return;
         const data = res?.data ?? res ?? {};
         const env = asObject(data.env ?? data);
-        // Backend reports server env presence as booleans; fall back to masked key fields.
         setEnvMissing({
           groq: typeof env.hasGroqEnv === 'boolean' ? !env.hasGroqEnv : !env.GROQ_API_KEY,
           encryption: typeof env.hasEncryptionKey === 'boolean' ? !env.hasEncryptionKey : !env.OTOVOICE_ENCRYPTION_KEY,
@@ -208,32 +226,32 @@ export default function ConnectorsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--ov-bg)' }}>
         <div className="flex flex-col items-center gap-2">
-          <div className="h-8 w-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-sm text-gray-600">Loading connectors…</p>
+          <div className="h-8 w-8 border-4 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--ov-accent)' }} />
+          <p className="text-sm" style={{ color: 'var(--ov-text-soft)' }}>Loading connectors…</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-6">
+    <div className="min-h-screen p-4 md:p-6" style={{ backgroundColor: 'var(--ov-bg)', color: 'var(--ov-text)' }}>
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">Connectors</h1>
-          <p className="text-gray-600">Manage integrations, BYOK AI providers, and encrypted secrets.</p>
+          <h1 className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>Connectors</h1>
+          <p className="text-sm" style={{ color: 'var(--ov-text-soft)' }}>Manage integrations, BYOK AI providers, and encrypted secrets.</p>
         </div>
 
         {!((envMissing.groq || envMissing.encryption) === false) && (
           <div className="mb-4 flex flex-wrap gap-2">
             {envMissing.groq && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium border border-amber-200">
+              <span className="ov-badge-warn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border">
                 <ShieldAlert size={14} /> Missing server env: GROQ_API_KEY
               </span>
             )}
             {envMissing.encryption && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-medium border border-amber-200">
+              <span className="ov-badge-warn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border">
                 <ShieldAlert size={14} /> Missing server env: OTOVOICE_ENCRYPTION_KEY
               </span>
             )}
@@ -241,7 +259,11 @@ export default function ConnectorsPage() {
         )}
 
         {gcalStatus === 'connected' && (
-          <div className="mb-4 px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">
+          <div className="mb-4 px-4 py-2.5 rounded-lg text-sm font-medium border" style={{
+            backgroundColor: 'var(--ov-info-bg)',
+            color: 'var(--ov-info-text)',
+            borderColor: 'var(--ov-border)',
+          }}>
             Google Calendar connected via OAuth! Live availability, booking, and rescheduling are now active.
           </div>
         )}
@@ -249,37 +271,37 @@ export default function ConnectorsPage() {
           <button
             type="button"
             onClick={handleConnectGoogleCalendar}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shadow-sm"
+            className="ov-btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium"
           >
             Connect Google Calendar (OAuth)
           </button>
         </div>
 
         <div className="mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <ShieldAlert size={18} /> Provider Stack
+          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+            <ShieldAlert size={18} style={{ color: 'var(--ov-accent)' }} /> Provider Stack
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {(Array.isArray(providers) ? providers : []).map((p) => (
-              <div key={p.name || p.provider} className="bg-white border border-gray-200 rounded-xl p-5">
+              <div key={p.name || p.provider} className="ov-card">
                 <div className="flex justify-between items-start mb-2">
-                  <h3 className="font-semibold text-gray-900">{p.name}</h3>
+                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>{p.name}</h3>
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                      p.status === "live"
-                        ? "bg-green-100 text-green-800 border border-green-200"
-                        : p.status === "missing_key"
-                        ? "bg-yellow-100 text-yellow-800 border border-yellow-200"
-                        : "bg-gray-100 text-gray-600 border border-gray-200"
+                      p.status === 'live'
+                        ? 'ov-badge-live'
+                        : p.status === 'missing_key'
+                          ? 'ov-badge-warn'
+                          : 'ov-badge-neutral'
                     }`}
                   >
-                    {p.status === "live" ? "live" : p.status === "missing_key" ? "Missing Key" : "Mock"}
+                    {p.status === 'live' ? 'live' : p.status === 'missing_key' ? 'Missing Key' : 'Mock'}
                   </span>
                 </div>
-                <p className="text-xs text-gray-500 mb-1">Provider: {p.provider}</p>
-                <p className="text-xs text-gray-500">
-                  {p.keyStatus === "NOT_REQUIRED"
-                    ? "No key required"
+                <p className="text-xs mb-1" style={{ color: 'var(--ov-text-muted)' }}>Provider: {p.provider}</p>
+                <p className="text-xs" style={{ color: 'var(--ov-text-muted)' }}>
+                  {p.keyStatus === 'NOT_REQUIRED'
+                    ? 'No key required'
                     : `${p.keyVar} ${p.keyStatus}`}
                 </p>
               </div>
@@ -288,51 +310,51 @@ export default function ConnectorsPage() {
         </div>
 
         <section className="mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <Calendar size={18} /> Section 1 — Connectors
+          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+            <Calendar size={18} style={{ color: 'var(--ov-accent)' }} /> Section 1 — Connectors
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
 
             {/* Google Calendar */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Calendar className="h-5 w-5 text-blue-600" />
-                  <h3 className="font-semibold text-gray-900">Google Calendar</h3>
+                  <Calendar className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
+                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>Google Calendar</h3>
                 </div>
                 <Badge status={config.googleCalendar.connected ? 'Connected' : 'Not Configured'} />
               </div>
-              <p className="text-xs text-gray-500 mb-3">Encrypted OAuth JSON / token</p>
+              <p className="text-xs mb-3" style={{ color: 'var(--ov-text-muted)' }}>Encrypted OAuth JSON / token</p>
               <SecretInput
                 value={config.googleCalendar.oauthToken}
                 onChange={(v) => setField('googleCalendar.oauthToken', v)}
                 placeholder="Paste OAuth JSON…"
               />
               <div className="mt-4 space-y-2">
-                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: 'var(--ov-text-soft)' }}>
                   <input
                     type="checkbox"
                     checked={config.googleCalendar.checkAvailability}
                     onChange={(e) => setField('googleCalendar.checkAvailability', e.target.checked)}
-                    className="rounded bg-gray-50 border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="rounded" style={{ accentColor: 'var(--ov-accent)' }}
                   />
                   Check Availability
                 </label>
-                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: 'var(--ov-text-soft)' }}>
                   <input
                     type="checkbox"
                     checked={config.googleCalendar.bookSlot}
                     onChange={(e) => setField('googleCalendar.bookSlot', e.target.checked)}
-                    className="rounded bg-gray-50 border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="rounded" style={{ accentColor: 'var(--ov-accent)' }}
                   />
                   Book Slot
                 </label>
-                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+                <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: 'var(--ov-text-soft)' }}>
                   <input
                     type="checkbox"
                     checked={config.googleCalendar.reschedule}
                     onChange={(e) => setField('googleCalendar.reschedule', e.target.checked)}
-                    className="rounded bg-gray-50 border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="rounded" style={{ accentColor: 'var(--ov-accent)' }}
                   />
                   Reschedule
                 </label>
@@ -340,32 +362,24 @@ export default function ConnectorsPage() {
             </div>
 
             {/* Email Confirmations */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Mail className="h-5 w-5 text-blue-600" />
-                  <h3 className="font-semibold text-gray-900">Email Confirmations</h3>
+                  <Mail className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
+                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>Email Confirmations</h3>
                 </div>
                 <Badge status={config.email.configured ? 'Connected' : 'Not Configured'} />
               </div>
               <div className="flex gap-2 mb-3">
                 <button
                   onClick={() => setField('email.mode', 'smtp')}
-                  className={`px-3 py-1.5 text-sm rounded-md border ${
-                    config.email.mode === 'smtp'
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                  }`}
+                  className={`ov-btn-secondary px-3 py-1.5 text-sm rounded-md border ${config.email.mode === 'smtp' ? 'ov-btn-primary' : 'ov-btn-ghost'}`}
                 >
                   SMTP
                 </button>
                 <button
                   onClick={() => setField('email.mode', 'gmail_oauth')}
-                  className={`px-3 py-1.5 text-sm rounded-md border ${
-                    config.email.mode === 'gmail_oauth'
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                  }`}
+                  className={`ov-btn-secondary px-3 py-1.5 text-sm rounded-md border ${config.email.mode === 'gmail_oauth' ? 'ov-btn-primary' : 'ov-btn-ghost'}`}
                 >
                   Gmail OAuth
                 </button>
@@ -375,7 +389,7 @@ export default function ConnectorsPage() {
                 value={config.email.fromAddress}
                 onChange={(e) => setField('email.fromAddress', e.target.value)}
                 placeholder="from@yourdomain.com"
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 mb-3"
+                className="ov-input w-full px-3 py-2 text-sm mb-3"
               />
               <SecretInput
                 value={config.email.credentials}
@@ -385,27 +399,27 @@ export default function ConnectorsPage() {
             </div>
 
             {/* SMS / 10DLC */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Smartphone className="h-5 w-5 text-blue-600" />
-                  <h3 className="font-semibold text-gray-900">SMS / 10DLC Follow-up</h3>
+                  <Smartphone className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
+                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>SMS / 10DLC Follow-up</h3>
                 </div>
                 <Badge status="Coming Soon" />
               </div>
-              <div className="flex items-center justify-between text-sm text-gray-700">
+              <div className="flex items-center justify-between text-sm" style={{ color: 'var(--ov-text-soft)' }}>
                 <span>Enable SMS follow-up</span>
-                <button disabled className="w-12 h-6 rounded-full bg-gray-200 after:w-5 after:h-5 after:bg-white after:rounded-full after:mt-0.5 after:ml-0.5 after:transition after:content-[''] cursor-not-allowed opacity-50" />
+                <button disabled className="w-12 h-6 rounded-full" style={{ backgroundColor: 'var(--ov-surface-hover)', color: 'var(--ov-text-muted)', cursor: 'not-allowed', opacity: 0.5 }} />
               </div>
-              <p className="mt-2 text-xs text-gray-400">10DLC registration coming soon.</p>
+              <p className="mt-2 text-xs" style={{ color: 'var(--ov-text-muted)' }}>10DLC registration coming soon.</p>
             </div>
 
             {/* Custom Webhook / CRM */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Link className="h-5 w-5 text-blue-600" />
-                  <h3 className="font-semibold text-gray-900">Custom Webhook / CRM</h3>
+                  <Link className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
+                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>Custom Webhook / CRM</h3>
                 </div>
                 <Badge status={config.webhook.configured ? 'Connected' : 'Not Configured'} />
               </div>
@@ -414,7 +428,7 @@ export default function ConnectorsPage() {
                 value={config.webhook.url}
                 onChange={(e) => setField('webhook.url', e.target.value)}
                 placeholder="https://hooks.example.com/crm"
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 mb-3"
+                className="ov-input w-full px-3 py-2 text-sm mb-3"
               />
               <SecretInput
                 value={config.webhook.secret}
@@ -427,23 +441,23 @@ export default function ConnectorsPage() {
         </section>
 
         <section className="mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <Brain size={18} /> Section 2 — Admin / BYOK AI Provider Switches
+          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+            <Brain size={18} style={{ color: 'var(--ov-accent)' }} /> Section 2 — Admin / BYOK AI Provider Switches
           </h2>
-          <p className="text-sm text-gray-600 mb-4">Switch providers at runtime without redeploy. Secrets are encrypted and never revealed in plain text.</p>
+          <p className="text-sm mb-4" style={{ color: 'var(--ov-text-soft)' }}>Switch providers at runtime without redeploy. Secrets are encrypted and never revealed in plain text.</p>
           <div className="space-y-4">
 
             {/* Live Conversation LLM */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold text-gray-900 flex items-center gap-2">
-                  <Mic size={16} /> Live Conversation LLM
+                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+                  <Mic size={16} style={{ color: 'var(--ov-accent)' }} /> Live Conversation LLM
                 </span>
               </div>
               <select
                 value={config.ai.liveLLM.provider}
                 onChange={(e) => setField('ai.liveLLM.provider', e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50 mb-3"
+                className="ov-select w-full px-3 py-2 text-sm mb-3"
               >
                 {PROVIDERS.liveLLM.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -458,14 +472,14 @@ export default function ConnectorsPage() {
                     value={config.ai.liveLLM.baseUrl}
                     onChange={(e) => setField('ai.liveLLM.baseUrl', e.target.value)}
                     placeholder="Base URL"
-                    className="px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    className="ov-input px-3 py-2 text-sm"
                   />
                   <input
                     type="text"
                     value={config.ai.liveLLM.model}
                     onChange={(e) => setField('ai.liveLLM.model', e.target.value)}
                     placeholder="Model ID"
-                    className="px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    className="ov-input px-3 py-2 text-sm"
                   />
                 </div>
               )}
@@ -477,16 +491,16 @@ export default function ConnectorsPage() {
             </div>
 
             {/* Post-Call / Reasoning LLM */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold text-gray-900 flex items-center gap-2">
-                  <Brain size={16} /> Post-Call / Reasoning LLM
+                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+                  <Brain size={16} style={{ color: 'var(--ov-accent)' }} /> Post-Call / Reasoning LLM
                 </span>
               </div>
               <select
                 value={config.ai.reasoningLLM.provider}
                 onChange={(e) => setField('ai.reasoningLLM.provider', e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50 mb-3"
+                className="ov-select w-full px-3 py-2 text-sm mb-3"
               >
                 {PROVIDERS.reasoningLLM.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -502,16 +516,16 @@ export default function ConnectorsPage() {
             </div>
 
             {/* STT */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold text-gray-900 flex items-center gap-2">
-                  <Mic size={16} /> Speech-to-Text
+                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+                  <Mic size={16} style={{ color: 'var(--ov-accent)' }} /> Speech-to-Text
                 </span>
               </div>
               <select
                 value={config.ai.stt.provider}
                 onChange={(e) => setField('ai.stt.provider', e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50 mb-3"
+                className="ov-select w-full px-3 py-2 text-sm mb-3"
               >
                 {PROVIDERS.stt.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -527,16 +541,16 @@ export default function ConnectorsPage() {
             </div>
 
             {/* TTS */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
+            <div className="ov-card">
               <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold text-gray-900 flex items-center gap-2">
-                  <Volume2 size={16} /> Text-to-Speech
+                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
+                  <Volume2 size={16} style={{ color: 'var(--ov-accent)' }} /> Text-to-Speech
                 </span>
               </div>
               <select
                 value={config.ai.tts.provider}
                 onChange={(e) => setField('ai.tts.provider', e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50 mb-3"
+                className="ov-select w-full px-3 py-2 text-sm mb-3"
               >
                 {PROVIDERS.tts.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -558,7 +572,7 @@ export default function ConnectorsPage() {
           <button
             type="submit"
             disabled={saving}
-            className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed transition"
+            className="ov-btn-primary w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-semibold"
           >
             <Save size={18} /> {saving ? 'Saving…' : 'Save Configuration'}
           </button>
@@ -567,11 +581,12 @@ export default function ConnectorsPage() {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`fixed top-5 right-5 px-4 py-3 rounded-lg shadow-lg text-sm font-medium flex items-center gap-2 z-50 border ${
-              t.type === 'success'
-                ? 'bg-green-900 text-green-100 border-green-700'
-                : 'bg-red-900 text-red-100 border-red-700'
-            }`}
+            className="fixed top-5 right-5 px-4 py-3 rounded-lg shadow-lg text-sm font-medium flex items-center gap-2 z-50 border"
+            style={{
+              backgroundColor: t.type === 'success' ? 'var(--ov-success-bg)' : 'var(--ov-danger-bg)',
+              color: t.type === 'success' ? 'var(--ov-success-text)' : 'var(--ov-danger-text)',
+              borderColor: 'var(--ov-border)',
+            }}
           >
             {t.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
             {t.msg}

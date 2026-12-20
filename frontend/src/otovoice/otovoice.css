@@ -1,0 +1,285 @@
+.otovoice-root[data-theme="dark"] {
+  --ov-bg: #0b1021;
+  --ov-sidebar: #111827;
+  --ov-surface: #1f2937;
+  --ov-surface-alt: #374151;
+  --ov-surface-hover: #4b5563;
+  --ov-border: #374151;
+  --ov-text: #f3f4f6;
+  --ov-text-soft: #d1d5db;
+  --ov-text-muted: #9ca3af;
+  --ov-accent: #6366f1;
+  --ov-accent-bg: rgba(99, 102, 241, 0.15);
+  --ov-accent-hover: #4f46e5;
+  --ov-accent-soft: rgba(99, 102, 241, 0.1);
+  --ov-input-bg: #111827;
+  --ov-input-border: #4b5563;
+  --ov-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.3);
+  --ov-success-bg: rgba(16, 185, 129, 0.15);
+  --ov-success-text: #34d399;
+  --ov-success-border: rgba(16, 185, 129, 0.3);
+  --ov-warn-bg: rgba(245, 158, 11, 0.15);
+  --ov-warn-text: #fbbf24;
+  --ov-warn-border: rgba(245, 158, 11, 0.3);
+  --ov-danger-bg: rgba(248, 113, 113, 0.15);
+  --ov-danger-text: #f87171;
+  --ov-danger-border: rgba(248, 113, 113, 0.3);
+  --ov-info-bg: rgba(99, 102, 241, 0.15);
+  --ov-info-text: #818cf8;
+  --ov-info-border: rgba(99, 102, 241, 0.3);
+}
+
+.otovoice-root[data-theme="light"] {
+  --ov-bg: #f8fafc;
+  --ov-sidebar: #ffffff;
+  --ov-surface: #ffffff;
+  --ov-surface-alt: #f1f5f9;
+  --ov-surface-hover: #e2e8f0;
+  --ov-border: #cbd5e1;
+  --ov-text: #0f172a;
+  --ov-text-soft: #475569;
+  --ov-text-muted: #64748b;
+  --ov-accent: #4f46e5;
+  --ov-accent-bg: rgba(79, 70, 229, 0.1);
+  --ov-accent-hover: #4338ca;
+  --ov-accent-soft: rgba(79, 70, 229, 0.08);
+  --ov-input-bg: #ffffff;
+  --ov-input-border: #94a3b8;
+  --ov-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.05);
+  --ov-success-bg: rgba(34, 197, 94, 0.1);
+  --ov-success-text: #15803d;
+  --ov-success-border: rgba(34, 197, 94, 0.2);
+  --ov-warn-bg: rgba(245, 158, 11, 0.1);
+  --ov-warn-text: #92400e;
+  --ov-warn-border: rgba(245, 158, 11, 0.2);
+  --ov-danger-bg: rgba(248, 113, 113, 0.1);
+  --ov-danger-text: #b91c1c;
+  --ov-danger-border: rgba(248, 113, 113, 0.2);
+  --ov-info-bg: rgba(79, 70, 229, 0.1);
+  --ov-info-text: #3730a3;
+  --ov-info-border: rgba(79, 70, 229, 0.2);
+}
+
+.otovoice-root {
+  --ov-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--ov-font-sans);
+}
+
+.ov-card {
+  background: var(--ov-surface);
+  border: 1px solid var(--ov-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--ov-shadow);
+}
+
+.ov-card-alt {
+  background: var(--ov-surface-alt);
+  border: 1px solid var(--ov-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--ov-shadow);
+}
+
+.ov-input,
+.ov-select,
+.ov-textarea {
+  width: 100%;
+  background: var(--ov-input-bg);
+  border: 1px solid var(--ov-input-border);
+  color: var(--ov-text);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.ov-input:focus,
+.ov-select:focus,
+.ov-textarea:focus {
+  border-color: var(--ov-accent);
+  box-shadow: 0 0 0 3px var(--ov-accent-bg);
+}
+
+.ov-select {
+  cursor: pointer;
+}
+
+.ov-textarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+
+.ov-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ov-accent);
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s;
+}
+
+.ov-btn-primary:hover {
+  background: var(--ov-accent-hover);
+}
+
+.ov-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ov-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ov-surface-alt);
+  color: var(--ov-text);
+  border: 1px solid var(--ov-border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.ov-btn-secondary:hover {
+  background: var(--ov-surface-hover);
+  border-color: var(--ov-text-muted);
+}
+
+.ov-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ov-text);
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.ov-btn-ghost:hover {
+  background: var(--ov-surface-hover);
+}
+
+.ov-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ov-danger-bg);
+  color: var(--ov-danger-text);
+  border: 1px solid var(--ov-danger-border);
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.ov-btn-danger:hover {
+  background: var(--ov-danger-text);
+  color: #ffffff;
+}
+
+.ov-badge-live,
+.ov-badge-warn,
+.ov-badge-danger,
+.ov-badge-info,
+.ov-badge-neutral {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  line-height: 1;
+  border: 1px solid transparent;
+}
+
+.ov-badge-live {
+  background: var(--ov-success-bg);
+  color: var(--ov-success-text);
+  border-color: var(--ov-success-border);
+}
+
+.ov-badge-warn {
+  background: var(--ov-warn-bg);
+  color: var(--ov-warn-text);
+  border-color: var(--ov-warn-border);
+}
+
+.ov-badge-danger {
+  background: var(--ov-danger-bg);
+  color: var(--ov-danger-text);
+  border-color: var(--ov-danger-border);
+}
+
+.ov-badge-info {
+  background: var(--ov-info-bg);
+  color: var(--ov-info-text);
+  border-color: var(--ov-info-border);
+}
+
+.ov-badge-neutral {
+  background: var(--ov-surface-alt);
+  color: var(--ov-text);
+  border-color: var(--ov-border);
+}
+
+.ov-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--ov-border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--ov-surface);
+}
+
+.ov-table thead {
+  background: var(--ov-surface-alt);
+}
+
+.ov-table th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ov-text-muted);
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--ov-border);
+}
+
+.ov-table td {
+  padding: 0.625rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--ov-text);
+  border-bottom: 1px solid var(--ov-border);
+}
+
+.ov-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ov-table tbody tr:hover td {
+  background: var(--ov-surface-hover);
+}
+
+.ov-text-soft {
+  color: var(--ov-text-soft);
+}
+
+.ov-text-muted {
+  color: var(--ov-text-muted);
+}

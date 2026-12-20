@@ -3,7 +3,7 @@ import OtoVoiceAgent from "../../../models/otovoice/OtoVoiceAgent.js";
 import OtoVoiceCall from "../../../models/otovoice/OtoVoiceCall.js";
 import OtoVoiceIntegration from "../../../models/otovoice/OtoVoiceIntegration.js";
 import { decryptSecret } from "../utils/crypto.js";
-import { roundUpToFullMinute, enforceMaxDuration } from "../utils/billingGuard.js";
+import { enforceMaxDuration } from "../utils/billingGuard.js";
 import { generateReply, analyzePostCall, renderPromptTemplate } from "../providers/llm/index.js";
 import { transcribeStream } from "../providers/stt/index.js";
 import { synthesizeStream } from "../providers/tts/index.js";
@@ -88,8 +88,11 @@ export function registerOtoVoiceNamespace(io) {
       agent: null,
       integration: null,
       variables: {},
+      direction: "inbound",
+      ringing: false,
+      finalized: false,
       history: [],
-      transcript: "",
+      transcriptEntries: [],
       toolCalls: [],
       latencies: [],
       startedAt: null,
@@ -121,7 +124,47 @@ export function registerOtoVoiceNamespace(io) {
       }
     };
 
-    socket.on("START_SESSION", async ({ agentId, variables = {} }, ack) => {
+    async function startActiveCall(ack) {
+      session.startedAt = Date.now();
+      const maxMinutes = session.agent.maxDurationMinutes || 5;
+      session.durationGuard = enforceMaxDuration(session.sessionId, maxMinutes, () => {
+        socket.emit("SESSION_TIMEOUT", { reason: "max_duration_reached", ts: Date.now() });
+      });
+      session.durationGuard.start();
+
+      const rawGreeting = session.agent.firstMessage || ("Hi, this is " + (session.agent.name || "your AI assistant") + ". How can I help you today?");
+      const greetingText = renderPromptTemplate(rawGreeting, session.variables);
+
+      let tts = null;
+      try {
+        tts = await synthesizeStream(greetingText, session.agent.voice || "en-US-AriaNeural");
+      } catch {
+        tts = { audioBase64: "", mimeType: "audio/mpeg", useBrowserSpeech: true, mock: true, warning: "tts_unavailable" };
+      }
+
+      session.history.push({ role: "assistant", content: greetingText });
+      session.transcriptEntries.push({ role: "assistant", text: greetingText, ts: new Date() });
+
+      socket.emit("SESSION_READY", {
+        sessionId: session.sessionId,
+        direction: session.direction,
+        agentName: session.agent.name,
+        firstMessage: greetingText,
+        tts,
+        warnings: [],
+        config: {
+          silenceThresholdMs: session.agent.silenceThresholdMs ?? 500,
+          bargeIn: session.agent.bargeIn !== false,
+          maxDurationMinutes: maxMinutes,
+          amdEnabled: Boolean(session.agent.amdEnabled),
+          comfortNoise: Boolean(session.agent.comfortNoise),
+        },
+      });
+
+      ack?.({ ok: true, sessionId: session.sessionId, direction: session.direction });
+    }
+
+    socket.on("START_SESSION", async ({ agentId, variables = {}, direction = "inbound" }, ack) => {
       try {
         if (!agentId) throw new Error("agentId is required");
         const userId = socket.userId;
@@ -129,73 +172,69 @@ export function registerOtoVoiceNamespace(io) {
         const agent = await OtoVoiceAgent.findOne({ _id: agentId, userId }).lean();
         if (!agent) throw new Error("agent not found");
 
-        let integration = null;
-        if (agent.integrationId) {
-          integration = await OtoVoiceIntegration.findOne({
-            _id: agent.integrationId,
-            userId,
-          }).lean();
-          if (integration && integration.secret) {
-            try {
-              integration.secret = decryptSecret(integration.secret);
-            } catch (_) {
-              // leave encrypted if decryption fails; downstream can handle
-            }
+        const integration = await OtoVoiceIntegration.findOne({ userId }).lean();
+        if (integration && integration.secret) {
+          try {
+            integration.secret = decryptSecret(integration.secret);
+          } catch (_) {
+            // leave encrypted if decryption fails
           }
         }
 
         session.agent = agent;
         session.integration = integration;
         session.variables = variables || {};
+        session.direction = direction === "outbound" ? "outbound" : "inbound";
+        session.ringing = false;
+        session.finalized = false;
         session.history = [];
-        session.transcript = "";
+        session.transcriptEntries = [];
         session.toolCalls = [];
         session.latencies = [];
-        session.startedAt = Date.now();
+        session.startedAt = null;
         session.speaking = false;
 
-        const maxMinutes = agent.maxDurationMinutes || 10;
-        session.durationGuard = enforceMaxDuration(maxMinutes, () => {
-          socket.emit("SESSION_TIMEOUT", { reason: "max_duration_reached", ts: Date.now() });
-        });
-
-        let tts = null;
-        if (agent.firstMessage) {
-          try {
-            tts = await synthesizeStream({
-              text: agent.firstMessage,
-              voice: agent.voice,
-            });
-          } catch (_) {
-            tts = {
-              audioBase64: "",
-              mimeType: "audio/mpeg",
-              mock: true,
-              warning: "tts_unavailable",
-            };
-          }
+        if (session.direction === "outbound") {
+          session.ringing = true;
+          socket.emit("INCOMING_TEST_CALL", {
+            sessionId: session.sessionId,
+            agentId: String(agent._id),
+            agentName: agent.name,
+            voice: agent.voice || "en-US-AriaNeural",
+            firstMessage: agent.firstMessage || "",
+            direction: "outbound",
+            ts: Date.now(),
+          });
+          return ack?.({ ok: true, sessionId: session.sessionId, ringing: true, direction: "outbound" });
         }
 
-        socket.emit("SESSION_READY", {
-          sessionId: session.sessionId,
-          agentName: agent.name || "OtoVoice Agent",
-          firstMessage: agent.firstMessage || null,
-          tts,
-          warnings: [],
-          config: {
-            silenceThresholdMs: agent.silenceThresholdMs ?? 500,
-            bargeIn: agent.bargeIn === true,
-            maxDurationMinutes: maxMinutes,
-            amdEnabled: agent.amdEnabled === true,
-            comfortNoise: agent.comfortNoise ?? true,
-          },
-        });
-
-        if (ack) ack({ ok: true, sessionId: session.sessionId });
+        await startActiveCall(ack);
       } catch (err) {
         socket.emit("SESSION_ERROR", { error: err.message, ts: Date.now() });
         if (ack) ack({ ok: false, error: err.message });
       }
+    });
+
+    socket.on("ACCEPT_CALL", async (ack) => {
+      if (!session.agent || !session.ringing) {
+        return ack?.({ ok: false, error: "no_ringing_call" });
+      }
+      session.ringing = false;
+      await startActiveCall(ack);
+    });
+
+    socket.on("DECLINE_CALL", (ack) => {
+      session.ringing = false;
+      session.agent = null;
+      socket.emit("SESSION_ENDED", {
+        callId: null,
+        reason: "declined",
+        rawDurationSeconds: 0,
+        billedMinutes: 0,
+        costUsd: 0,
+        ts: Date.now(),
+      });
+      ack?.({ ok: true });
     });
 
     socket.on("AUDIO_IN", async ({ audioBase64, mimeType, textOverride, vadSpeaking }) => {
@@ -206,37 +245,20 @@ export function registerOtoVoiceNamespace(io) {
           return;
         }
 
-        // Silero VAD barge-in hook
-        if (vadSpeaking === true && session.speaking && session.agent.bargeIn) {
+        if (vadSpeaking === true && session.speaking && session.agent?.bargeIn !== false) {
           clearTurn();
           session.speaking = false;
           socket.emit("CLEAR_AUDIO", { reason: "barge_in", ts: Date.now() });
           return;
         }
 
-        const silenceThresholdMs = session.agent.silenceThresholdMs ?? 500;
-        const isCompleteUtterance = Boolean(textOverride) || Boolean(audioBase64);
-
-        if (session.endpointTimer) {
-          clearTimeout(session.endpointTimer);
-          session.endpointTimer = null;
-        }
-
-        if (!isCompleteUtterance && audioBase64) {
-          session.endpointTimer = setTimeout(() => {
-            session.endpointTimer = null;
-            processTurn({ audioBase64, mimeType, textOverride });
-          }, silenceThresholdMs);
-          return;
-        }
-
-        await processTurn({ audioBase64, mimeType, textOverride });
+        await processTurn({ audioBase64, mimeType, textOverride, turnStart });
       } catch (err) {
         socket.emit("ERROR", { code: "AUDIO_IN_FAILED", error: err.message, ts: Date.now() });
       }
     });
 
-    async function processTurn({ audioBase64, mimeType, textOverride }) {
+    async function processTurn({ audioBase64, mimeType, textOverride, turnStart }) {
       clearTurn();
       const abortController = new AbortController();
       session.activeAbortController = abortController;
@@ -249,21 +271,32 @@ export function registerOtoVoiceNamespace(io) {
 
       if (!userText) {
         const sttStart = Date.now();
-        const sttResult = await transcribeStream({
-          audioBase64,
-          mimeType,
-          signal: abortController.signal,
+        const sttResult = await transcribeStream(audioBase64, {
+          mimeType: mimeType || "audio/webm",
+          language: (session.agent.language || "en").split("-")[0],
         });
-        sttMs = Date.now() - sttStart;
+        sttMs = sttResult.sttMs ?? Date.now() - sttStart;
         userText = sttResult.text || "";
         sttMock = sttResult.mock === true;
         sttWarning = sttResult.warning || null;
       }
 
-      session.transcript = session.transcript
-        ? `${session.transcript} ${userText}`
-        : userText;
-      session.history.push({ role: "user", content: userText, ts: Date.now() });
+      if (!userText.trim()) {
+        socket.emit("TRANSCRIPT", {
+          role: "user",
+          text: "",
+          sttMs,
+          mock: sttMock,
+          warning: sttWarning || "Empty speech",
+          ts: Date.now(),
+        });
+        session.speaking = false;
+        session.activeAbortController = null;
+        return;
+      }
+
+      session.history.push({ role: "user", content: userText, ts: new Date() });
+      session.transcriptEntries.push({ role: "user", text: userText, ts: new Date() });
 
       socket.emit("TRANSCRIPT", {
         role: "user",
@@ -274,42 +307,61 @@ export function registerOtoVoiceNamespace(io) {
         ts: Date.now(),
       });
 
+      const renderedSystemPrompt = renderPromptTemplate(
+        session.agent.systemPrompt || "You are a helpful AI voice assistant.",
+        session.variables
+      );
+
       const llmStart = Date.now();
-      const llmResult = await generateReply({
-        history: session.history,
-        tools: OTOVOICE_TOOLS,
-        agent: session.agent,
-        variables: session.variables,
-        signal: abortController.signal,
-        renderPromptTemplate,
-      });
-      const llmTtftMs = Date.now() - llmStart;
+      const llmResult = await generateReply(
+        [
+          { role: "system", content: renderedSystemPrompt },
+          ...session.history.map((h) => ({ role: h.role, content: h.content })),
+        ],
+        OTOVOICE_TOOLS,
+        { provider: "groq_gpt_oss_20b" }
+      );
+      const llmTtftMs = llmResult.ttftMs ?? Date.now() - llmStart;
       const replyText = llmResult.text || "";
-      session.history.push({ role: "assistant", content: replyText, ts: Date.now() });
 
       const toolCalls = llmResult.toolCalls || [];
-      session.toolCalls = session.toolCalls.concat(toolCalls);
-
-      for (const toolCall of toolCalls) {
+      for (const tc of toolCalls) {
         try {
-          const toolResult = await executeTool({
-            toolCall,
+          const tcName = tc.function?.name || tc.name;
+          let tcArgs = {};
+          try {
+            tcArgs = JSON.parse(tc.function?.arguments ?? "{}");
+          } catch (_) {
+            tcArgs = {};
+          }
+          const toolResult = await executeTool(tcName, tcArgs, {
             testMode: true,
-            integrations: session.integration ? [session.integration] : [],
+            integrations: session.integration,
           });
           socket.emit("TOOL_CALL", {
-            toolCall,
+            tool: tcName,
+            args: tcArgs,
             result: toolResult,
             ts: Date.now(),
           });
+          session.toolCalls.push({
+            name: tcName,
+            args: tcArgs,
+            result: toolResult,
+            mode: toolResult?.mode || "mock",
+            ts: new Date(),
+          });
         } catch (toolErr) {
           socket.emit("TOOL_CALL_ERROR", {
-            toolCall,
+            toolCall: tc,
             error: toolErr.message,
             ts: Date.now(),
           });
         }
       }
+
+      session.history.push({ role: "assistant", content: replyText, ts: new Date() });
+      session.transcriptEntries.push({ role: "assistant", text: replyText, ts: new Date() });
 
       socket.emit("LLM_REPLY", {
         text: replyText,
@@ -322,14 +374,8 @@ export function registerOtoVoiceNamespace(io) {
       });
 
       const ttsStart = Date.now();
-      const ttsResult = await synthesizeStream({
-        text: replyText,
-        voice: session.agent.voice,
-        signal: abortController.signal,
-      });
-      const ttsMs = Date.now() - ttsStart;
-
-      session.speaking = true;
+      const ttsResult = await synthesizeStream(replyText, session.agent.voice || "en-US-AriaNeural");
+      const ttsMs = ttsResult.ttsMs ?? Date.now() - ttsStart;
 
       socket.emit("TTS_AUDIO", {
         audioBase64: ttsResult.audioBase64 || "",
@@ -345,13 +391,11 @@ export function registerOtoVoiceNamespace(io) {
       });
 
       const totalMs = Date.now() - turnStart;
-      session.latencies.push({ sttMs, llmTtftMs, ttsMs, totalMs, ts: Date.now() });
+      const latencyEntry = { sttMs, llmTtftMs, ttsMs, totalMs };
+      session.latencies.push(latencyEntry);
 
       socket.emit("LATENCY", {
-        sttMs,
-        llmTtftMs,
-        ttsMs,
-        totalMs,
+        ...latencyEntry,
         ts: Date.now(),
       });
 
@@ -366,41 +410,47 @@ export function registerOtoVoiceNamespace(io) {
     });
 
     async function finalizeSession() {
+      if (session.finalized || !session.startedAt) return;
+      session.finalized = true;
+
       endSessionGuard();
       clearTurn();
 
       const now = Date.now();
-      const rawDurationSeconds = session.startedAt
-        ? Math.max(0, Math.round((now - session.startedAt) / 1000))
-        : 0;
-      const billedMinutes = roundUpToFullMinute(rawDurationSeconds);
+      const rawDurationSeconds = Math.max(0, Math.round((now - session.startedAt) / 1000));
+      const lastLatency = session.latencies[session.latencies.length - 1] || {};
 
-      let callId = null;
+      let call;
       try {
-        const call = await OtoVoiceCall.create({
-          callId: session.sessionId,
+        call = await OtoVoiceCall.create({
           userId: socket.userId,
           agentId: session.agent ? session.agent._id : null,
+          agentName: session.agent ? session.agent.name : "",
           mode: "webrtc_test",
           status: "completed",
-          startedAt: session.startedAt || now,
-          endedAt: now,
+          startedAt: new Date(session.startedAt),
+          endedAt: new Date(),
           rawDurationSeconds,
-          billedMinutes,
-          transcript: session.transcript,
+          billedMinutes: 0,
+          costUsd: 0,
+          latency: {
+            sttMs: lastLatency.sttMs,
+            llmTtftMs: lastLatency.llmTtftMs,
+            ttsMs: lastLatency.ttsMs,
+            totalMs: lastLatency.totalMs,
+          },
+          transcript: session.transcriptEntries,
           toolCalls: session.toolCalls,
-          latencies: session.latencies,
         });
-        callId = call._id || call.callId || session.sessionId;
 
         (async () => {
           try {
-            await analyzePostCall({
-              callId,
-              transcript: session.transcript,
-              history: session.history,
-              agent: session.agent,
-              variables: session.variables,
+            const analysis = await analyzePostCall(session.transcriptEntries);
+            await OtoVoiceCall.findByIdAndUpdate(call._id, {
+              summary: analysis.summary,
+              outcome: analysis.outcome,
+              actionItems: analysis.actionItems,
+              emailDraft: analysis.emailDraft,
             });
           } catch (_) {
             // post-call analysis failures must not break session end flow
@@ -408,13 +458,15 @@ export function registerOtoVoiceNamespace(io) {
         })();
       } catch (err) {
         socket.emit("SESSION_END_ERROR", { error: err.message, ts: Date.now() });
+        return;
       }
 
       socket.emit("SESSION_ENDED", {
-        callId,
+        callId: String(call._id),
         rawDurationSeconds,
-        billedMinutes,
-        ts: now,
+        billedMinutes: 0,
+        costUsd: 0,
+        ts: Date.now(),
       });
     }
 
@@ -423,43 +475,7 @@ export function registerOtoVoiceNamespace(io) {
     });
 
     socket.on("disconnect", () => {
-      endSessionGuard();
-      clearTurn();
-      (async () => {
-        try {
-          if (!session.startedAt) return;
-          const now = Date.now();
-          const rawDurationSeconds = Math.max(
-            0,
-            Math.round((now - session.startedAt) / 1000)
-          );
-          const billedMinutes = roundUpToFullMinute(rawDurationSeconds);
-          await OtoVoiceCall.create({
-            callId: session.sessionId,
-            userId: socket.userId,
-            agentId: session.agent ? session.agent._id : null,
-            mode: "webrtc_test",
-            status: "completed",
-            startedAt: session.startedAt || now,
-            endedAt: now,
-            rawDurationSeconds,
-            billedMinutes,
-            transcript: session.transcript,
-            toolCalls: session.toolCalls,
-            latencies: session.latencies,
-            endedByDisconnect: true,
-          });
-          await analyzePostCall({
-            callId: session.sessionId,
-            transcript: session.transcript,
-            history: session.history,
-            agent: session.agent,
-            variables: session.variables,
-          });
-        } catch (_) {
-          // disconnect cleanup is best-effort
-        }
-      })();
+      finalizeSession();
     });
   });
 

@@ -6,13 +6,42 @@ export function roundUpToFullMinute(seconds) {
   return Math.ceil(s / 60);
 }
 
+export function isTestModeEnabled() {
+  return process.env.OTOVOICE_TEST_MODE !== "false";
+}
+
 export function canStartCall(walletBalance, opts = {}) {
-  const { mode = "phone_outbound", minBalance = MIN_SIP_BALANCE_USD } = opts;
+  let mode = "phone_outbound";
+  let minBalance = MIN_SIP_BALANCE_USD;
+
+  if (typeof opts === "string") {
+    mode = opts;
+  } else if (opts && typeof opts === "object") {
+    mode = opts.mode ?? "phone_outbound";
+    minBalance = opts.minBalance ?? MIN_SIP_BALANCE_USD;
+  }
+
   const balance = Number(walletBalance);
-  const isSandbox = mode === "webrtc_test" || mode === "text_test";
+  const isSandbox = mode === "sandbox" || mode === "webrtc_test" || mode === "text_test";
 
   if (isSandbox) {
-    return { allowed: true, reason: "sandbox_free", requiredUsd: 0, balanceUsd: balance };
+    return {
+      allowed: true,
+      reason: "sandbox_free",
+      requiredUsd: 0,
+      balanceUsd: balance,
+      testMode: isTestModeEnabled(),
+    };
+  }
+
+  if (opts && typeof opts === "object" && opts.testMode === true) {
+    return {
+      allowed: true,
+      reason: "test_mode_bypass",
+      requiredUsd: 0,
+      balanceUsd: balance,
+      testMode: true,
+    };
   }
 
   const requiredUsd = Number.isFinite(Number(minBalance)) ? Number(minBalance) : MIN_SIP_BALANCE_USD;
@@ -22,6 +51,7 @@ export function canStartCall(walletBalance, opts = {}) {
     reason: allowed ? "balance_sufficient" : "insufficient_balance",
     requiredUsd,
     balanceUsd: balance,
+    testMode: false,
   };
 }
 
@@ -64,4 +94,3 @@ export function enforceMaxDuration(callId, maxMinutes = 5, onLimit) {
 
   return { start, stop, isExpired, elapsedMs, maxMs };
 }
-

@@ -52,10 +52,18 @@ const OtoVoiceIntegrationSchema = new Schema(
         encryptedApiKey: { type: String, default: "" },
       },
     },
+    numberRoutes: [
+      {
+        phoneNumber: { type: String, required: true, trim: true },
+        agentId: { type: Schema.Types.ObjectId, ref: "OtoVoiceAgent", default: null },
+        direction: { type: String, enum: ["inbound", "outbound", "both"], default: "both" },
+        enabled: { type: Boolean, default: true },
+        updatedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { collection: "otovoice_integrations", timestamps: true }
 );
 
 export const OtoVoiceIntegration = models.OtoVoiceIntegration || model("OtoVoiceIntegration", OtoVoiceIntegrationSchema);
 export default OtoVoiceIntegration;
-
