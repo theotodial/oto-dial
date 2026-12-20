@@ -20,6 +20,7 @@ const OtoVoiceCallSchema = new Schema(
     },
     outcome: { type: String, default: "neutral" },
     summary: { type: String, default: "" },
+    actionItems: { type: [String], default: [] },
     outcomeJson: { type: Schema.Types.Mixed },
     emailDraft: {
       to: { type: String, default: "" },

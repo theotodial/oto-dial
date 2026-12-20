@@ -101,6 +101,35 @@ export async function generateReply(messages, tools = [], opts = {}) {
   }
 }
 
+function transcriptText0(transcript) {
+  if (Array.isArray(transcript)) return transcript.map((t) => (t && typeof t === 'object' ? (t.role || "speaker") + ": " + (t.text || t.content || "") : String(t ?? ""))).join("\n");
+  return typeof transcript === 'string' ? transcript : '';
+}
+
+function _coerceActionItems(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (item && typeof item === 'object' ? String(item.text ?? item.item ?? JSON.stringify(item)) : String(item ?? '')).trim())
+    .filter((item) => item.length > 0);
+}
+
+function _normalizeEmailDraft(value) {
+  if (value === null || value === undefined) {
+    return { to: '', subject: '', body: '' };
+  }
+  if (typeof value === 'string') {
+    return { to: '', subject: '', body: value };
+  }
+  if (typeof value === 'object') {
+    return {
+      to: String(value.to ?? ''),
+      subject: String(value.subject ?? ''),
+      body: String(value.body ?? ''),
+    };
+  }
+  return { to: '', subject: '', body: String(value ?? '') };
+}
+
 export async function analyzePostCall(transcript, opts = {}) {
   const start = NOW();
   const provider = opts.provider || 'nvidia_nemotron_3_ultra';
@@ -111,11 +140,12 @@ export async function analyzePostCall(transcript, opts = {}) {
   let warning = '';
 
   const fallback = () => {
-    const summary = (transcript || '').slice(0, 400) || 'No transcript available.';
+    const summary = transcriptText0(transcript).slice(0, 400) || 'No transcript available.';
     return {
       summary,
-      outcome: 'completed',
+      outcome: 'failed',
       outcomeJson: {},
+      actionItems: [],
       emailDraft: { to: '', subject: 'Follow-up', body: `Thank you for your call. Summary: ${summary}` },
       mock: true,
       warning: warning || 'Post-call analysis ran in sandbox mode.',
@@ -141,7 +171,7 @@ export async function analyzePostCall(transcript, opts = {}) {
     if (!apiKey) return fallback();
 
     const transcriptText = Array.isArray(transcript) ? transcript.map((t) => `${t.role || "speaker"}: ${t.text || t.content || ""}`).join("\n") : String(transcript || "");
-    const systemPrompt = `You are a post-call analysis engine. Return ONLY valid JSON with keys: summary, outcome, outcomeJson, emailDraft {to, subject, body}. Analyze this transcript: ${transcriptText}`;
+    const systemPrompt = `You are a post-call analysis engine. Return ONLY valid JSON with keys: summary, outcome (one of booked, callback, not_interested, voicemail, failed), actionItems (array of short strings), outcomeJson, emailDraft {to, subject, body}. Analyze this transcript: ${transcriptText}`;
     const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
     const body = { model, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: transcriptText }], temperature: 0.2, stream: false };
 
@@ -158,7 +188,8 @@ export async function analyzePostCall(transcript, opts = {}) {
       summary: typeof parsed.summary === 'string' ? parsed.summary : (parsed.summary ? JSON.stringify(parsed.summary) : ''),
       outcome: parsed.outcome || 'unknown',
       outcomeJson: parsed.outcomeJson || {},
-      emailDraft: parsed.emailDraft || { to: '', subject: 'Follow-up', body: '' },
+      actionItems: _coerceActionItems(parsed.actionItems),
+      emailDraft: _normalizeEmailDraft(parsed.emailDraft),
       mock: false,
       warning,
       provider,

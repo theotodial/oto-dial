@@ -201,14 +201,14 @@ router.post('/calls/:id/analyze', asyncHandler(async (req, res) => {
   });
   if (!call) return res.status(404).json({ error: 'Call not found' });
 
-  const result = await analyzePostCall({
-    transcript: call.transcript || '',
+  const result = await analyzePostCall(call.transcript || [], {
     model: process.env.OTOVOICE_NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   });
 
   call.summary = result.summary;
   call.outcome = result.outcome;
   call.outcomeJson = result.outcomeJson;
+  call.actionItems = Array.isArray(result.actionItems) ? result.actionItems : [];
   call.emailDraft = result.emailDraft;
   await call.save();
   res.json(call);

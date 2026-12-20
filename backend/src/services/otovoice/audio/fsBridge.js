@@ -131,13 +131,27 @@ export async function settleAndAnalyzeCall({
       const outcome = valid.includes(analysis.outcome)
         ? analysis.outcome
         : "failed";
-      await CallModel.findByIdAndUpdate(callId, {
-        summary: analysis.summary,
+      const actionItems = Array.isArray(analysis.actionItems)
+        ? analysis.actionItems
+            .map((item) => String(item ?? "").trim())
+            .filter((item) => item.length > 0)
+        : [];
+      const analysisUpdate = {
+        summary: typeof analysis.summary === "string" ? analysis.summary : "",
         outcome,
         outcomeJson: analysis,
-        actionItems: analysis.actionItems || [],
-        emailDraft: analysis.emailDraft ?? null,
-      });
+        actionItems,
+      };
+      if (analysis.emailDraft && typeof analysis.emailDraft === "object") {
+        analysisUpdate.emailDraft = {
+          to: String(analysis.emailDraft.to ?? ""),
+          subject: String(analysis.emailDraft.subject ?? ""),
+          body: String(analysis.emailDraft.body ?? ""),
+        };
+      } else if (typeof analysis.emailDraft === "string") {
+        analysisUpdate.emailDraft = { to: "", subject: "", body: analysis.emailDraft };
+      }
+      await CallModel.findByIdAndUpdate(callId, analysisUpdate);
     } catch {}
   })();
 
