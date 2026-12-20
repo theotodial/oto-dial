@@ -25,7 +25,11 @@ export default function BillingPage() {
 
   const wallet = data?.wallet || { balanceUsd: 0, billingMode: "payg", minBalanceForSipUsd: 0.5, ratePerMinuteUsd: 0.08, totalMinutesUsed: 0, totalSpentUsd: 0 };
   const sipGuard = data?.sipGuard || { allowed: (wallet.balanceUsd || 0) >= 0.5, requiredUsd: 0.5 };
-  const usageLogs = data?.usageLogs || [];
+  const usageLogs = Array.isArray(data?.recentUsage)
+    ? data.recentUsage
+    : Array.isArray(data?.usageLogs)
+      ? data.usageLogs
+      : [];
   const billedPreview = calcSeconds > 0 ? Math.ceil(Number(calcSeconds) / 60) : 0;
   const costPreview = (billedPreview * (wallet.ratePerMinuteUsd || 0.08)).toFixed(2);
 

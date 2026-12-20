@@ -104,7 +104,7 @@ export default function OverviewPage() {
               </tr>
             </thead>
             <tbody>
-              {(overview?.recentCalls ?? []).map((call, i) => (
+              {(Array.isArray(overview?.recentCalls) ? overview.recentCalls : []).map((call, i) => (
                 <tr key={i} className="border-b border-slate-800/50">
                   <td className="py-3 text-slate-300">{call.agentName ?? "—"}</td>
                   <td className="py-3 text-slate-300">{call.mode ?? "—"}</td>
@@ -115,7 +115,7 @@ export default function OverviewPage() {
                   </td>
                 </tr>
               ))}
-              {(overview?.recentCalls ?? []).length === 0 && (
+              {(Array.isArray(overview?.recentCalls) ? overview.recentCalls : []).length === 0 && (
                 <tr>
                   <td colSpan="5" className="py-4 text-center text-slate-500">
                     No recent AI calls.

@@ -1,20 +1,33 @@
 import axiosInstance from "../api";
 
-const BASE = "/otovoice";
+const BASE = "/api/otovoice";
+
+export function asArray(v, key) {
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === 'object') {
+    if (key && Array.isArray(v[key])) return v[key];
+    for (const k of ['data','items','results', key].filter(Boolean)) if (Array.isArray(v[k])) return v[k];
+  }
+  return [];
+}
+
+export function asObject(v) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
 
 export async function getOverview() {
   const { data } = await axiosInstance.get(`${BASE}/overview`);
-  return data ?? {};
+  return asObject(data);
 }
 
 export async function getVoices() {
   const { data } = await axiosInstance.get(`${BASE}/voices`);
-  return data ?? [];
+  return asArray(data);
 }
 
 export async function listAgents() {
   const { data } = await axiosInstance.get(`${BASE}/agents`);
-  return data ?? [];
+  return asArray(data, 'agents');
 }
 
 export async function createAgent(data) {
@@ -38,7 +51,7 @@ export async function runTextTest(data) {
 
 export async function getIntegrations() {
   const { data } = await axiosInstance.get(`${BASE}/integrations`);
-  return data ?? {};
+  return asObject(data);
 }
 
 export async function updateIntegrations(data) {
@@ -48,7 +61,7 @@ export async function updateIntegrations(data) {
 
 export async function listCalls() {
   const { data } = await axiosInstance.get(`${BASE}/calls`);
-  return data ?? [];
+  return asArray(data, 'calls');
 }
 
 export async function analyzeCall(id) {
@@ -58,7 +71,7 @@ export async function analyzeCall(id) {
 
 export async function getWallet() {
   const { data } = await axiosInstance.get(`${BASE}/wallet`);
-  return data ?? {};
+  return asObject(data);
 }
 
 export async function updateWalletMode(billingMode) {
@@ -68,15 +81,16 @@ export async function updateWalletMode(billingMode) {
 
 export async function getGoogleCalendarAuthUrl() {
   const { data } = await axiosInstance.get(`${BASE}/connectors/google-calendar/auth-url`);
-  return data ?? {};
+  return asObject(data);
 }
 
 export async function callMyPhoneToTest(payload) {
   const { data } = await axiosInstance.post(`${BASE}/test/call-phone`, payload);
-  return data ?? {};
+  return asObject(data);
 }
 
 export async function getProviderStatus() {
   const { data } = await axiosInstance.get(`${BASE}/status`);
-  return data ?? {};
+  const obj = asObject(data);
+  return { ...obj, providers: asArray(obj.providers) };
 }

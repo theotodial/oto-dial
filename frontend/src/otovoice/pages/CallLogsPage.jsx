@@ -9,7 +9,7 @@ import {
   CheckCircle,
   XCircle,
   AlertTriangle,
-  Audio,
+  AudioLines as Audio,
   Bot,
   Mail,
   Code,
@@ -50,7 +50,7 @@ export default function CallLogsPage() {
   useEffect(() => {
     let cancelled = false;
     listCalls()
-      .then((data) => { if (!cancelled) setCalls(data ?? []); })
+      .then((data) => { if (!cancelled) setCalls(Array.isArray(data) ? data : []); })
       .catch((err) => { if (!cancelled) setError(err.message || 'Failed to load calls'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -64,7 +64,7 @@ export default function CallLogsPage() {
         prev && prev._id === id ? { ...prev, ...res, analyzed: true } : prev
       );
       const updated = await listCalls();
-      setCalls(updated ?? []);
+      setCalls(Array.isArray(updated) ? updated : []);
     } catch (err) {
       alert(err.message || 'Analysis failed');
     } finally {
@@ -110,7 +110,7 @@ export default function CallLogsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {calls.map((call) => (
+            {(Array.isArray(calls) ? calls : []).map((call) => (
               <tr
                 key={call._id}
                 className="hover:bg-gray-50 cursor-pointer transition-colors"

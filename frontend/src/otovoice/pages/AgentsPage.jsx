@@ -50,7 +50,7 @@ export default function AgentsPage() {
     try {
       setLoading(true);
       const res = await listAgents();
-      setAgents(res.data || res || []);
+      setAgents(Array.isArray(res) ? res : []);
     } catch {
       setError('Failed to load agents');
     } finally {
@@ -61,7 +61,7 @@ export default function AgentsPage() {
   const loadVoices = async () => {
     try {
       const res = await getVoices();
-      setVoices(res.data || res || []);
+      setVoices(Array.isArray(res) ? res : []);
     } catch {
       setError('Failed to load voices');
     }
@@ -153,7 +153,7 @@ export default function AgentsPage() {
             )}
 
             <div className="space-y-2">
-              {agents.map((agent) => (
+              {(Array.isArray(agents) ? agents : []).map((agent) => (
                 <button
                   key={agent.id}
                   onClick={() => selectAgent(agent)}
@@ -245,7 +245,7 @@ export default function AgentsPage() {
                         onChange={(e) => handleChange('voiceId', e.target.value)}
                       >
                         <option value="">Select voice</option>
-                        {voices.map((v) => (
+                        {(Array.isArray(voices) ? voices : []).map((v) => (
                           <option key={v.id} value={v.id}>
                             {v.name || v.id}
                           </option>

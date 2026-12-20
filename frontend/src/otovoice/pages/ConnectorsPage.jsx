@@ -259,7 +259,7 @@ export default function ConnectorsPage() {
             <ShieldAlert size={18} /> Provider Stack
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {providers.map((p) => (
+            {(Array.isArray(providers) ? providers : []).map((p) => (
               <div key={p.name || p.provider} className="bg-white border border-gray-200 rounded-xl p-5">
                 <div className="flex justify-between items-start mb-2">
                   <h3 className="font-semibold text-gray-900">{p.name}</h3>

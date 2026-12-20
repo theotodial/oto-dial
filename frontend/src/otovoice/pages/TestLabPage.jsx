@@ -82,7 +82,7 @@ export default function TestLabPage() {
 
   useEffect(() => {
     listAgents()
-      .then(setAgents)
+      .then((data) => setAgents(Array.isArray(data) ? data : []))
       .catch(() => setAgents([]));
   }, []);
 
@@ -285,7 +285,7 @@ export default function TestLabPage() {
             }
           >
             <option value="">Select Agent</option>
-            {agents.map((a) => (
+            {(Array.isArray(agents) ? agents : []).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
@@ -316,7 +316,7 @@ export default function TestLabPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-8 flex flex-col gap-4">
               <div className="flex-1 min-h-[400px] border border-gray-200 rounded-lg bg-white p-4 overflow-y-auto flex flex-col gap-3">
-                {messages.map((m, i) => (
+                {(Array.isArray(messages) ? messages : []).map((m, i) => (
                   <div
                     key={i}
                     className={`p-3 rounded-lg max-w-[80%] ${
@@ -386,7 +386,7 @@ export default function TestLabPage() {
                   <Activity size={18} /> Tool Call Log
                 </h3>
                 <ul className="space-y-2 text-xs">
-                  {(currentTurn?.toolCalls || []).map((tc, i) => (
+                  {(Array.isArray(currentTurn?.toolCalls) ? currentTurn.toolCalls : []).map((tc, i) => (
                     <li key={i} className="p-2 rounded bg-blue-50 border border-blue-100">
                       <div className="font-bold text-blue-800">
                         {tc.name || "tool"}
@@ -509,7 +509,7 @@ export default function TestLabPage() {
               <div>
                 <div className="text-xs font-medium mb-1">Tool Call Events</div>
                 <ul className="space-y-1 text-xs max-h-40 overflow-y-auto">
-                  {telemetry.toolEvents.map((ev, i) => (
+                  {(Array.isArray(telemetry?.toolEvents) ? telemetry.toolEvents : []).map((ev, i) => (
                     <li key={i} className="p-1 rounded bg-blue-50 border border-blue-100">
                       {ev.name || "tool"}: {JSON.stringify(ev.args || {})}
                     </li>
