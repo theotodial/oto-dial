@@ -32,3 +32,69 @@ export function providerStatus(integration = null) {
     warnings,
   };
 }
+
+function keyVarFor(provider) {
+  if (provider.startsWith("groq")) return "GROQ_API_KEY";
+  if (provider.startsWith("nvidia")) return "NVIDIA_NIM_API_KEY";
+  if (provider === "deepgram_byok") return "DEEPGRAM_API_KEY";
+  if (provider === "elevenlabs_byok") return "ELEVENLABS_API_KEY";
+  return null;
+}
+
+function keyNotRequired(provider) {
+  return provider === "edge_tts" || provider === "browser_tts";
+}
+
+export function buildProviderStack(integration = null) {
+  const defaults = {
+    liveLlm: "groq_gpt_oss_20b",
+    postCallLlm: "nvidia_nemotron_3_ultra",
+    stt: "groq_whisper_turbo",
+    tts: "edge_tts",
+  };
+  const names = {
+    liveLlm: "Live LLM",
+    postCallLlm: "Post-Call LLM",
+    stt: "STT",
+    tts: "TTS",
+  };
+  const roles = ["liveLlm", "postCallLlm", "stt", "tts"];
+  const providers = roles.map((role) => {
+    const provider = integration?.providers?.[role]?.provider || defaults[role];
+    const keyVar = keyVarFor(provider);
+    const noKey = keyNotRequired(provider);
+    const byok = Boolean(integration?.providers?.[role]?.encryptedApiKey);
+    const envSet = keyVar ? Boolean(process.env[keyVar]) : false;
+    const configured = envSet || byok;
+    let status = "missing_key";
+    let keyStatus = "UNSET";
+    if (noKey) {
+      status = "live";
+      keyStatus = "NOT_REQUIRED";
+    } else if (configured) {
+      status = "live";
+      keyStatus = "SET";
+    } else if (!keyVar || /mock|sandbox/i.test(provider)) {
+      status = "mock";
+    }
+    return {
+      role,
+      name: names[role],
+      provider,
+      keyVar: noKey ? null : keyVar,
+      keyStatus,
+      status,
+      byok,
+    };
+  });
+  const ready = providers[0].status === "live" && providers[2].status === "live" && providers[3].status === "live";
+  return { providers, ready };
+}
+
+export function monthStartUtc(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
+export function sumBilledMinutes(logs) {
+  return (logs || []).reduce((sum, log) => sum + (Number(log?.billedMinutes) || 0), 0);
+}

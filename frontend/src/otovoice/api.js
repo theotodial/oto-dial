@@ -75,3 +75,8 @@ export async function callMyPhoneToTest(payload) {
   const { data } = await axiosInstance.post(`${BASE}/test/call-phone`, payload);
   return data ?? {};
 }
+
+export async function getProviderStatus() {
+  const { data } = await axiosInstance.get(`${BASE}/status`);
+  return data ?? {};
+}

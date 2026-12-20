@@ -15,7 +15,7 @@ import {
   CheckCircle,
   AlertCircle,
 } from 'lucide-react';
-import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl } from '../api';
+import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl, getProviderStatus } from '../api';
 
 const PROVIDERS = {
   liveLLM: [
@@ -116,6 +116,7 @@ export default function ConnectorsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [envMissing, setEnvMissing] = useState({ groq: false, encryption: false });
+  const [providers, setProviders] = useState([]);
   const [toasts, setToasts] = useState([]);
 
   const addToast = useCallback((msg, type = 'success') => {
@@ -144,6 +145,23 @@ export default function ConnectorsPage() {
         console.error(err);
       } finally {
         if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await getProviderStatus();
+        if (cancelled) return;
+        setProviders(data?.providers ?? []);
+      } catch (err) {
+        console.error(err);
+        setProviders([]);
       }
     })();
     return () => {
@@ -235,6 +253,39 @@ export default function ConnectorsPage() {
             Connect Google Calendar (OAuth)
           </button>
         </div>
+
+        <div className="mb-8">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
+            <ShieldAlert size={18} /> Provider Stack
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {providers.map((p) => (
+              <div key={p.name || p.provider} className="bg-white border border-gray-200 rounded-xl p-5">
+                <div className="flex justify-between items-start mb-2">
+                  <h3 className="font-semibold text-gray-900">{p.name}</h3>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                      p.status === "live"
+                        ? "bg-green-100 text-green-800 border border-green-200"
+                        : p.status === "missing_key"
+                        ? "bg-yellow-100 text-yellow-800 border border-yellow-200"
+                        : "bg-gray-100 text-gray-600 border border-gray-200"
+                    }`}
+                  >
+                    {p.status === "live" ? "live" : p.status === "missing_key" ? "Missing Key" : "Mock"}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mb-1">Provider: {p.provider}</p>
+                <p className="text-xs text-gray-500">
+                  {p.keyStatus === "NOT_REQUIRED"
+                    ? "No key required"
+                    : `${p.keyVar} ${p.keyStatus}`}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+
         <section className="mb-8">
           <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Calendar size={18} /> Section 1 — Connectors

@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -9,6 +10,7 @@ import {
   ArrowLeft,
   ShieldAlert,
 } from "lucide-react";
+import { getProviderStatus } from "./api";
 
 const navItems = [
   { to: "/otovoice", label: "Overview", icon: LayoutDashboard },
@@ -20,6 +22,14 @@ const navItems = [
 ];
 
 export default function OtoVoiceLayout({ children }) {
+  const [status, setStatus] = useState(null);
+
+  useEffect(() => {
+    getProviderStatus()
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, []);
+
   return (
     <div className="flex h-screen bg-slate-950 text-slate-200 selection:bg-indigo-500 selection:text-white">
       <aside className="w-64 border-r border-slate-800 bg-slate-900/80 backdrop-blur flex flex-col">
@@ -64,9 +74,14 @@ export default function OtoVoiceLayout({ children }) {
         <header className="h-16 border-b border-slate-800 bg-slate-900/80 backdrop-blur flex items-center justify-between px-6 shrink-0">
           <div className="flex items-center gap-3">
             <h1 className="font-semibold text-lg">OTO Voice · AI Calling Agents</h1>
-            <span className="px-2 py-0.5 rounded text-xs font-medium bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
-              Sandbox · Phase 1
-            </span>
+            <div className="inline-flex items-center gap-1.5 text-xs">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  status?.ready === true ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              />
+              <span>{status?.ready === true ? "Ready" : "Setup Needed"}</span>
+            </div>
           </div>
           <div className="flex items-center gap-4">
             <span className="text-xs text-slate-500">Session: Live</span>
@@ -78,4 +93,3 @@ export default function OtoVoiceLayout({ children }) {
     </div>
   );
 }
-

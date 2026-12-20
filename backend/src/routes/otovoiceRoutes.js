@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { buildGoogleAuthUrl, exchangeCodeForTokens, getGoogleRedirectUri } from '../services/otovoice/connectors/googleCalendar.js';
 import { originateTestCall, settleAndAnalyzeCall } from '../services/otovoice/audio/fsBridge.js';
@@ -17,6 +18,9 @@ import {
   renderPromptTemplate,
   analyzePostCall,
   providerStatus,
+  buildProviderStack,
+  monthStartUtc,
+  sumBilledMinutes,
 } from '../services/otovoice/providers/index.js';
 import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry.js';
 import { VOICE_CATALOG } from '../services/otovoice/providers/tts/index.js';
@@ -30,6 +34,8 @@ const asyncHandler = (fn) => (req, res, next) => {
 
 router.get('/overview', asyncHandler(async (req, res) => {
   const userId = req.userId;
+  const integration = await OtoVoiceIntegration.findOne({ userId }).lean();
+  const start = monthStartUtc();
   const [totalCalls, minutesAgg, activeAgents, recentCalls] = await Promise.all([
     OtoVoiceCall.countDocuments({ userId }),
     OtoVoiceCall.aggregate([
@@ -40,6 +46,16 @@ router.get('/overview', asyncHandler(async (req, res) => {
     OtoVoiceCall.find({ userId }).sort({ startedAt: -1 }).limit(10).lean(),
   ]);
   const wallet = await OtoVoiceWallet.findOne({ userId }).lean() || { balanceUsd: 0 };
+  const usageUserId = mongoose.isValidObjectId(userId) ? new mongoose.Types.ObjectId(String(userId)) : userId;
+  const usageAgg = await OtoVoiceUsageLog.aggregate([
+    { $match: { userId: usageUserId, createdAt: { $gte: start } } },
+    { $group: { _id: null, total: { $sum: '$billedMinutes' } } },
+  ]);
+  let minutesUsedMonth = usageAgg[0]?.total || 0;
+  if (await OtoVoiceUsageLog.countDocuments({ userId, createdAt: { $gte: start } }) === 0) {
+    minutesUsedMonth = sumBilledMinutes(await OtoVoiceCall.find({ userId, createdAt: { $gte: start } }).select('billedMinutes').lean());
+  }
+  const providerStack = buildProviderStack(integration);
   res.json({
     totalCalls,
     totalMinutes: Math.round((minutesAgg[0]?.total || 0) / 60),
@@ -47,7 +63,15 @@ router.get('/overview', asyncHandler(async (req, res) => {
     wallet: { balanceUsd: wallet.balanceUsd ?? 0 },
     providerStatus: providerStatus(),
     recentCalls,
+    minutesUsedMonth,
+    providerStack,
+    ready: providerStack.ready,
   });
+}));
+
+router.get('/status', asyncHandler(async (req, res) => {
+  const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
+  res.json(buildProviderStack(integration));
 }));
 
 router.get('/voices', (_req, res) => {
