@@ -1,8 +1,11 @@
-<?xml version="1.0"?>
-<document type="freeswitch/xml">
+<include>
+  <!--
+    OTO Voice isolated AI audio bridge context.
+    100% isolated from existing human dialer dialplans.
+  -->
   <context name="otovoice_ai_call">
-    <extension name="otovoice_ai_bridge">
-      <condition field="destination_number" expression="^otovoice_ai_bridge$">
+    <extension name="otovoice_ai_bridge" continue="false">
+      <condition field="destination_number" expression="^otovoice_ai_bridge$|^(.+)$">
         <action application="answer"/>
         <action application="set" data="RECORD_STEREO=false"/>
         <action application="set" data="otovoice_record_path=/var/lib/freeswitch/recordings/otodial/${uuid}.wav"/>
@@ -14,4 +17,4 @@
       </condition>
     </extension>
   </context>
-</document>
+</include>
