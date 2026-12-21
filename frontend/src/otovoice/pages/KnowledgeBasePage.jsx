@@ -56,14 +56,14 @@ export default function KnowledgeBasePage() {
     if (!selectedId) return;
     (async () => {
       setLoading(true);
-      try { setKb(await getKnowledgeBase(selectedId)); }
+      try { const res = await getKnowledgeBase(selectedId); setKb(res?.kb || res); }
       finally { setLoading(false); }
     })();
   }, [selectedId]);
 
   const refreshKb = async () => {
     if (!selectedId) return;
-    setKb(await getKnowledgeBase(selectedId));
+    const res = await getKnowledgeBase(selectedId); setKb(res?.kb || res);
   };
 
   const handleCreate = async (e) => {

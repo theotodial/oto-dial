@@ -88,12 +88,21 @@ router.post('/knowledge-bases/:id/upload', upload.single('file'), asyncHandler(a
   };
   kb.sources.push(source);
   await kb.save();
-  await indexSourceChunks({ userId: req.userId, kbId: kb._id, sourceId: source._id, text });
+  const savedSource = kb.sources[kb.sources.length - 1];
+  const idx = await indexSourceChunks({
+    userId: req.userId,
+    kbId: kb._id,
+    sourceId: String(savedSource._id),
+    sourceTitle: savedSource.title || '',
+    sourceType: savedSource.type || 'txt',
+    text,
+  });
+  savedSource.chunkCount = idx.chunkCount || 0;
   let chunkCount = 0;
   for (const s of kb.sources) chunkCount += s.chunkCount || 0;
   kb.chunkCount = chunkCount;
   await kb.save();
-  return res.status(201).json({ kb, source, chunkCount });
+  return res.status(201).json({ kb, source: savedSource, chunkCount });
 }));
 
 // 6. POST /knowledge-bases/:id/text
@@ -117,12 +126,21 @@ router.post('/knowledge-bases/:id/text', asyncHandler(async (req, res) => {
   };
   kb.sources.push(source);
   await kb.save();
-  await indexSourceChunks({ userId: req.userId, kbId: kb._id, sourceId: source._id, text });
+  const savedSource = kb.sources[kb.sources.length - 1];
+  const idx = await indexSourceChunks({
+    userId: req.userId,
+    kbId: kb._id,
+    sourceId: String(savedSource._id),
+    sourceTitle: savedSource.title || '',
+    sourceType: savedSource.type || 'txt',
+    text,
+  });
+  savedSource.chunkCount = idx.chunkCount || 0;
   let chunkCount = 0;
   for (const s of kb.sources) chunkCount += s.chunkCount || 0;
   kb.chunkCount = chunkCount;
   await kb.save();
-  return res.status(201).json({ kb, source, chunkCount });
+  return res.status(201).json({ kb, source: savedSource, chunkCount });
 }));
 
 // 7. POST /knowledge-bases/:id/url
@@ -147,12 +165,21 @@ router.post('/knowledge-bases/:id/url', asyncHandler(async (req, res) => {
   };
   kb.sources.push(source);
   await kb.save();
-  await indexSourceChunks({ userId: req.userId, kbId: kb._id, sourceId: source._id, text });
+  const savedSource = kb.sources[kb.sources.length - 1];
+  const idx = await indexSourceChunks({
+    userId: req.userId,
+    kbId: kb._id,
+    sourceId: String(savedSource._id),
+    sourceTitle: savedSource.title || '',
+    sourceType: savedSource.type || 'txt',
+    text,
+  });
+  savedSource.chunkCount = idx.chunkCount || 0;
   let chunkCount = 0;
   for (const s of kb.sources) chunkCount += s.chunkCount || 0;
   kb.chunkCount = chunkCount;
   await kb.save();
-  return res.status(201).json({ kb, source, chunkCount });
+  return res.status(201).json({ kb, source: savedSource, chunkCount });
 }));
 
 // 8. POST /knowledge-bases/:id/sync
@@ -172,7 +199,8 @@ router.post('/knowledge-bases/:id/sync', asyncHandler(async (req, res) => {
       source.status = 'ready';
       source.error = undefined;
       source.contentLength = text.length;
-      await indexSourceChunks({ userId: req.userId, kbId: kb._id, sourceId: source._id, text });
+      const idx = await indexSourceChunks({ userId: req.userId, kbId: kb._id, sourceId: String(source._id), sourceTitle: source.title || '', sourceType: source.type || 'url', text });
+      source.chunkCount = idx.chunkCount || 0;
       synced.push(source._id);
     } catch (err) {
       source.lastSyncedAt = new Date();
