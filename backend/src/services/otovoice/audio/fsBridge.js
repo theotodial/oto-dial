@@ -323,7 +323,9 @@ export function attachOtoVoiceWsServer(httpServer) {
             ws.close();
           }
         },
-        onSpeechEnd: async (pcm16) => {
+        onSpeechEnd: async (evt) => {
+          const pcm16 = Buffer.isBuffer(evt) ? evt : evt?.pcmBuffer;
+          if (!Buffer.isBuffer(pcm16) || pcm16.length === 0) return;
           try {
             const wav = pcm16ToWav(resamplePcm16(pcm16, sampleRate, 16000), 16000, 1);
             const sttRes = await transcribeStream(wav, { mimeType: "audio/wav" });
@@ -380,7 +382,7 @@ export function attachOtoVoiceWsServer(httpServer) {
       ws.on("message", (msg, isBinary) => {
         if (isBinary === false) return;
         const buf = Buffer.isBuffer(msg) ? msg : Buffer.from(msg);
-        vad.feed(buf);
+        vad.processFrame(buf);
       });
 
       // Play greeting immediately after VAD & WS handlers are attached (allows barge-in during greeting)
