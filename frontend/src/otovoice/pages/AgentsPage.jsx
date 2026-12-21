@@ -238,7 +238,7 @@ export default function AgentsPage() {
   const handlePreview = useCallback(async () => {
     if (!form.voice) return;
     try {
-      const res = await previewVoice({ voiceId: form.voice, text: form.firstMessage || 'Hello' });
+      const res = await previewVoice({ voice: form.voice, text: form.firstMessage || 'Hello' });
       const b64 = res?.audioBase64 ?? res?.audio_base64;
       if (b64) {
         const audio = new Audio(`data:audio/mp3;base64,${b64}`);

@@ -354,7 +354,7 @@ export default function CallLogsPage() {
                       items.map((t, i) => (
                         <div key={i} className="flex gap-2">
                           <span className="w-16 text-xs font-mono" style={mutedStyle}>
-                            {t.speaker || 'Agent'}:
+                            {t.speaker || (t.role === 'user' ? 'Caller' : t.role === 'assistant' ? 'Agent' : t.role) || 'Agent'}:
                           </span>
                           <p>{t.text}</p>
                         </div>

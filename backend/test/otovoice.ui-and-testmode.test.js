@@ -63,3 +63,8 @@ test('OtoVoiceLayout has theme switcher and no separate Phone Numbers sidebar li
   assert.ok(overview.includes('assignPhoneNumber'));
   assert.ok(overview.includes('/buy-number'));
 });
+
+test('frontend update calls use PUT to match backend PUT routes', () => {
+  const api = readFileSync(new URL('../../frontend/src/otovoice/api.js', import.meta.url), 'utf8');
+  assert.ok(!api.includes('axiosInstance.patch('), 'otovoice api must not PATCH routes that only accept PUT');
+});

@@ -36,7 +36,7 @@ export async function createAgent(data) {
 }
 
 export async function updateAgent(id, data) {
-  const { data: res } = await axiosInstance.patch(`${BASE}/agents/${id}`, data);
+  const { data: res } = await axiosInstance.put(`${BASE}/agents/${id}`, data);
   return res;
 }
 
@@ -55,7 +55,7 @@ export async function getIntegrations() {
 }
 
 export async function updateIntegrations(data) {
-  const { data: res } = await axiosInstance.patch(`${BASE}/integrations`, data);
+  const { data: res } = await axiosInstance.put(`${BASE}/integrations`, data);
   return res;
 }
 
@@ -75,7 +75,7 @@ export async function getWallet() {
 }
 
 export async function updateWalletMode(billingMode) {
-  const { data: res } = await axiosInstance.patch(`${BASE}/wallet/mode`, { billingMode });
+  const { data: res } = await axiosInstance.put(`${BASE}/wallet/mode`, { billingMode });
   return res;
 }
 
