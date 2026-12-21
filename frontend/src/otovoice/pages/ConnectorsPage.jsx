@@ -1,3 +1,4 @@
+import WebhooksAndApiKeysPanel from '../components/WebhooksAndApiKeysPanel';
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldAlert,
@@ -593,6 +594,7 @@ export default function ConnectorsPage() {
           </div>
         ))}
       </div>
+          <div style={{ marginTop: '1.5rem' }}><WebhooksAndApiKeysPanel /></div>
     </div>
   );
 }

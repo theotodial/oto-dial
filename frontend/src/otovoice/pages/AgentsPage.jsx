@@ -15,6 +15,7 @@ import {
   listKnowledgeBases,
 } from '../api';
 import { AgentModeAndFlowSection, AgentPhase3Accordion } from '../components/AgentPhase3Sections';
+import ProTemplatesGallery from '../components/ProTemplatesGallery';
 
 const LANGUAGES = [
   { code: 'en-US', label: 'English (US)' },

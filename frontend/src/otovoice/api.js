@@ -181,3 +181,118 @@ export async function runScenarioSuite(payload) {
   const { data: res } = await axiosInstance.post(`${BASE}/test/scenarios/run`, payload);
   return res;
 }
+
+// Phase 4: Pro Templates, Signed CRM Webhooks, Workspace API Keys, Campaigns
+export async function listProTemplates() {
+  const { data } = await axiosInstance.get(`${BASE}/templates`);
+  return asArray(data, 'templates');
+}
+
+export async function cloneProTemplate(id, payload = {}) {
+  const { data } = await axiosInstance.post(`${BASE}/templates/${id}/clone`, payload);
+  return asObject(data);
+}
+
+export async function getWebhookConfig() {
+  const { data } = await axiosInstance.get(`${BASE}/webhooks/config`);
+  return asObject(data);
+}
+
+export async function updateWebhookConfig(payload) {
+  const { data } = await axiosInstance.put(`${BASE}/webhooks/config`, payload);
+  return asObject(data);
+}
+
+export async function listWebhookDeliveries() {
+  const { data } = await axiosInstance.get(`${BASE}/webhooks/deliveries`);
+  return asArray(data, 'deliveries');
+}
+
+export async function sendTestWebhook(payload = {}) {
+  const { data } = await axiosInstance.post(`${BASE}/webhooks/test`, payload);
+  return asObject(data);
+}
+
+export async function listApiKeys() {
+  const { data } = await axiosInstance.get(`${BASE}/api-keys`);
+  return asArray(data, 'keys');
+}
+
+export async function createApiKey(payload = {}) {
+  const { data } = await axiosInstance.post(`${BASE}/api-keys`, payload);
+  return asObject(data);
+}
+
+export async function rotateApiKey(id) {
+  const { data } = await axiosInstance.post(`${BASE}/api-keys/${id}/rotate`);
+  return asObject(data);
+}
+
+export async function revokeApiKey(id) {
+  const { data } = await axiosInstance.delete(`${BASE}/api-keys/${id}`);
+  return asObject(data);
+}
+
+export async function listCampaigns() {
+  const { data } = await axiosInstance.get(`${BASE}/campaigns`);
+  return asArray(data, 'campaigns');
+}
+
+export async function createCampaign(payload) {
+  const { data } = await axiosInstance.post(`${BASE}/campaigns`, payload);
+  return asObject(data);
+}
+
+export async function getCampaign(id, status = '') {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const { data } = await axiosInstance.get(`${BASE}/campaigns/${id}${qs}`);
+  return asObject(data);
+}
+
+export async function deleteCampaign(id) {
+  const { data } = await axiosInstance.delete(`${BASE}/campaigns/${id}`);
+  return asObject(data);
+}
+
+export async function importCampaignLeads(id, { file, rawCsv, mapping } = {}) {
+  if (file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (mapping) fd.append('mapping', JSON.stringify(mapping));
+    const { data } = await axiosInstance.post(`${BASE}/campaigns/${id}/import`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return asObject(data);
+  }
+  const { data } = await axiosInstance.post(`${BASE}/campaigns/${id}/import`, { rawCsv, mapping });
+  return asObject(data);
+}
+
+export async function startCampaign(id) {
+  const { data } = await axiosInstance.post(`${BASE}/campaigns/${id}/start`);
+  return asObject(data);
+}
+
+export async function pauseCampaign(id) {
+  const { data } = await axiosInstance.post(`${BASE}/campaigns/${id}/pause`);
+  return asObject(data);
+}
+
+export async function resumeCampaign(id) {
+  const { data } = await axiosInstance.post(`${BASE}/campaigns/${id}/resume`);
+  return asObject(data);
+}
+
+export async function stopCampaign(id) {
+  const { data } = await axiosInstance.post(`${BASE}/campaigns/${id}/stop`);
+  return asObject(data);
+}
+
+export async function markPhoneDnc(phone, reason = 'Marked DNC from Campaigns UI') {
+  const { data } = await axiosInstance.post(`${BASE}/contacts/${encodeURIComponent(phone)}/dnc`, { reason });
+  return asObject(data);
+}
+
+export function getCampaignExportUrl(id) {
+  return `${BASE}/campaigns/${id}/export`;
+}

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { listCalls, analyzeCall } from '../api';
 import CallQaRubricCard from '../components/CallQaRubricCard';
+import CallLatencyBreakdownCard from '../components/CallLatencyBreakdownCard';
 
 const MODE_LABELS = {
   webrtc_test: 'WebRTC Test',
@@ -327,6 +328,11 @@ export default function CallLogsPage() {
                     No Opus audio available for this call
                   </div>
                 )}
+              </div>
+
+              {/* Per-Turn Latency Breakdown */}
+              <div className="mb-6">
+                <CallLatencyBreakdownCard latency={selectedCall.latency} turnLatencies={selectedCall.turnLatencies} />
               </div>
 
               {/* AI QA Rubric */}
