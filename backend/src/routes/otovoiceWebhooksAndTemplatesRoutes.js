@@ -26,7 +26,7 @@ const router = express.Router();
 
 export async function triggerOutboundCallHandler(req, res) {
   try {
-    const auth = authenticateWorkspaceApiKey(req);
+    const auth = await authenticateWorkspaceApiKey(req);
     if (!auth) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
