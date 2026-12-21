@@ -1,0 +1,186 @@
+import { buildSpeechShapingInstruction } from "../speech/shaping.js";
+import { buildCallDateContext } from "../tools/registry.js";
+
+const TOOL_MAP = {
+  calendar: ['check_calendar_availability', 'book_calendar_slot', 'reschedule_calendar_slot'],
+  email: ['send_email_confirmation'],
+  transfer: ['transfer_call'],
+  dtmf: ['send_dtmf'],
+};
+
+export function renderAgentTemplate(template, vars = {}) {
+  return String(template ?? '').replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    if (key in vars) return String(vars[key] ?? '');
+    switch (key) {
+      case 'first_name': return String(vars.first_name ?? '');
+      case 'company': return String(vars.company ?? '');
+      case 'last_call_summary': return String(vars.last_call_summary ?? '');
+      case 'date_time': return String(vars.date_time ?? '');
+      case 'timezone': return String(vars.timezone ?? '');
+      case 'caller_memory': return String(vars.caller_memory ?? '');
+      default: return '';
+    }
+  });
+}
+
+export function buildGuardrailsBlock(guardrails) {
+  if (!guardrails) return '';
+  const lines = [];
+  if (guardrails.neverDo && Array.isArray(guardrails.neverDo) && guardrails.neverDo.length) {
+    lines.push('NEVER DO:');
+    for (const r of guardrails.neverDo) lines.push(`- ${r}`);
+  }
+  if (guardrails.alwaysDo && Array.isArray(guardrails.alwaysDo) && guardrails.alwaysDo.length) {
+    lines.push('ALWAYS DO:');
+    for (const r of guardrails.alwaysDo) lines.push(`- ${r}`);
+  }
+  return lines.length ? lines.join('\n') : '';
+}
+
+export function getEnabledToolNames(agent, stepIndex = null) {
+  const flowSteps = agent?.flowSteps;
+  const isFlow = agent?.mode === 'conversation_flow' && Array.isArray(flowSteps) && flowSteps.length > 0;
+  if (isFlow) {
+    const idx = stepIndex == null ? 0 : stepIndex;
+    const step = flowSteps[idx];
+    if (step && Array.isArray(step.allowedTools) && step.allowedTools.length > 0) {
+      return [...step.allowedTools];
+    }
+  }
+  const names = [];
+  const tools = agent?.tools || {};
+  for (const [key, mapped] of Object.entries(TOOL_MAP)) {
+    if (tools[key]) names.push(...mapped);
+  }
+  return names;
+}
+
+export function filterToolsForAgent(agent, allTools, stepIndex = null) {
+  const enabled = new Set(getEnabledToolNames(agent, stepIndex));
+  return (allTools || []).filter((t) => {
+    const name = t && t.function ? t.function.name : (t.name || t);
+    return enabled.has(name);
+  });
+}
+
+export function buildSystemPromptForTurn({
+  agent,
+  stepIndex = 0,
+  variables = {},
+  knowledgeContext = "",
+  callerMemoryText = "",
+  lastCallSummary = "",
+  timezone = "America/New_York",
+} = {}) {
+  const dateCtx = buildCallDateContext(timezone);
+  const renderedVars = {
+    ...variables,
+    date_time: dateCtx.date_time,
+    timezone: dateCtx.timezone,
+    caller_memory: callerMemoryText,
+    last_call_summary: lastCallSummary,
+  };
+
+  let currentStep = null;
+  let totalSteps = 0;
+  const flowSteps = agent?.flowSteps;
+  const isFlow = Array.isArray(flowSteps) && flowSteps.length > 0;
+  if (isFlow) {
+    totalSteps = flowSteps.length;
+    const idx = Math.max(0, Math.min(stepIndex, totalSteps - 1));
+    currentStep = flowSteps[idx];
+    stepIndex = idx;
+  }
+
+  let prompt = '';
+
+  if (isFlow) {
+    const step = currentStep || {};
+    const nextStep = flowSteps[stepIndex + 1];
+    prompt += `You are a voice AI agent on a phone call. Follow the conversation flow step by step.\n`;
+    if (agent.persona) prompt += `Persona: ${agent.persona}\n`;
+    prompt += `Current step: Step ${stepIndex + 1} of ${totalSteps}.\n`;
+    prompt += `Step name: ${step.name || 'Unnamed'}\n`;
+    prompt += `Instruction: ${step.instruction || ''}\n`;
+    if (step.transitionCondition) prompt += `Transition condition: ${step.transitionCondition}\n`;
+    if (step.fallbackPrompt) prompt += `Fallback: ${step.fallbackPrompt}\n`;
+    if (nextStep) prompt += `Next step: ${nextStep.name || 'Unnamed'}\n`;
+    prompt += 'When the transition condition is met, include the exact tag [NEXT_STEP] at the end of your reply. It will be stripped before speaking.\n';
+    if (agent.greeting) prompt += `Opening greeting: ${agent.greeting}\n`;
+  } else {
+    prompt += renderAgentTemplate(agent?.systemPrompt || '', renderedVars) + '\n';
+  }
+
+  const guardrails = buildGuardrailsBlock(agent?.guardrails);
+  if (guardrails) prompt += `\nGuardrails:\n${guardrails}\n`;
+
+  if (callerMemoryText && !prompt.includes(callerMemoryText)) {
+    prompt += `\nCaller memory:\n${callerMemoryText}\n`;
+  }
+
+  if (knowledgeContext) prompt += `\nKnowledge base context:\n${knowledgeContext}\n`;
+
+  prompt += `\n${dateCtx.systemContextLine}\n`;
+
+  if (agent?.speechShaping?.enabled !== false) {
+    prompt += `\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}\n`;
+  }
+
+  return { systemPrompt: prompt.trim(), currentStep, stepIndex, totalSteps, renderedVars };
+}
+
+export function evaluateFlowTransition({ agent, currentStepIndex = 0, userText = "", assistantReply = "", toolCalls = [] } = {}) {
+  const flowSteps = agent?.flowSteps;
+  const total = Array.isArray(flowSteps) ? flowSteps.length : 0;
+  let cleanReply = String(assistantReply ?? '');
+  let nextStepIndex = currentStepIndex;
+  let transitioned = false;
+  let reason = '';
+
+  const nextStepTag = /\[NEXT_STEP\]/;
+  const gotoTag = /\[GOTO:([^\]]+)\]/i;
+
+  if (nextStepTag.test(cleanReply)) {
+    cleanReply = cleanReply.replace(nextStepTag, '').trim();
+    nextStepIndex = Math.min(currentStepIndex + 1, Math.max(total - 1, 0));
+    transitioned = nextStepIndex !== currentStepIndex;
+    reason = transitioned ? 'NEXT_STEP tag found' : 'Already at last step';
+    return { nextStepIndex, transitioned, cleanReply, reason };
+  }
+
+  const gotoMatch = cleanReply.match(gotoTag);
+  if (gotoMatch) {
+    cleanReply = cleanReply.replace(gotoTag, '').trim();
+    const target = gotoMatch[1].trim();
+    const idx = Array.isArray(flowSteps)
+      ? flowSteps.findIndex((s) => String(s.id || s.name || '').toLowerCase() === target.toLowerCase())
+      : -1;
+    if (idx >= 0) {
+      nextStepIndex = idx;
+      transitioned = true;
+      reason = `GOTO tag: ${target}`;
+    } else {
+      reason = `GOTO target not found: ${target}`;
+    }
+    return { nextStepIndex, transitioned, cleanReply, reason };
+  }
+
+  const currentStep = flowSteps?.[currentStepIndex];
+  const condition = currentStep?.transitionCondition || '';
+  if (condition) {
+    const textBlob = (userText + ' ' + toolCalls.map((tc) => tc.function?.name || tc.name || String(tc)).join(' ')).toLowerCase();
+    const keywords = condition.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+    const matched = keywords.some((k) => textBlob.includes(k));
+    if (matched) {
+      nextStepIndex = Math.min(currentStepIndex + 1, Math.max(total - 1, 0));
+      transitioned = nextStepIndex !== currentStepIndex;
+      reason = transitioned ? `Transition condition matched: ${condition}` : 'Already at last step';
+    } else {
+      reason = 'No transition condition matched';
+    }
+  } else {
+    reason = 'No transition condition defined';
+  }
+
+  return { nextStepIndex, transitioned, cleanReply, reason };
+}

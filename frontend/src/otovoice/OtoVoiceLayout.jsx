@@ -12,6 +12,7 @@ import {
   Sun,
   Moon,
   Monitor,
+  BookOpen,
 } from "lucide-react";
 import "./otovoice.css";
 import { getProviderStatus } from "./api";
@@ -19,6 +20,7 @@ import { getProviderStatus } from "./api";
 const navItems = [
   { to: "/otovoice", label: "Overview", icon: LayoutDashboard },
   { to: "/otovoice/agents", label: "Agents Builder", icon: Users },
+  { to: "/otovoice/knowledge", label: "Knowledge Base", icon: BookOpen },
   { to: "/otovoice/test-lab", label: "Test Lab", icon: Mic },
   { to: "/otovoice/connectors", label: "Connectors & AI", icon: Settings },
   { to: "/otovoice/calls", label: "Call Logs", icon: Phone },

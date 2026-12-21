@@ -12,7 +12,9 @@ import {
   duplicateAgent,
   getVoices,
   previewVoice,
+  listKnowledgeBases,
 } from '../api';
+import { AgentModeAndFlowSection, AgentPhase3Accordion } from '../components/AgentPhase3Sections';
 
 const LANGUAGES = [
   { code: 'en-US', label: 'English (US)' },
@@ -30,7 +32,7 @@ const CALL_TYPES = [
   { value: 'custom', label: 'Custom' },
 ];
 
-const VARIABLES = ['{{first_name}}', '{{company}}', '{{date_time}}', '{{timezone}}'];
+const VARIABLES = ['{{first_name}}', '{{company}}', '{{last_call_summary}}', '{{date_time}}', '{{timezone}}', '{{caller_memory}}'];
 
 const getAgentId = (a) => a?._id || a?.id;
 
@@ -48,7 +50,24 @@ const initialForm = () => ({
   amdEnabled: false,
   comfortNoise: false,
   active: true,
-  tools: { calendar: true, email: true },
+  mode: 'single_prompt',
+  guardrails: { neverDo: [], alwaysDo: [] },
+  flowSteps: [],
+  knowledgeBaseIds: [],
+  tools: { calendar: true, email: true, transfer: false, dtmf: false },
+  speechShaping: {
+    enabled: true,
+    maxSentences: 2,
+    fillerPhrases: ['Just a second...', 'Let me check that real quick...'],
+    silenceRepromptSeconds: 8,
+    silenceRepromptText: 'Hey, are you still there?',
+    maxSilenceReprompts: 2,
+  },
+  voicemailAction: 'hangup',
+  voicemailMessage: '',
+  voicemailAudioUrl: '',
+  qaRubric: [],
+  scenarios: [],
   postCall: { autoAnalyze: true, sendFollowUpEmail: false, webhookUrl: '' },
 });
 
@@ -197,6 +216,7 @@ export default function AgentsPage() {
   const navigate = useNavigate();
   const [agents, setAgents] = useState([]);
   const [voices, setVoices] = useState([]);
+  const [knowledgeBases, setKnowledgeBases] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -218,6 +238,7 @@ export default function AgentsPage() {
   useEffect(() => {
     loadAgents();
     loadVoices();
+    listKnowledgeBases().then((res) => setKnowledgeBases(Array.isArray(res) ? res : [])).catch(() => {});
   }, []);
 
   const loadAgents = async () => {
@@ -262,7 +283,28 @@ export default function AgentsPage() {
       amdEnabled: agent.amdEnabled ?? false,
       comfortNoise: agent.comfortNoise ?? false,
       active: agent.active ?? true,
-      tools: agent.tools ?? { calendar: true, email: true },
+      mode: agent.mode ?? 'single_prompt',
+      guardrails: {
+        neverDo: Array.isArray(agent.guardrails?.neverDo) ? agent.guardrails.neverDo : [],
+        alwaysDo: Array.isArray(agent.guardrails?.alwaysDo) ? agent.guardrails.alwaysDo : [],
+      },
+      flowSteps: Array.isArray(agent.flowSteps) ? agent.flowSteps : [],
+      knowledgeBaseIds: Array.isArray(agent.knowledgeBaseIds) ? agent.knowledgeBaseIds.map((x) => String(x?._id || x)) : [],
+      tools: { calendar: true, email: true, transfer: false, dtmf: false, ...(agent.tools || {}) },
+      speechShaping: {
+        enabled: true,
+        maxSentences: 2,
+        fillerPhrases: ['Just a second...', 'Let me check that real quick...'],
+        silenceRepromptSeconds: 8,
+        silenceRepromptText: 'Hey, are you still there?',
+        maxSilenceReprompts: 2,
+        ...(agent.speechShaping || {}),
+      },
+      voicemailAction: agent.voicemailAction ?? 'hangup',
+      voicemailMessage: agent.voicemailMessage ?? '',
+      voicemailAudioUrl: agent.voicemailAudioUrl ?? '',
+      qaRubric: Array.isArray(agent.qaRubric) ? agent.qaRubric : [],
+      scenarios: Array.isArray(agent.scenarios) ? agent.scenarios : [],
       postCall: agent.postCall ?? { autoAnalyze: true, sendFollowUpEmail: false, webhookUrl: '' },
     });
     setFormErrors({});
@@ -704,6 +746,8 @@ export default function AgentsPage() {
                   />
                 </div>
 
+                <AgentModeAndFlowSection form={form} onChange={handleChange} s={s} />
+
                 <div style={s.textareaWrap}>
                   <div style={s.field}>
                     <label style={s.label}>System Prompt</label>
@@ -865,6 +909,8 @@ export default function AgentsPage() {
                     </div>
                   </div>
                 </div>
+
+                <AgentPhase3Accordion form={form} onChange={handleChange} knowledgeBases={knowledgeBases} s={s} />
 
                 <div style={s.footer}>
                   <button

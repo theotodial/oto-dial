@@ -26,6 +26,13 @@ import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry
 import { getVoiceCatalog, isKnownVoice, synthesizeStream } from '../services/otovoice/providers/tts/index.js';
 import PhoneNumber from '../models/PhoneNumber.js';
 
+import otovoicePhase3Routes from './otovoicePhase3Routes.js';
+import { retrieveKnowledgeChunks, formatKnowledgeContext } from '../services/otovoice/knowledge/index.js';
+import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition } from '../services/otovoice/flow/engine.js';
+import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from '../services/otovoice/memory/contacts.js';
+import { stripMarkdownForSpeech } from '../services/otovoice/speech/shaping.js';
+import { evaluatePostCallQA } from '../services/otovoice/qa/evaluator.js';
+
 const router = express.Router();
 router.use(authenticateUser);
 
@@ -59,6 +66,25 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   data.callType = body.callType ?? body.goal ?? undefined;
 
   const scalarFields = ['workspaceId', 'language', 'firstMessage', 'systemPrompt', 'description'];
+
+  if (body.mode !== undefined) {
+    if (!['single_prompt', 'conversation_flow'].includes(body.mode)) return { error: 'Invalid mode' };
+    data.mode = body.mode;
+  }
+  if (body.guardrails !== undefined) data.guardrails = body.guardrails;
+  if (body.flowSteps !== undefined) data.flowSteps = body.flowSteps;
+  if (body.knowledgeBaseIds !== undefined) data.knowledgeBaseIds = body.knowledgeBaseIds;
+  if (body.speechShaping !== undefined) data.speechShaping = body.speechShaping;
+  if (body.voicemailAction !== undefined) {
+    if (!['hangup', 'leave_tts', 'leave_audio'].includes(body.voicemailAction)) return { error: 'Invalid voicemail action' };
+    data.voicemailAction = body.voicemailAction;
+  }
+  if (body.voicemailMessage !== undefined) data.voicemailMessage = body.voicemailMessage;
+  if (body.voicemailAudioUrl !== undefined) data.voicemailAudioUrl = body.voicemailAudioUrl;
+  if (body.qaRubric !== undefined) data.qaRubric = body.qaRubric;
+  if (body.scenarios !== undefined) data.scenarios = body.scenarios;
+  if (body.bargeIn !== undefined) data.bargeIn = body.bargeIn;
+
   for (const f of scalarFields) {
     if (body[f] !== undefined) data[f] = body[f];
   }
@@ -181,7 +207,7 @@ router.delete('/agents/:id', asyncHandler(async (req, res) => {
 }));
 
 router.post('/test/chat', asyncHandler(async (req, res) => {
-  const { agentId, messages, variables = {} } = req.body;
+  const { agentId, messages, variables = {}, callerPhone = '', timezone = '', stepIndex = 0 } = req.body;
   if (!agentId || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'agentId and messages are required' });
   }
@@ -192,9 +218,40 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
     return res.status(404).json({ error: 'Agent not found' });
   }
 
-  const renderedSystemPrompt = renderPromptTemplate(agent.systemPrompt, variables);
-  const llmMessages = [{ role: 'system', content: renderedSystemPrompt }, ...messages.map(m => ({ role: m.role, content: String(m.content || '') }))];
-  const llmResult = await generateReply(llmMessages, OTOVOICE_TOOLS, { provider: 'groq_gpt_oss_20b' });
+  const mem = callerPhone
+    ? await getCallerMemory({ userId: req.userId, workspaceId: agent.workspaceId || '', phone: callerPhone })
+    : { contact: null, callerMemoryText: '', lastCallSummary: '', timezone: '' };
+  const tz = timezone || mem.timezone || detectTimezoneFromPhone(callerPhone, mem.contact) || 'America/New_York';
+
+  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user');
+  let kbHits = [];
+  let knowledgeContext = '';
+  if (agent.knowledgeBaseIds?.length && lastUserMsg?.content) {
+    kbHits = await retrieveKnowledgeChunks({
+      userId: req.userId,
+      kbIds: agent.knowledgeBaseIds,
+      query: String(lastUserMsg.content),
+      topK: 3,
+    });
+    knowledgeContext = formatKnowledgeContext(kbHits);
+  }
+
+  const { systemPrompt: renderedSystemPrompt } = buildSystemPromptForTurn({
+    agent,
+    stepIndex: Number(stepIndex) || 0,
+    variables,
+    knowledgeContext,
+    callerMemoryText: mem.callerMemoryText,
+    lastCallSummary: mem.lastCallSummary,
+    timezone: tz,
+  });
+
+  const allowedTools = filterToolsForAgent(agent, OTOVOICE_TOOLS, Number(stepIndex) || 0);
+  const llmMessages = [
+    { role: 'system', content: renderedSystemPrompt },
+    ...messages.map((m) => ({ role: m.role, content: String(m.content || '') })),
+  ];
+  const llmResult = await generateReply(llmMessages, allowedTools, { provider: 'groq_gpt_oss_20b' });
 
   const end = process.hrtime.bigint();
   const latencyMs = Number(end - start) / 1_000_000;
@@ -215,8 +272,20 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
     );
   }
 
+  const trans = evaluateFlowTransition({
+    agent,
+    currentStepIndex: Number(stepIndex) || 0,
+    userText: String(lastUserMsg?.content || ''),
+    assistantReply: llmResult.text || '',
+    toolCalls,
+  });
+
+  const reply = agent.speechShaping?.enabled !== false
+    ? stripMarkdownForSpeech(trans.cleanReply)
+    : trans.cleanReply;
+
   res.json({
-    reply: llmResult.text || '',
+    reply,
     toolCalls,
     latencyMs: Math.round(latencyMs),
     ttftMs: llmResult.ttftMs ?? 0,
@@ -225,6 +294,12 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
     mock: Boolean(llmResult.mock),
     warning: llmResult.warning,
     renderedSystemPrompt,
+    kbHits,
+    currentStepIndex: Number(stepIndex) || 0,
+    nextStepIndex: trans.nextStepIndex,
+    transitioned: trans.transitioned,
+    timezone: tz,
+    hasCallerMemory: Boolean(mem.callerMemoryText),
   });
 }));
 
@@ -291,12 +366,30 @@ router.post('/calls/:id/analyze', asyncHandler(async (req, res) => {
     model: process.env.OTOVOICE_NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
   });
 
+  const agent = call.agentId ? await OtoVoiceAgent.findById(call.agentId).lean() : null;
+
   call.summary = result.summary;
   call.outcome = result.outcome;
   call.outcomeJson = result.outcomeJson;
   call.actionItems = Array.isArray(result.actionItems) ? result.actionItems : [];
   call.emailDraft = result.emailDraft;
+  call.qaResult = await evaluatePostCallQA({
+    transcript: call.transcript || [],
+    agent,
+    analysis: result,
+  });
   await call.save();
+
+  if (call.callerPhone) {
+    updateCallerMemoryAfterCall({
+      userId: req.userId,
+      workspaceId: agent?.workspaceId || '',
+      phone: call.callerPhone,
+      transcript: call.transcript || [],
+      analysis: result,
+    }).catch(() => {});
+  }
+
   res.json(call);
 }));
 
@@ -499,5 +592,7 @@ export async function googleCalendarCallbackHandler(req, res) {
     return res.redirect('/otovoice/connectors?gcal=error&reason=' + encodeURIComponent(e?.message || 'oauth_failed'));
   }
 }
+
+router.use(otovoicePhase3Routes);
 
 export default router;

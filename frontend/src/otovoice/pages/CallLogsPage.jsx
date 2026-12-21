@@ -17,6 +17,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { listCalls, analyzeCall } from '../api';
+import CallQaRubricCard from '../components/CallQaRubricCard';
 
 const MODE_LABELS = {
   webrtc_test: 'WebRTC Test',
@@ -326,6 +327,11 @@ export default function CallLogsPage() {
                     No Opus audio available for this call
                   </div>
                 )}
+              </div>
+
+              {/* AI QA Rubric */}
+              <div className="mb-6">
+                <CallQaRubricCard qaResult={selectedCall.qaResult} />
               </div>
 
               {/* Transcript */}

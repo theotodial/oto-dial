@@ -20,6 +20,8 @@ const OtoVoiceAgentSchema = new Schema(
     tools: {
       calendar: { type: Boolean, default: true },
       email: { type: Boolean, default: true },
+      transfer: { type: Boolean, default: false },
+      dtmf: { type: Boolean, default: false },
     },
     postCall: {
       autoAnalyze: { type: Boolean, default: true },
@@ -32,6 +34,58 @@ const OtoVoiceAgentSchema = new Schema(
     amdEnabled: { type: Boolean, default: false },
     comfortNoise: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
+    mode: { type: String, enum: ["single_prompt", "conversation_flow"], default: "single_prompt" },
+    guardrails: {
+      neverDo: { type: [String], default: [] },
+      alwaysDo: { type: [String], default: [] },
+    },
+    flowSteps: [
+      {
+        id: String,
+        name: String,
+        instruction: String,
+        transitionCondition: String,
+        allowedTools: { type: [String], default: [] },
+        fallbackPrompt: String,
+        nextStepId: { type: String, default: "" },
+      },
+    ],
+    knowledgeBaseIds: [{ type: Schema.Types.ObjectId, ref: "OtoVoiceKnowledgeBase" }],
+    speechShaping: {
+      enabled: { type: Boolean, default: true },
+      maxSentences: { type: Number, default: 2 },
+      fillerPhrases: {
+        type: [String],
+        default: ["Just a second...", "Let me check that real quick..."],
+      },
+      silenceRepromptSeconds: { type: Number, default: 8 },
+      silenceRepromptText: { type: String, default: "Hey, are you still there?" },
+      maxSilenceReprompts: { type: Number, default: 2 },
+    },
+    voicemailAction: {
+      type: String,
+      enum: ["hangup", "leave_tts", "leave_audio"],
+      default: "hangup",
+    },
+    voicemailMessage: { type: String, default: "" },
+    voicemailAudioUrl: { type: String, default: "" },
+    qaRubric: [
+      {
+        id: String,
+        criterion: String,
+        description: { type: String, default: "" },
+      },
+    ],
+    scenarios: [
+      {
+        id: String,
+        name: String,
+        userPrompt: String,
+        expectedBehavior: { type: String, default: "" },
+        expectedTools: { type: [String], default: [] },
+        forbiddenPhrases: { type: [String], default: [] },
+      },
+    ],
   },
   { collection: "otovoice_agents", timestamps: true }
 );

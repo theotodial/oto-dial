@@ -8,6 +8,11 @@ import { generateReply, analyzePostCall, renderPromptTemplate } from "../provide
 import { transcribeStream } from "../providers/stt/index.js";
 import { synthesizeStream } from "../providers/tts/index.js";
 import { OTOVOICE_TOOLS, executeTool } from "../tools/registry.js";
+import { retrieveKnowledgeChunks, formatKnowledgeContext } from "../knowledge/index.js";
+import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition, renderAgentTemplate } from "../flow/engine.js";
+import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from "../memory/contacts.js";
+import { stripMarkdownForSpeech, pickFillerPhrase } from "../speech/shaping.js";
+import { evaluatePostCallQA } from "../qa/evaluator.js";
 
 /**
  * Phase 2 FreeSWITCH mod_audio_stream event / PCM contract.
@@ -100,9 +105,80 @@ export function registerOtoVoiceNamespace(io) {
       activeAbortController: null,
       endpointTimer: null,
       speaking: false,
+      callerPhone: "",
+      timezone: "America/New_York",
+      callerMemoryText: "",
+      lastCallSummary: "",
+      contactId: null,
+      currentStepIndex: 0,
+      silenceTimer: null,
+      silenceRepromptCount: 0,
+    };
+
+    const clampSilenceSeconds = (seconds) => {
+      const s = Number(seconds) || 8;
+      return Math.min(120, Math.max(3, s));
+    };
+
+    const clearSilenceTimer = () => {
+      if (session.silenceTimer) {
+        clearTimeout(session.silenceTimer);
+        session.silenceTimer = null;
+      }
+    };
+
+    const resetSilenceTimer = () => {
+      clearSilenceTimer();
+      if (!session.agent || session.finalized) return;
+      const shaping = session.agent.speechShaping || {};
+      if (!shaping.silenceRepromptSeconds) return;
+      const intervalMs = clampSilenceSeconds(shaping.silenceRepromptSeconds) * 1000;
+      session.silenceTimer = setTimeout(async () => {
+        if (session.speaking || session.finalized) {
+          resetSilenceTimer();
+          return;
+        }
+        session.silenceRepromptCount += 1;
+        const maxReprompts = shaping.maxSilenceReprompts ?? 2;
+        const repromptText = shaping.silenceRepromptText || "Are you still there?";
+        if (session.silenceRepromptCount <= maxReprompts) {
+          socket.emit("SILENCE_REPROMPT", {
+            text: repromptText,
+            count: session.silenceRepromptCount,
+            ts: Date.now(),
+          });
+          try {
+            const tts = await synthesizeStream(repromptText, session.agent.voice || "en-US-AriaNeural");
+            socket.emit("TTS_AUDIO", {
+              audioBase64: tts.audioBase64 || "",
+              mimeType: tts.mimeType || "audio/mpeg",
+              useBrowserSpeech: tts.useBrowserSpeech === true,
+              text: repromptText,
+              ttsMs: tts.ttsMs ?? 0,
+              voice: session.agent.voice,
+              provider: tts.provider,
+              mock: tts.mock === true,
+              warning: tts.warning || null,
+              ts: Date.now(),
+            });
+          } catch (_) {
+            // TTS failure for reprompt is non-fatal
+          }
+          resetSilenceTimer();
+        } else {
+          socket.emit("SILENCE_REPROMPT", {
+            text: "Thanks for calling, goodbye.",
+            ending: true,
+            count: session.silenceRepromptCount,
+            ts: Date.now(),
+          });
+          finalizeSession();
+        }
+      }, intervalMs);
     };
 
     const clearTurn = () => {
+      clearSilenceTimer();
       if (session.activeAbortController) {
         try { session.activeAbortController.abort(); } catch (_) {}
         session.activeAbortController = null;
@@ -133,7 +209,12 @@ export function registerOtoVoiceNamespace(io) {
       session.durationGuard.start();
 
       const rawGreeting = session.agent.firstMessage || ("Hi, this is " + (session.agent.name || "your AI assistant") + ". How can I help you today?");
-      const greetingText = renderPromptTemplate(rawGreeting, session.variables);
+      const greetingText = stripMarkdownForSpeech(renderAgentTemplate(rawGreeting, {
+        ...session.variables,
+        timezone: session.timezone,
+        caller_memory: session.callerMemoryText,
+        last_call_summary: session.lastCallSummary,
+      }));
 
       let tts = null;
       try {
@@ -152,6 +233,11 @@ export function registerOtoVoiceNamespace(io) {
         firstMessage: greetingText,
         tts,
         warnings: [],
+        currentStepIndex: session.currentStepIndex,
+        totalSteps: session.agent.flowSteps?.length || 0,
+        mode: session.agent.mode || "single_prompt",
+        timezone: session.timezone,
+        hasCallerMemory: Boolean(session.callerMemoryText),
         config: {
           silenceThresholdMs: session.agent.silenceThresholdMs ?? 500,
           bargeIn: session.agent.bargeIn !== false,
@@ -161,10 +247,12 @@ export function registerOtoVoiceNamespace(io) {
         },
       });
 
+      resetSilenceTimer();
+
       ack?.({ ok: true, sessionId: session.sessionId, direction: session.direction });
     }
 
-    socket.on("START_SESSION", async ({ agentId, variables = {}, direction = "inbound" }, ack) => {
+    socket.on("START_SESSION", async ({ agentId, variables = {}, direction = "inbound", callerPhone = "", timezone = "" }, ack) => {
       try {
         if (!agentId) throw new Error("agentId is required");
         const userId = socket.userId;
@@ -181,6 +269,9 @@ export function registerOtoVoiceNamespace(io) {
           }
         }
 
+        const mem = await getCallerMemory({ userId, workspaceId: agent.workspaceId || "", phone: callerPhone });
+        const resolvedTimezone = timezone || mem.timezone || detectTimezoneFromPhone(callerPhone, mem.contact) || "America/New_York";
+
         session.agent = agent;
         session.integration = integration;
         session.variables = variables || {};
@@ -193,6 +284,13 @@ export function registerOtoVoiceNamespace(io) {
         session.latencies = [];
         session.startedAt = null;
         session.speaking = false;
+        session.callerPhone = callerPhone;
+        session.timezone = resolvedTimezone;
+        session.callerMemoryText = mem.callerMemoryText || "";
+        session.lastCallSummary = mem.lastCallSummary || "";
+        session.contactId = mem.contact ? mem.contact._id : null;
+        session.currentStepIndex = 0;
+        session.silenceRepromptCount = 0;
 
         if (session.direction === "outbound") {
           session.ringing = true;
@@ -259,7 +357,8 @@ export function registerOtoVoiceNamespace(io) {
     });
 
     async function processTurn({ audioBase64, mimeType, textOverride, turnStart }) {
-      clearTurn();
+      clearSilenceTimer();
+      session.silenceRepromptCount = 0;
       const abortController = new AbortController();
       session.activeAbortController = abortController;
       session.speaking = true;
@@ -292,6 +391,7 @@ export function registerOtoVoiceNamespace(io) {
         });
         session.speaking = false;
         session.activeAbortController = null;
+        resetSilenceTimer();
         return;
       }
 
@@ -307,10 +407,41 @@ export function registerOtoVoiceNamespace(io) {
         ts: Date.now(),
       });
 
-      const renderedSystemPrompt = renderPromptTemplate(
-        session.agent.systemPrompt || "You are a helpful AI voice assistant.",
-        session.variables
-      );
+      let knowledgeContext = "";
+      let kbHits = [];
+      if (session.agent.knowledgeBaseIds?.length > 0) {
+        try {
+          kbHits = await retrieveKnowledgeChunks({
+            userId: socket.userId,
+            kbIds: session.agent.knowledgeBaseIds,
+            query: userText,
+            topK: 3,
+          });
+          knowledgeContext = formatKnowledgeContext(kbHits);
+          socket.emit("KB_HITS", {
+            hits: kbHits.map((h) => ({
+              sourceTitle: h.sourceTitle,
+              score: h.score,
+              snippet: h.text.slice(0, 140),
+            })),
+            ts: Date.now(),
+          });
+        } catch (_) {
+          // KB failures are non-fatal
+        }
+      }
+
+      const renderedSystemPrompt = buildSystemPromptForTurn({
+        agent: session.agent,
+        stepIndex: session.currentStepIndex,
+        variables: session.variables,
+        knowledgeContext,
+        callerMemoryText: session.callerMemoryText,
+        lastCallSummary: session.lastCallSummary,
+        timezone: session.timezone,
+      });
+
+      const availableTools = filterToolsForAgent(session.agent, OTOVOICE_TOOLS, session.currentStepIndex);
 
       const llmStart = Date.now();
       const llmResult = await generateReply(
@@ -318,53 +449,86 @@ export function registerOtoVoiceNamespace(io) {
           { role: "system", content: renderedSystemPrompt },
           ...session.history.map((h) => ({ role: h.role, content: h.content })),
         ],
-        OTOVOICE_TOOLS,
+        availableTools,
         { provider: "groq_gpt_oss_20b" }
       );
       const llmTtftMs = llmResult.ttftMs ?? Date.now() - llmStart;
       const replyText = llmResult.text || "";
 
       const toolCalls = llmResult.toolCalls || [];
-      for (const tc of toolCalls) {
+      if (toolCalls.length > 0) {
         try {
-          const tcName = tc.function?.name || tc.name;
-          let tcArgs = {};
-          try {
-            tcArgs = JSON.parse(tc.function?.arguments ?? "{}");
-          } catch (_) {
-            tcArgs = {};
-          }
-          const toolResult = await executeTool(tcName, tcArgs, {
-            testMode: true,
-            integrations: session.integration,
-          });
-          socket.emit("TOOL_CALL", {
-            tool: tcName,
-            args: tcArgs,
-            result: toolResult,
-            ts: Date.now(),
-          });
-          session.toolCalls.push({
-            name: tcName,
-            args: tcArgs,
-            result: toolResult,
-            mode: toolResult?.mode || "mock",
-            ts: new Date(),
-          });
-        } catch (toolErr) {
-          socket.emit("TOOL_CALL_ERROR", {
-            toolCall: tc,
-            error: toolErr.message,
-            ts: Date.now(),
-          });
+          const filler = pickFillerPhrase(session.agent);
+          socket.emit("FILLER_PHRASE", { text: filler, ts: Date.now() });
+        } catch (_) {
+          // filler phrase failure is non-fatal
         }
+        for (const tc of toolCalls) {
+          try {
+            const tcName = tc.function?.name || tc.name;
+            let tcArgs = {};
+            try {
+              tcArgs = JSON.parse(tc.function?.arguments ?? "{}");
+            } catch (_) {
+              tcArgs = {};
+            }
+            const toolResult = await executeTool(tcName, tcArgs, {
+              testMode: true,
+              integrations: session.integration,
+              synthesizeFn: synthesizeStream,
+            });
+            socket.emit("TOOL_CALL", {
+              tool: tcName,
+              args: tcArgs,
+              result: toolResult,
+              ts: Date.now(),
+            });
+            session.toolCalls.push({
+              name: tcName,
+              args: tcArgs,
+              result: toolResult,
+              mode: toolResult?.mode || "mock",
+              ts: new Date(),
+            });
+          } catch (toolErr) {
+            socket.emit("TOOL_CALL_ERROR", {
+              toolCall: tc,
+              error: toolErr.message,
+              ts: Date.now(),
+            });
+          }
+        }
+      }
+
+      const flowTransition = evaluateFlowTransition({
+        agent: session.agent,
+        currentStepIndex: session.currentStepIndex,
+        userText,
+        assistantReply: replyText,
+        toolCalls,
+      });
+
+      if (flowTransition && flowTransition.transitioned) {
+        const nextStepIndex = flowTransition.nextStepIndex ?? session.currentStepIndex;
+        session.currentStepIndex = nextStepIndex;
+        socket.emit("FLOW_STEP", {
+          stepIndex: nextStepIndex,
+          totalSteps: session.agent.flowSteps?.length || 0,
+          stepName: session.agent.flowSteps?.[nextStepIndex]?.name || "",
+          transitioned: true,
+          reason: flowTransition.reason || "",
+          ts: Date.now(),
+        });
       }
 
       session.history.push({ role: "assistant", content: replyText, ts: new Date() });
       session.transcriptEntries.push({ role: "assistant", text: replyText, ts: new Date() });
 
+      const cleanReply = replyText;
+      const spokenReply = session.agent.speechShaping?.enabled !== false ? stripMarkdownForSpeech(cleanReply) : cleanReply;
+
       socket.emit("LLM_REPLY", {
-        text: replyText,
+        text: spokenReply,
         provider: llmResult.provider,
         model: llmResult.model,
         ttftMs: llmTtftMs,
@@ -374,14 +538,14 @@ export function registerOtoVoiceNamespace(io) {
       });
 
       const ttsStart = Date.now();
-      const ttsResult = await synthesizeStream(replyText, session.agent.voice || "en-US-AriaNeural");
+      const ttsResult = await synthesizeStream(spokenReply, session.agent.voice || "en-US-AriaNeural");
       const ttsMs = ttsResult.ttsMs ?? Date.now() - ttsStart;
 
       socket.emit("TTS_AUDIO", {
         audioBase64: ttsResult.audioBase64 || "",
         mimeType: ttsResult.mimeType || "audio/mpeg",
         useBrowserSpeech: ttsResult.useBrowserSpeech === true,
-        text: replyText,
+        text: spokenReply,
         ttsMs,
         voice: session.agent.voice,
         provider: ttsResult.provider,
@@ -401,6 +565,7 @@ export function registerOtoVoiceNamespace(io) {
 
       session.speaking = false;
       session.activeAbortController = null;
+      resetSilenceTimer();
     }
 
     socket.on("BARGE_IN", () => {
@@ -413,6 +578,7 @@ export function registerOtoVoiceNamespace(io) {
       if (session.finalized || !session.startedAt) return;
       session.finalized = true;
 
+      clearSilenceTimer();
       endSessionGuard();
       clearTurn();
 
@@ -433,6 +599,8 @@ export function registerOtoVoiceNamespace(io) {
           rawDurationSeconds,
           billedMinutes: 0,
           costUsd: 0,
+          callerPhone: session.callerPhone || null,
+          contactId: session.contactId || null,
           latency: {
             sttMs: lastLatency.sttMs,
             llmTtftMs: lastLatency.llmTtftMs,
@@ -446,12 +614,31 @@ export function registerOtoVoiceNamespace(io) {
         (async () => {
           try {
             const analysis = await analyzePostCall(session.transcriptEntries);
+            const qaResult = await evaluatePostCallQA({
+              transcript: session.transcriptEntries,
+              agent: session.agent,
+              analysis,
+            });
             await OtoVoiceCall.findByIdAndUpdate(call._id, {
               summary: analysis.summary,
               outcome: analysis.outcome,
               actionItems: analysis.actionItems,
               emailDraft: analysis.emailDraft,
+              qaResult,
             });
+            if (session.callerPhone) {
+              try {
+                await updateCallerMemoryAfterCall({
+                  userId: socket.userId,
+                  workspaceId: session.agent?.workspaceId || "",
+                  phone: session.callerPhone,
+                  transcript: session.transcriptEntries,
+                  analysis,
+                });
+              } catch (_) {
+                // memory update failure is non-fatal
+              }
+            }
           } catch (_) {
             // post-call analysis failures must not break session end flow
           }
@@ -471,13 +658,19 @@ export function registerOtoVoiceNamespace(io) {
     }
 
     socket.on("STOP_SESSION", async () => {
+      clearSilenceTimer();
       await finalizeSession();
     });
 
     socket.on("disconnect", () => {
+      clearSilenceTimer();
       finalizeSession();
     });
   });
 
   return ns;
+}
+
+export function attachOtoVoicePipeline(io) {
+  return registerOtoVoiceNamespace(io);
 }

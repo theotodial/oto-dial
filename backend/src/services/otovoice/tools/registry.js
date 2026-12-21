@@ -5,6 +5,7 @@ import {
   rescheduleCalendarSlot,
 } from "../connectors/googleCalendar.js";
 import { sendConfirmationEmail } from "../connectors/emailSender.js";
+import { executeTransferCall, executeSendDtmf } from "./telephony.js";
 
 export function buildCallDateContext(timezone = "America/New_York", now = new Date()) {
   const date = now instanceof Date ? now : new Date(now);
@@ -113,6 +114,49 @@ export const OTOVOICE_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "transfer_call",
+      description: "Transfer the call to another destination.",
+      parameters: {
+        type: "object",
+        properties: {
+          destination: {
+            type: "string",
+            description: "Phone number or extension to transfer to",
+          },
+          mode: {
+            type: "string",
+            enum: ["cold", "warm"],
+            description: "Transfer mode: cold (blind) or warm (announced)",
+          },
+          context_summary: {
+            type: "string",
+            description: "Summary for warm transfer announcement",
+          },
+        },
+        required: ["destination"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "send_dtmf",
+      description: "Send DTMF keypad tones 0-9, *, # for IVR navigation",
+      parameters: {
+        type: "object",
+        properties: {
+          digits: {
+            type: "string",
+            description: "DTMF digits to send (0-9, *, #, w, W)",
+          },
+        },
+        required: ["digits"],
+      },
+    },
+  },
 ];
 
 export async function executeTool(
@@ -205,6 +249,27 @@ export async function executeTool(
           messageId: null,
           message: "Mock email confirmation simulated.",
         });
+      }
+      case "transfer_call": {
+        const result = await executeTransferCall({
+          destination: args.destination,
+          mode: args.mode,
+          context_summary: args.context_summary,
+          fsUuid: context.fsUuid,
+          eslApi: context.eslApi,
+          synthesizeFn: context.synthesizeFn,
+          testMode: context.testMode,
+        });
+        return { ...result, tool: name, args, executedAt };
+      }
+      case "send_dtmf": {
+        const result = await executeSendDtmf({
+          digits: args.digits,
+          fsUuid: context.fsUuid,
+          eslApi: context.eslApi,
+          testMode: context.testMode,
+        });
+        return { ...result, tool: name, args, executedAt };
       }
       default:
         return {

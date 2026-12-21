@@ -115,3 +115,69 @@ export async function assignPhoneNumber(payload) {
   const { data } = await axiosInstance.put(`${BASE}/numbers/assign`, payload);
   return asObject(data);
 }
+
+export async function listKnowledgeBases() {
+  const { data } = await axiosInstance.get(`${BASE}/knowledge-bases`);
+  return asArray(data);
+}
+
+export async function createKnowledgeBase(payload) {
+  const { data: res } = await axiosInstance.post(`${BASE}/knowledge-bases`, payload);
+  return res;
+}
+
+export async function getKnowledgeBase(id) {
+  const { data: res } = await axiosInstance.get(`${BASE}/knowledge-bases/${id}`);
+  return res;
+}
+
+export async function deleteKnowledgeBase(id) {
+  await axiosInstance.delete(`${BASE}/knowledge-bases/${id}`);
+}
+
+export async function uploadKnowledgeFile(id, file, title) {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (title) formData.append("title", title);
+  const { data: res } = await axiosInstance.post(`${BASE}/knowledge-bases/${id}/upload`, formData);
+  return res;
+}
+
+export async function addKnowledgeText(id, payload) {
+  const { data: res } = await axiosInstance.post(`${BASE}/knowledge-bases/${id}/text`, payload);
+  return res;
+}
+
+export async function addKnowledgeUrl(id, payload) {
+  const { data: res } = await axiosInstance.post(`${BASE}/knowledge-bases/${id}/url`, payload);
+  return res;
+}
+
+export async function syncKnowledgeBase(id, sourceId) {
+  const { data: res } = await axiosInstance.post(`${BASE}/knowledge-bases/${id}/sync`, { sourceId });
+  return res;
+}
+
+export async function searchKnowledgeBase(id, query, topK = 3) {
+  const { data: res } = await axiosInstance.post(`${BASE}/knowledge-bases/${id}/search`, { query, topK });
+  return res;
+}
+
+export async function listContacts() {
+  const { data } = await axiosInstance.get(`${BASE}/contacts`);
+  return asArray(data);
+}
+
+export async function upsertContact(phone, payload) {
+  const { data: res } = await axiosInstance.put(`${BASE}/contacts/${phone}`, payload);
+  return res;
+}
+
+export async function deleteContact(id) {
+  await axiosInstance.delete(`${BASE}/contacts/${id}`);
+}
+
+export async function runScenarioSuite(payload) {
+  const { data: res } = await axiosInstance.post(`${BASE}/test/scenarios/run`, payload);
+  return res;
+}

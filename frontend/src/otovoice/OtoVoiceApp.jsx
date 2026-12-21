@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import OtoVoiceLayout from "./OtoVoiceLayout";
 import OverviewPage from "./pages/OverviewPage";
 import AgentsPage from "./pages/AgentsPage";
+import KnowledgeBasePage from "./pages/KnowledgeBasePage";
 import TestLabPage from "./pages/TestLabPage";
 import ConnectorsPage from "./pages/ConnectorsPage";
 import CallLogsPage from "./pages/CallLogsPage";
@@ -13,6 +14,7 @@ export default function OtoVoiceApp() {
       <Routes>
         <Route index element={<OverviewPage />} />
         <Route path="agents" element={<AgentsPage />} />
+        <Route path="knowledge" element={<KnowledgeBasePage />} />
         <Route path="test-lab" element={<TestLabPage />} />
         <Route path="connectors" element={<ConnectorsPage />} />
         <Route path="calls" element={<CallLogsPage />} />

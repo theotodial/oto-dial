@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
 import { io } from "socket.io-client";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
@@ -86,6 +87,9 @@ export default function TestLabPage() {
   const [useBrowserSpeech, setUseBrowserSpeech] = useState(false);
   const [mimeType, setMimeType] = useState("audio/mp3");
   const [spokenText, setSpokenText] = useState("");
+  const [callerPhone, setCallerPhone] = useState("");
+  const [flowState, setFlowState] = useState(null);
+  const [kbHits, setKbHits] = useState([]);
 
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
@@ -146,6 +150,8 @@ export default function TestLabPage() {
       setSessionActive(true);
       setCallId(data.sessionId);
       setDirection(data.direction);
+      setFlowState(data.totalSteps ? { stepIndex: data.currentStepIndex || 0, totalSteps: data.totalSteps, stepName: "" } : null);
+      setKbHits([]);
       setTranscript(data.firstMessage ? [{ role: "agent", text: data.firstMessage }] : []);
       setTelemetry({ sttMs: 0, llmTtftMs: 0, ttsMs: 0, toolEvents: [] });
       turnStartRef.current = performance.now();
@@ -199,6 +205,11 @@ export default function TestLabPage() {
         ttsMs: d.ttsMs ?? t.ttsMs,
       }));
     });
+    socket.on("FLOW_STEP", (d) => setFlowState({ stepIndex: d.stepIndex, totalSteps: d.totalSteps, stepName: d.stepName || "" }));
+    socket.on("KB_HITS", (d) => setKbHits(Array.isArray(d.hits) ? d.hits : []));
+    socket.on("SILENCE_REPROMPT", (d) => {
+      if (d?.text) setTranscript((prev) => [...prev, { role: "agent", text: d.text }]);
+    });
     socket.on("CLEAR_AUDIO", stopAudio);
     socket.on("SESSION_ENDED", (data) => {
       setSessionActive(false);
@@ -239,7 +250,7 @@ export default function TestLabPage() {
 
   const startSession = (dir) => {
     if (!selectedAgent) return;
-    socketRef.current?.emit("START_SESSION", { agentId: getAgentId(selectedAgent), direction: dir, variables });
+    socketRef.current?.emit("START_SESSION", { agentId: getAgentId(selectedAgent), direction: dir, variables, callerPhone: callerPhone.trim(), timezone: variables.timezone || "" });
     setTranscript([]);
     setTelemetry({ sttMs: 0, llmTtftMs: 0, ttsMs: 0, toolEvents: [] });
     turnStartRef.current = performance.now();
@@ -291,7 +302,7 @@ export default function TestLabPage() {
     setMessages((prev) => [...prev, userMsg]);
     const start = performance.now();
     try {
-      const res = await runTextTest({ agentId: getAgentId(selectedAgent), messages: [...messages, userMsg], variables });
+      const res = await runTextTest({ agentId: getAgentId(selectedAgent), messages: [...messages, userMsg], variables, callerPhone: callerPhone.trim(), timezone: variables.timezone || "" });
       const latency = Math.round(performance.now() - start);
       setCurrentTurn({ reply: res.reply || "", latencyMs: latency, ttftMs: res.ttftMs || 0, toolCalls: res.toolCalls || [], systemPrompt: res.renderedSystemPrompt ?? res.systemPrompt ?? "" });
       setMessages((prev) => [...prev, { role: "assistant", content: res.reply || "" }]);
@@ -350,6 +361,12 @@ export default function TestLabPage() {
               Create Agent
             </a>
           )}
+          <input
+            placeholder="caller_phone (memory/tz)"
+            value={callerPhone}
+            onChange={(e) => setCallerPhone(e.target.value)}
+            style={css.input}
+          />
           {["first_name", "company", "date_time", "timezone"].map((key) => (
             <input
               key={key}
@@ -363,6 +380,7 @@ export default function TestLabPage() {
         <div style={css.tabs}>
           {tabBtn("Browser Voice Test (WebRTC/WS)", "voice")}
           {tabBtn("Prompt Text Chat", "text")}
+          {tabBtn("Scenario Suite", "scenarios")}
           {tabBtn("Call My Phone (SIP)", "phone")}
         </div>
       </div>
@@ -409,7 +427,7 @@ export default function TestLabPage() {
                       <span style={{
                         backgroundColor: "var(--ov-accent-bg)", color: "var(--ov-accent)",
                         border: "1px solid var(--ov-accent)", padding: "2px 8px", borderRadius: "12px", fontSize: "11px", fontWeight: "600",
-                      }}>WebRTC Test · $0.00</span>
+                      }}>WebRTC Test · $0.00{flowState ? ` · Step ${flowState.stepIndex + 1}/${flowState.totalSteps}${flowState.stepName ? " (" + flowState.stepName + ")" : ""}` : ""}{kbHits.length > 0 ? ` · KB: ${kbHits.length} hit(s)` : ""}</span>
                     </div>
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                       <button
@@ -534,6 +552,15 @@ export default function TestLabPage() {
               )}
             </div>
           </div>
+        )}
+
+        {tab === "scenarios" && (
+          <ScenarioSuitePanel
+            selectedAgent={selectedAgent}
+            variables={variables}
+            callerPhone={callerPhone.trim()}
+            timezone={variables.timezone || ""}
+          />
         )}
 
         {tab === "phone" && (

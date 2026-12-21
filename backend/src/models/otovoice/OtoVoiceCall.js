@@ -47,10 +47,18 @@ const OtoVoiceCallSchema = new Schema(
     ],
     startedAt: { type: Date },
     endedAt: { type: Date },
+    callerPhone: { type: String, default: "" },
+    contactId: { type: Schema.Types.ObjectId, ref: "OtoVoiceContact" },
+    qaResult: {
+      sentiment: { type: String, enum: ["Positive", "Neutral", "Negative", ""], default: "" },
+      goalAchieved: { type: Boolean, default: false },
+      score: { type: Number, default: 0 },
+      checklist: [{ criterion: String, passed: Boolean, reason: String }],
+      evaluatedAt: Date,
+    },
   },
   { collection: "otovoice_calls", timestamps: true }
 );
 
 export const OtoVoiceCall = models.OtoVoiceCall || model("OtoVoiceCall", OtoVoiceCallSchema);
 export default OtoVoiceCall;
-
