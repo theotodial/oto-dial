@@ -144,33 +144,60 @@ export default function TestLabPage() {
     socket.on("SESSION_READY", (data) => {
       setRinging(null);
       setSessionActive(true);
-      setCallId(data.callId);
+      setCallId(data.sessionId);
       setDirection(data.direction);
-      setTranscript([]);
+      setTranscript(data.firstMessage ? [{ role: "agent", text: data.firstMessage }] : []);
       setTelemetry({ sttMs: 0, llmTtftMs: 0, ttsMs: 0, toolEvents: [] });
       turnStartRef.current = performance.now();
       timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
+      const tts = data.tts || {};
+      if (tts.useBrowserSpeech && window.speechSynthesis && data.firstMessage) {
+        stopAudio();
+        const utt = new window.SpeechSynthesisUtterance(data.firstMessage);
+        window.speechSynthesis.speak(utt);
+        utteranceRef.current = utt;
+      } else if (tts.audioBase64) {
+        playAudioBase64(tts.audioBase64, tts.mimeType || "audio/mp3");
+      }
     });
 
     socket.on("TRANSCRIPT", (data) => {
       const text = data.text || "";
-      setTranscript((prev) => [...prev, { role: data.role || "agent", text }]);
+      if (!text) return;
+      setTranscript((prev) => {
+        if (data.role === "user" && prev.length > 0) {
+          const last = prev[prev.length - 1];
+          if (last.role === "user" && last.text === text) return prev;
+        }
+        return [...prev, { role: data.role || "agent", text }];
+      });
     });
-    socket.on("STT_RESULT", (d) => setTelemetry((t) => ({ ...t, sttMs: d.ms })));
-    socket.on("LLM_TTFT", (d) => setTelemetry((t) => ({ ...t, llmTtftMs: d.ms })));
-    socket.on("TTS_START", () => setTelemetry((t) => ({ ...t, ttsMs: 0 })));
-    socket.on("TTS_END", (d) => setTelemetry((t) => ({ ...t, ttsMs: d.ms })));
     socket.on("TOOL_CALL", (d) => setTelemetry((t) => ({ ...t, toolEvents: [...t.toolEvents, d] })));
-    socket.on("TTS_TEXT", (d) => {
-      if (useBrowserSpeech && window.speechSynthesis && d.text) {
+    socket.on("LLM_REPLY", (data) => {
+      const text = data.text || "";
+      if (text) {
+        setTranscript((prev) => [...prev, { role: "agent", text }]);
+      }
+      setTelemetry((t) => ({ ...t, llmTtftMs: data.ttftMs ?? t.llmTtftMs }));
+    });
+    socket.on("TTS_AUDIO", (d) => {
+      if (d.useBrowserSpeech && window.speechSynthesis && d.text) {
         stopAudio();
         const utt = new window.SpeechSynthesisUtterance(d.text);
         window.speechSynthesis.speak(utt);
         utteranceRef.current = utt;
+      } else if (d.audioBase64) {
+        playAudioBase64(d.audioBase64, d.mimeType || "audio/mp3");
       }
+      setTelemetry((t) => ({ ...t, ttsMs: d.ttsMs ?? t.ttsMs }));
     });
-    socket.on("AUDIO_OUT", (d) => {
-      if (d.audioBase64 && !useBrowserSpeech) playAudioBase64(d.audioBase64, d.mimeType || "audio/mp3");
+    socket.on("LATENCY", (d) => {
+      setTelemetry((t) => ({
+        ...t,
+        sttMs: d.sttMs ?? t.sttMs,
+        llmTtftMs: d.llmTtftMs ?? t.llmTtftMs,
+        ttsMs: d.ttsMs ?? t.ttsMs,
+      }));
     });
     socket.on("CLEAR_AUDIO", stopAudio);
     socket.on("SESSION_ENDED", (data) => {
@@ -266,7 +293,7 @@ export default function TestLabPage() {
     try {
       const res = await runTextTest({ agentId: getAgentId(selectedAgent), messages: [...messages, userMsg], variables });
       const latency = Math.round(performance.now() - start);
-      setCurrentTurn({ reply: res.reply || "", latencyMs: latency, ttftMs: res.ttftMs || 0, toolCalls: res.toolCalls || [], systemPrompt: res.systemPrompt || "" });
+      setCurrentTurn({ reply: res.reply || "", latencyMs: latency, ttftMs: res.ttftMs || 0, toolCalls: res.toolCalls || [], systemPrompt: res.renderedSystemPrompt ?? res.systemPrompt ?? "" });
       setMessages((prev) => [...prev, { role: "assistant", content: res.reply || "" }]);
     } catch (err) {
       setCurrentTurn({ reply: "Error: " + err.message, latencyMs: 0, ttftMs: 0, toolCalls: [], systemPrompt: "" });

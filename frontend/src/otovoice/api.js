@@ -45,7 +45,7 @@ export async function deleteAgent(id) {
 }
 
 export async function runTextTest(data) {
-  const { data: res } = await axiosInstance.post(`${BASE}/test-lab/run`, data);
+  const { data: res } = await axiosInstance.post(`${BASE}/test/chat`, data);
   return res;
 }
 
