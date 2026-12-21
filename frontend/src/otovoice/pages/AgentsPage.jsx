@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   List, Plus, Trash2, Copy, Play, Settings, User, Phone, Mic, Volume2,
-  Mail, Calendar, Link, AlertCircle, CheckCircle, Info,
+  Mail, Calendar, Link, AlertCircle, CheckCircle, Info, ChevronDown,
 } from 'lucide-react';
 import {
   listAgents,
@@ -73,6 +73,126 @@ const PRESETS = {
   },
 };
 
+function VoicePicker({ value, onChange, onPreview, voices, s, loading }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const wrapperRef = useRef(null);
+
+  const selectedVoice = voices.find((v) => v.id === value) || {};
+  const label = selectedVoice.label || selectedVoice.name || selectedVoice.id || 'Select voice';
+  const subtitle = [selectedVoice.gender, selectedVoice.accent].filter(Boolean).join(' · ');
+
+  const filtered = voices.filter((v) => {
+    const q = search.toLowerCase();
+    if (!q) return true;
+    const haystack = [v.name, v.label, v.languageName, v.language, v.lang, v.gender, v.accent, v.id]
+      .map((x) => String(x ?? '').toLowerCase())
+      .join(' ');
+    return haystack.includes(q);
+  });
+
+  const groups = {};
+  filtered.forEach((v) => {
+    const g = v.languageName || v.language || v.lang || 'Other';
+    if (!groups[g]) groups[g] = [];
+    groups[g].push(v);
+  });
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) setOpen(false);
+    };
+    const handleKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, []);
+
+  const toggle = () => setOpen((o) => !o);
+  const selectVoice = (v) => {
+    onChange(v.id);
+    setOpen(false);
+  };
+
+  return (
+    <div style={s.voicePickerWrap} ref={wrapperRef}>
+      <div
+        style={s.voicePickerControl}
+        role="button"
+        tabIndex={0}
+        aria-label={label}
+        aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); toggle(); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+      >
+        <div style={s.voicePickerLabel}>
+          <div style={s.voicePickerValue}>{label}</div>
+          {subtitle && <div style={s.voicePickerSubtitle}>{subtitle}</div>}
+        </div>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onPreview(value || (voices[0]?.id)); }}
+          disabled={!value || loading}
+          className="ov-btn-secondary"
+          style={s.voicePreviewBtn}
+          title="Preview voice"
+        >
+          <Volume2 size={16} />
+        </button>
+        <ChevronDown size={16} style={{ color: 'var(--ov-text-soft)', flexShrink: 0 }} />
+      </div>
+      {open && (
+        <div style={s.voicePickerPanel}>
+          <input
+            className="ov-input"
+            style={s.voicePickerSearch}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search voices..."
+            onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
+          />
+          {Object.entries(groups).map(([group, items]) => (
+            <div key={group}>
+              <div style={s.voicePickerGroup}>{group}</div>
+              {items.map((v) => (
+                <div
+                  key={v.id}
+                  style={s.voicePickerItem}
+                  role="option"
+                  aria-selected={value === v.id}
+                  onClick={(e) => { e.stopPropagation(); selectVoice(v); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectVoice(v); }
+                  }}
+                  tabIndex={0}
+                >
+                  <div style={s.voicePickerItemInfo}>
+                    <div style={s.voicePickerItemName}>{v.label || v.name || v.id}</div>
+                    <div style={s.voicePickerItemMeta}>{[v.gender, v.accent, v.languageName || v.language].filter(Boolean).join(' · ')}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onPreview(v.id); }}
+                    className="ov-btn-secondary"
+                    style={s.voicePickerItemPreview}
+                    title="Preview"
+                  >
+                    <Volume2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ))}
+          {filtered.length === 0 && <div style={s.voicePickerEmpty}>No voices found</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AgentsPage() {
   const navigate = useNavigate();
   const [agents, setAgents] = useState([]);
@@ -85,6 +205,9 @@ export default function AgentsPage() {
   const [statusType, setStatusType] = useState('info');
   const [form, setForm] = useState(initialForm());
   const [formErrors, setFormErrors] = useState({});
+  const [previewing, setPreviewing] = useState(null);
+  const [previewError, setPreviewError] = useState(null);
+  const audioRef = useRef(null);
 
   const showStatus = useCallback((msg, type = 'info') => {
     setStatus(msg);
@@ -112,7 +235,11 @@ export default function AgentsPage() {
   const loadVoices = async () => {
     try {
       const res = await getVoices();
-      setVoices(Array.isArray(res) ? res : []);
+      const vs = Array.isArray(res) ? res : [];
+      setVoices(vs);
+      if (vs.length > 0) {
+        setForm((prev) => (prev.voice ? prev : { ...prev, voice: vs.some((v) => v.id === 'en-US-AriaNeural') ? 'en-US-AriaNeural' : vs[0].id }));
+      }
     } catch {
       setError('Failed to load voices');
     }
@@ -235,24 +362,42 @@ export default function AgentsPage() {
     }
   };
 
-  const handlePreview = useCallback(async () => {
-    if (!form.voice) return;
+  const stopPreview = useCallback(() => {
+    if (audioRef.current) {
+      try { audioRef.current.pause(); } catch {}
+      audioRef.current.src = '';
+      audioRef.current.load();
+    }
+    setPreviewing(null);
+    setPreviewError(null);
+  }, []);
+
+  const handlePreview = useCallback(async (voiceId) => {
+    const vid = voiceId || form.voice;
+    if (!vid) return;
+    stopPreview();
+    setPreviewing(vid);
+    setPreviewError(null);
     try {
-      const res = await previewVoice({ voice: form.voice, text: form.firstMessage || 'Hello' });
+      const res = await previewVoice({ voice: vid, text: form.firstMessage || 'Hello, this is a voice preview.' });
       const b64 = res?.audioBase64 ?? res?.audio_base64;
       if (b64) {
-        const audio = new Audio(`data:audio/mp3;base64,${b64}`);
-        audio.play();
+        const audio = new Audio(`data:${(res.mimeType || 'audio/mpeg')};base64,${b64}`);
+        audioRef.current = audio;
+        audio.play().catch(() => {});
       } else {
         throw new Error('no audio');
       }
     } catch {
       if ('speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(form.firstMessage || 'Hello');
+        const u = new SpeechSynthesisUtterance(form.firstMessage || 'Hello, this is a voice preview.');
         window.speechSynthesis.speak(u);
+      } else {
+        setPreviewError('Preview unavailable');
+        setPreviewing(null);
       }
     }
-  }, [form.voice, form.firstMessage]);
+  }, [form.voice, form.firstMessage, stopPreview]);
 
   const s = {
     container: { minHeight: '100vh', backgroundColor: 'var(--ov-bg)', color: 'var(--ov-text)', padding: '1rem', paddingBottom: '3rem' },
@@ -320,6 +465,47 @@ export default function AgentsPage() {
     statusSuccess: { backgroundColor: 'var(--ov-success-bg)', color: 'var(--ov-success-text)' },
     statusWarn: { backgroundColor: 'var(--ov-warn-bg)', color: 'var(--ov-warn-text)' },
     statusDanger: { backgroundColor: 'var(--ov-danger-bg)', color: 'var(--ov-danger-text)' },
+    voicePickerWrap: { position: 'relative', width: '100%', display: 'flex', flexDirection: 'column' },
+    voicePickerControl: {
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%',
+      padding: '0.5rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--ov-input-border)',
+      backgroundColor: 'var(--ov-input-bg)', color: 'var(--ov-text)', cursor: 'pointer', gap: '0.5rem',
+    },
+    voicePickerLabel: { display: 'flex', flexDirection: 'column', gap: '0.125rem', minWidth: 0 },
+    voicePickerValue: { fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+    voicePickerSubtitle: { fontSize: '0.75rem', color: 'var(--ov-text-muted)' },
+    voicePreviewBtn: {
+      padding: '0.35rem', borderRadius: '0.375rem', border: '1px solid var(--ov-border)',
+      background: 'transparent', color: 'var(--ov-text-soft)', cursor: 'pointer', flexShrink: 0,
+    },
+    voicePickerPanel: {
+      position: 'absolute', top: 'calc(100% + 0.25rem)', left: 0, right: 0, zIndex: 50,
+      maxHeight: '320px', overflow: 'auto', border: '1px solid var(--ov-border)',
+      borderRadius: '0.5rem', backgroundColor: 'var(--ov-surface)',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+    },
+    voicePickerSearch: {
+      width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
+      border: '1px solid var(--ov-input-border)', backgroundColor: 'var(--ov-input-bg)',
+      color: 'var(--ov-text)', fontSize: '0.875rem', marginBottom: '0.5rem',
+    },
+    voicePickerGroup: {
+      padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: '600',
+      color: 'var(--ov-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em',
+      backgroundColor: 'var(--ov-surface-alt)',
+    },
+    voicePickerItem: {
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--ov-border)', cursor: 'pointer', gap: '0.5rem',
+    },
+    voicePickerItemInfo: { minWidth: 0 },
+    voicePickerItemName: { fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+    voicePickerItemMeta: { fontSize: '0.75rem', color: 'var(--ov-text-muted)' },
+    voicePickerItemPreview: {
+      padding: '0.25rem', borderRadius: '0.25rem', border: '1px solid var(--ov-border)',
+      background: 'transparent', color: 'var(--ov-text-soft)', cursor: 'pointer', flexShrink: 0,
+    },
+    voicePickerEmpty: { padding: '0.75rem', fontSize: '0.875rem', color: 'var(--ov-text-muted)', textAlign: 'center' },
   };
 
   const isOpen = isCreating || selectedId != null;
@@ -359,7 +545,16 @@ export default function AgentsPage() {
                   const id = getAgentId(agent);
                   const sel = id === selectedId;
                   return (
-                    <div key={id} style={sel ? { ...s.rowItem, ...s.rowItemSelected } : s.rowItem}>
+                    <div
+                      key={id}
+                      style={sel ? { ...s.rowItem, ...s.rowItemSelected } : s.rowItem}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={sel}
+                      aria-label={`Select ${agent.name}`}
+                      onClick={() => selectAgent(agent)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectAgent(agent); }}
+                    >
                       <div style={s.rowInfo}>
                         <div style={s.rowName}>{agent.name}</div>
                         <div style={s.rowMeta}>
@@ -390,11 +585,6 @@ export default function AgentsPage() {
                           <Trash2 size={16} />
                         </button>
                       </div>
-                      <button
-                        onClick={() => selectAgent(agent)}
-                        style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
-                        aria-label={`Select ${agent.name}`}
-                      />
                     </div>
                   );
                 })
@@ -480,32 +670,16 @@ export default function AgentsPage() {
                   </div>
                   <div style={s.field}>
                     <label style={s.label}>Voice</label>
-                    <div style={{ position: 'relative', width: '100%' }}>
-                      <select
-                        className="ov-select"
-                        style={s.select}
-                        value={form.voice}
-                        onChange={(e) => handleChange('voice', e.target.value)}
-                      >
-                        <option value="">Select voice</option>
-                        {voices.map((v) => (
-                          <option key={v.id ?? v.name} value={v.id ?? v.name}>{v.name || v.id}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={handlePreview}
-                        disabled={!form.voice || loading}
-                        style={{
-                          position: 'absolute', right: '0.5rem', top: '0.5rem',
-                          padding: '0.35rem', borderRadius: '0.375rem', border: 'none',
-                          background: 'transparent', color: 'var(--ov-text-soft)', cursor: 'pointer',
-                        }}
-                        title="Preview voice"
-                      >
-                        <Volume2 size={16} />
-                      </button>
-                    </div>
+                    <VoicePicker
+                      value={form.voice}
+                      onChange={(id) => handleChange('voice', id)}
+                      onPreview={handlePreview}
+                      voices={voices}
+                      s={s}
+                      loading={loading}
+                    />
+                    {previewing && <div style={{ fontSize: '0.75rem', color: 'var(--ov-accent)', marginTop: '0.25rem' }}>Playing {previewing}</div>}
+                    {previewError && <div style={s.errorText}>{previewError}</div>}
                   </div>
                   <div style={s.field}>
                     <label style={s.label}>First Message</label>

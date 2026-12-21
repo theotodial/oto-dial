@@ -68,3 +68,20 @@ test('frontend update calls use PUT to match backend PUT routes', () => {
   const api = readFileSync(new URL('../../frontend/src/otovoice/api.js', import.meta.url), 'utf8');
   assert.ok(!api.includes('axiosInstance.patch('), 'otovoice api must not PATCH routes that only accept PUT');
 });
+
+test('AgentsPage has no full-viewport overlay button; rows select via onClick', () => {
+  const page = readFileSync(new URL('../../frontend/src/otovoice/pages/AgentsPage.jsx', import.meta.url), 'utf8');
+  assert.ok(!/inset:\s*0/.test(page), 'invisible inset:0 overlay would cover the app');
+  assert.ok(!page.includes('function VoicePicker({ value, onChange, onPreview }) {\n    const'), 'VoicePicker must not be redefined conditionally');
+});
+
+test('voice catalog is a cached static edge-tts list with many languages', async () => {
+  const tts = await import('../src/services/otovoice/providers/tts/index.js');
+  const list = tts.getVoiceCatalog();
+  assert.ok(list.length >= 50);
+  assert.ok(list.every((v) => v.provider === 'edge_tts' && v.id && (v.label || v.name)));
+  const langs = new Set(list.map((v) => v.languageName));
+  for (const l of ['English', 'Turkish', 'Urdu', 'Hindi', 'Arabic', 'Spanish', 'French', 'German']) assert.ok(langs.has(l), l);
+  assert.ok(tts.isKnownVoice('en-GB-RyanNeural'));
+  assert.ok(!tts.isKnownVoice('../../etc/passwd'));
+});

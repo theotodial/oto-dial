@@ -23,7 +23,7 @@ import {
   sumBilledMinutes,
 } from '../services/otovoice/providers/index.js';
 import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry.js';
-import { VOICE_CATALOG, synthesizeStream } from '../services/otovoice/providers/tts/index.js';
+import { getVoiceCatalog, isKnownVoice, synthesizeStream } from '../services/otovoice/providers/tts/index.js';
 import PhoneNumber from '../models/PhoneNumber.js';
 
 const router = express.Router();
@@ -133,8 +133,10 @@ router.get('/status', asyncHandler(async (req, res) => {
   res.json({ ...buildProviderStack(integration), testMode: isTestModeEnabled() });
 }));
 
+// Static in-memory edge-tts catalog; allow private browser caching so it is not refetched constantly.
 router.get('/voices', (_req, res) => {
-  res.json(VOICE_CATALOG);
+  res.set('Cache-Control', 'private, max-age=3600');
+  res.json(getVoiceCatalog());
 });
 
 router.get('/agents', asyncHandler(async (req, res) => {
@@ -341,6 +343,9 @@ router.put('/wallet/mode', asyncHandler(async (req, res) => {
 
 router.post('/voices/preview', asyncHandler(async (req, res) => {
   const { voice, text } = req.body || {};
+  if (voice !== undefined && voice !== null && voice !== '' && !isKnownVoice(String(voice))) {
+    return res.status(400).json({ error: 'Unknown voice' });
+  }
   const result = await synthesizeStream(String(text || 'Hi, this is your OTO Voice AI agent.').slice(0, 240), voice || 'en-US-AriaNeural');
   res.json({
     audioBase64: result.audioBase64,
