@@ -17,6 +17,9 @@ const OtoVoiceContactSchema = new Schema(
     keyFacts: { type: [String], default: [] },
     objections: { type: [String], default: [] },
     nextBestAction: { type: String, default: "" },
+    dnc: { type: Boolean, default: false, index: true },
+    dncAt: { type: Date },
+    dncReason: { type: String, default: "" },
   },
   { collection: "otovoice_contacts", timestamps: true }
 );

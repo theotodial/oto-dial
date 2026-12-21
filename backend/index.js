@@ -140,6 +140,8 @@ import conferenceRoutes from "./src/routes/conferenceRoutes.js";
 import transcriptRoutes, { createStandaloneTranscriptRouter } from "./src/routes/transcriptRoutes.js";
 import recordingRoutes from "./src/routes/recordingRoutes.js";
 import otovoiceRoutes, { googleCalendarCallbackHandler } from "./src/routes/otovoiceRoutes.js";
+import { triggerOutboundCallHandler } from "./src/routes/otovoiceWebhooksAndTemplatesRoutes.js";
+import { startCampaignScheduler } from "./src/services/otovoice/campaigns/runner.js";
 import { attachOtoVoiceWsServer } from "./src/services/otovoice/audio/fsBridge.js";
 import { registerOtoVoiceNamespace } from "./src/services/otovoice/audio/pipeline.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
@@ -171,6 +173,7 @@ startGa4ReconciliationWorker();
 registerUserSmsNamespace(io);
 registerOtoVoiceNamespace(io);
 attachOtoVoiceWsServer(server);
+if (process.env.OTOVOICE_CAMPAIGN_SCHEDULER !== "false") startCampaignScheduler();
 registerPerformanceTelemetryIo(io);
 startPerformanceTelemetryService();
 startWorkerHeartbeatPublisher();
@@ -538,6 +541,7 @@ app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, t
 app.use("/api/transcripts", authenticateUser, createStandaloneTranscriptRouter()); // dedicated transcripts list/read/generate/delete (VPS disk only)
 app.use("/api/recordings", authenticateUser, recordingRoutes);
 app.get("/api/otovoice/connectors/google-calendar/callback", googleCalendarCallbackHandler);
+app.post("/api/otovoice/triggers/call", triggerOutboundCallHandler);
 app.use("/api/otovoice", authenticateUser, otovoiceRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
 startRecordingCleanup();
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);

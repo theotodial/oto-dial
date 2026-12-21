@@ -13,6 +13,10 @@ import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition, 
 import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from "../memory/contacts.js";
 import { stripMarkdownForSpeech, pickFillerPhrase } from "../speech/shaping.js";
 import { evaluatePostCallQA } from "../qa/evaluator.js";
+import { generateReplyStream } from "../providers/llm/streaming.js";
+import { getCachedFillerClip } from "../speech/fillerCache.js";
+import { detectOptOutPhrase, markContactDnc } from "../campaigns/runner.js";
+import { dispatchCallWebhook } from "../webhooks/dispatcher.js";
 
 /**
  * Phase 2 FreeSWITCH mod_audio_stream event / PCM contract.
@@ -431,7 +435,17 @@ export function registerOtoVoiceNamespace(io) {
         }
       }
 
-      const renderedSystemPrompt = buildSystemPromptForTurn({
+      const vadEndToSttMs = Math.max(0, Date.now() - turnStart - sttMs);
+      if (session.callerPhone && detectOptOutPhrase(userText)) {
+        markContactDnc({
+          userId: socket.userId,
+          workspaceId: session.agent?.workspaceId || "",
+          phone: session.callerPhone,
+          reason: "In-call opt-out request",
+        }).catch(() => {});
+      }
+
+      const builtPrompt = buildSystemPromptForTurn({
         agent: session.agent,
         stepIndex: session.currentStepIndex,
         variables: session.variables,
@@ -440,17 +454,42 @@ export function registerOtoVoiceNamespace(io) {
         lastCallSummary: session.lastCallSummary,
         timezone: session.timezone,
       });
+      const renderedSystemPrompt = typeof builtPrompt === "string" ? builtPrompt : (builtPrompt?.systemPrompt || "");
 
       const availableTools = filterToolsForAgent(session.agent, OTOVOICE_TOOLS, session.currentStepIndex);
 
       const llmStart = Date.now();
-      const llmResult = await generateReply(
+      let ttsFirstByteMs = 0;
+      let streamedAudioEmitted = false;
+      const voiceId = session.agent.voice || "en-US-AriaNeural";
+      const llmResult = await generateReplyStream(
         [
           { role: "system", content: renderedSystemPrompt },
           ...session.history.map((h) => ({ role: h.role, content: h.content })),
         ],
         availableTools,
-        { provider: "groq_gpt_oss_20b" }
+        { provider: "groq_gpt_oss_20b", timeoutMs: 12000 },
+        async (sentence) => {
+          if (!sentence || !sentence.trim() || !socket.connected) return;
+          const cleanSent = session.agent.speechShaping?.enabled !== false ? stripMarkdownForSpeech(sentence) : sentence;
+          if (!cleanSent.trim()) return;
+          const t0 = Date.now();
+          const chunkTts = await synthesizeStream(cleanSent, voiceId);
+          if (!ttsFirstByteMs) ttsFirstByteMs = Date.now() - t0;
+          if (chunkTts?.audioBase64) {
+            streamedAudioEmitted = true;
+            socket.emit("TTS_AUDIO", {
+              audioBase64: chunkTts.audioBase64,
+              mimeType: chunkTts.mimeType || "audio/mpeg",
+              useBrowserSpeech: chunkTts.useBrowserSpeech === true,
+              text: cleanSent,
+              ttsMs: Date.now() - t0,
+              voice: voiceId,
+              streamed: true,
+              ts: Date.now(),
+            });
+          }
+        }
       );
       const llmTtftMs = llmResult.ttftMs ?? Date.now() - llmStart;
       const replyText = llmResult.text || "";
@@ -460,6 +499,10 @@ export function registerOtoVoiceNamespace(io) {
         try {
           const filler = pickFillerPhrase(session.agent);
           socket.emit("FILLER_PHRASE", { text: filler, ts: Date.now() });
+          const fillerClip = await getCachedFillerClip(filler, voiceId, synthesizeStream);
+          if (fillerClip?.audioBase64) {
+            socket.emit("TTS_AUDIO", { audioBase64: fillerClip.audioBase64, mimeType: fillerClip.mimeType || "audio/mpeg", text: filler, ttsMs: fillerClip.ttsMs || 0, cached: fillerClip.cached, filler: true, ts: Date.now() });
+          }
         } catch (_) {
           // filler phrase failure is non-fatal
         }
@@ -524,7 +567,7 @@ export function registerOtoVoiceNamespace(io) {
       session.history.push({ role: "assistant", content: replyText, ts: new Date() });
       session.transcriptEntries.push({ role: "assistant", text: replyText, ts: new Date() });
 
-      const cleanReply = replyText;
+      const cleanReply = flowTransition?.cleanReply ?? replyText;
       const spokenReply = session.agent.speechShaping?.enabled !== false ? stripMarkdownForSpeech(cleanReply) : cleanReply;
 
       socket.emit("LLM_REPLY", {
@@ -537,25 +580,39 @@ export function registerOtoVoiceNamespace(io) {
         ts: Date.now(),
       });
 
-      const ttsStart = Date.now();
-      const ttsResult = await synthesizeStream(spokenReply, session.agent.voice || "en-US-AriaNeural");
-      const ttsMs = ttsResult.ttsMs ?? Date.now() - ttsStart;
+      let ttsMs = ttsFirstByteMs;
+      if (!streamedAudioEmitted) {
+        const ttsStart = Date.now();
+        const ttsResult = await synthesizeStream(spokenReply, voiceId);
+        ttsMs = ttsResult.ttsMs ?? Date.now() - ttsStart;
+        if (!ttsFirstByteMs) ttsFirstByteMs = ttsMs;
 
-      socket.emit("TTS_AUDIO", {
-        audioBase64: ttsResult.audioBase64 || "",
-        mimeType: ttsResult.mimeType || "audio/mpeg",
-        useBrowserSpeech: ttsResult.useBrowserSpeech === true,
-        text: spokenReply,
+        socket.emit("TTS_AUDIO", {
+          audioBase64: ttsResult.audioBase64 || "",
+          mimeType: ttsResult.mimeType || "audio/mpeg",
+          useBrowserSpeech: ttsResult.useBrowserSpeech === true,
+          text: spokenReply,
+          ttsMs,
+          voice: voiceId,
+          provider: ttsResult.provider,
+          mock: ttsResult.mock === true,
+          warning: ttsResult.warning || null,
+          ts: Date.now(),
+        });
+      }
+
+      const totalTurnLatencyMs = Date.now() - turnStart;
+      const latencyEntry = {
+        turn: session.latencies.length + 1,
+        vadEndToSttMs,
+        sttMs,
+        llmTtftMs,
         ttsMs,
-        voice: session.agent.voice,
-        provider: ttsResult.provider,
-        mock: ttsResult.mock === true,
-        warning: ttsResult.warning || null,
-        ts: Date.now(),
-      });
-
-      const totalMs = Date.now() - turnStart;
-      const latencyEntry = { sttMs, llmTtftMs, ttsMs, totalMs };
+        ttsFirstByteMs,
+        totalMs: totalTurnLatencyMs,
+        totalTurnLatencyMs,
+        ts: new Date(),
+      };
       session.latencies.push(latencyEntry);
 
       socket.emit("LATENCY", {
@@ -584,7 +641,10 @@ export function registerOtoVoiceNamespace(io) {
 
       const now = Date.now();
       const rawDurationSeconds = Math.max(0, Math.round((now - session.startedAt) / 1000));
-      const lastLatency = session.latencies[session.latencies.length - 1] || {};
+      const avgField = (field) => {
+        const vals = session.latencies.map((l) => l[field]).filter((v) => Number.isFinite(v));
+        return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+      };
 
       let call;
       try {
@@ -593,20 +653,26 @@ export function registerOtoVoiceNamespace(io) {
           agentId: session.agent ? session.agent._id : null,
           agentName: session.agent ? session.agent.name : "",
           mode: "webrtc_test",
+          direction: session.direction || "inbound",
           status: "completed",
           startedAt: new Date(session.startedAt),
           endedAt: new Date(),
           rawDurationSeconds,
           billedMinutes: 0,
           costUsd: 0,
-          callerPhone: session.callerPhone || null,
+          callerPhone: session.callerPhone || "",
+          toNumber: session.callerPhone || "",
           contactId: session.contactId || null,
           latency: {
-            sttMs: lastLatency.sttMs,
-            llmTtftMs: lastLatency.llmTtftMs,
-            ttsMs: lastLatency.ttsMs,
-            totalMs: lastLatency.totalMs,
+            vadEndToSttMs: avgField("vadEndToSttMs"),
+            sttMs: avgField("sttMs"),
+            llmTtftMs: avgField("llmTtftMs"),
+            ttsMs: avgField("ttsMs"),
+            ttsFirstByteMs: avgField("ttsFirstByteMs"),
+            totalMs: avgField("totalTurnLatencyMs"),
+            totalTurnLatencyMs: avgField("totalTurnLatencyMs"),
           },
+          turnLatencies: session.latencies,
           transcript: session.transcriptEntries,
           toolCalls: session.toolCalls,
         });
@@ -619,13 +685,14 @@ export function registerOtoVoiceNamespace(io) {
               agent: session.agent,
               analysis,
             });
-            await OtoVoiceCall.findByIdAndUpdate(call._id, {
+            const updatedCall = await OtoVoiceCall.findByIdAndUpdate(call._id, {
               summary: analysis.summary,
               outcome: analysis.outcome,
               actionItems: analysis.actionItems,
               emailDraft: analysis.emailDraft,
               qaResult,
-            });
+            }, { new: true });
+            dispatchCallWebhook({ userId: socket.userId, call: updatedCall || call, agent: session.agent }).catch(() => {});
             if (session.callerPhone) {
               try {
                 await updateCallerMemoryAfterCall({

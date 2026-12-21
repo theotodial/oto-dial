@@ -27,6 +27,9 @@ import { getVoiceCatalog, isKnownVoice, synthesizeStream } from '../services/oto
 import PhoneNumber from '../models/PhoneNumber.js';
 
 import otovoicePhase3Routes from './otovoicePhase3Routes.js';
+import otovoiceWebhooksAndTemplatesRoutes from './otovoiceWebhooksAndTemplatesRoutes.js';
+import otovoiceCampaignRoutes from './otovoiceCampaignRoutes.js';
+import { dispatchCallWebhook } from '../services/otovoice/webhooks/dispatcher.js';
 import { retrieveKnowledgeChunks, formatKnowledgeContext } from '../services/otovoice/knowledge/index.js';
 import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition } from '../services/otovoice/flow/engine.js';
 import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from '../services/otovoice/memory/contacts.js';
@@ -390,6 +393,7 @@ router.post('/calls/:id/analyze', asyncHandler(async (req, res) => {
     }).catch(() => {});
   }
 
+  dispatchCallWebhook({ userId: req.userId, call, agent }).catch(() => {});
   res.json(call);
 }));
 
@@ -594,5 +598,7 @@ export async function googleCalendarCallbackHandler(req, res) {
 }
 
 router.use(otovoicePhase3Routes);
+router.use(otovoiceWebhooksAndTemplatesRoutes);
+router.use(otovoiceCampaignRoutes);
 
 export default router;

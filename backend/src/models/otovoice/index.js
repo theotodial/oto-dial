@@ -1,8 +1,12 @@
 export { default as OtoVoiceAgent } from "./OtoVoiceAgent.js";
+export { default as OtoVoiceApiKey } from "./OtoVoiceApiKey.js";
 export { default as OtoVoiceCall } from "./OtoVoiceCall.js";
+export { default as OtoVoiceCampaign } from "./OtoVoiceCampaign.js";
+export { default as OtoVoiceCampaignLead } from "./OtoVoiceCampaignLead.js";
+export { default as OtoVoiceContact } from "./OtoVoiceContact.js";
 export { default as OtoVoiceIntegration } from "./OtoVoiceIntegration.js";
 export { default as OtoVoiceWallet } from "./OtoVoiceWallet.js";
 export { default as OtoVoiceUsageLog } from "./OtoVoiceUsageLog.js";
 export { default as OtoVoiceKnowledgeBase } from "./OtoVoiceKnowledgeBase.js";
 export { default as OtoVoiceKnowledgeChunk } from "./OtoVoiceKnowledgeChunk.js";
-export { default as OtoVoiceContact } from "./OtoVoiceContact.js";
+export { default as OtoVoiceWebhookDelivery } from "./OtoVoiceWebhookDelivery.js";

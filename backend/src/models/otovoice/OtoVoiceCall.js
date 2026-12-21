@@ -13,10 +13,13 @@ const OtoVoiceCallSchema = new Schema(
     billedMinutes: { type: Number, default: 0 },
     costUsd: { type: Number, default: 0 },
     latency: {
+      vadEndToSttMs: { type: Number },
       sttMs: { type: Number },
       llmTtftMs: { type: Number },
       ttsMs: { type: Number },
+      ttsFirstByteMs: { type: Number },
       totalMs: { type: Number },
+      totalTurnLatencyMs: { type: Number },
     },
     outcome: { type: String, default: "neutral" },
     summary: { type: String, default: "" },
@@ -56,6 +59,23 @@ const OtoVoiceCallSchema = new Schema(
       checklist: [{ criterion: String, passed: Boolean, reason: String }],
       evaluatedAt: Date,
     },
+    campaignId: { type: Schema.Types.ObjectId, ref: "OtoVoiceCampaign", default: null },
+    campaignLeadId: { type: Schema.Types.ObjectId, ref: "OtoVoiceCampaignLead", default: null },
+    direction: { type: String, enum: ["inbound", "outbound", ""], default: "" },
+    toNumber: { type: String, default: "" },
+    fromNumber: { type: String, default: "" },
+    calendarEventId: { type: String, default: "" },
+    turnLatencies: [
+      {
+        turn: { type: Number },
+        vadEndToSttMs: { type: Number },
+        sttMs: { type: Number },
+        llmTtftMs: { type: Number },
+        ttsFirstByteMs: { type: Number },
+        totalTurnLatencyMs: { type: Number },
+        ts: { type: Date },
+      },
+    ],
   },
   { collection: "otovoice_calls", timestamps: true }
 );
