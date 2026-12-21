@@ -430,7 +430,7 @@ export function attachOtoVoiceWsServer(httpServer) {
       session.maxDurationTimer = setTimeout(() => {
         if (session.fsUuid) getEsl()?.api(`uuid_kill ${session.fsUuid}`);
         ws.close(1001, "max_duration");
-      }, enforceMaxDuration(callId, agent.maxDurationMinutes) * 1000);
+      }, Math.max(1, Number(agent.maxDurationMinutes) || 5) * 60 * 1000);
     })().catch(() => {});
   });
 
