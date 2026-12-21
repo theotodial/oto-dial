@@ -319,8 +319,21 @@ export default function AgentsPage() {
   };
 
   const handleChange = (key, value) => {
+    if (Array.isArray(key)) {
+      setForm((prev) => {
+        const next = structuredClone(prev);
+        let cur = next;
+        for (let i = 0; i < key.length - 1; i++) {
+          if (cur[key[i]] == null) cur[key[i]] = typeof key[i + 1] === 'number' ? [] : {};
+          cur = cur[key[i]];
+        }
+        cur[key[key.length - 1]] = value;
+        return next;
+      });
+      return;
+    }
     setForm((prev) => ({ ...prev, [key]: value }));
-    if (formErrors[key]) setFormErrors((prev) => ({ ...prev, [key]: '' }));
+    if (formErrors[key]) setFormErrors((prev) => ({ ...prev, [key]: null }));
   };
 
   const handleNestedChange = (section, key, value) => {

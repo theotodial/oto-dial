@@ -100,15 +100,13 @@ export function AgentModeAndFlowSection({ form, onChange, s }) {
   return (
     <section className="ov-space-y-4">
       <div className="ov-flex ov-items-center ov-gap-2 ov-border ov-rounded ov-surface-alt ov-p-2">
-        <button
-          className={`ov-flex-1 ov-py-2 ov-rounded ov-text-sm font-medium transition ${isSingle ? 'ov-accent-bg ov-accent' : 'ov-text-muted hover:ov-text'}`}
+        <button type="button" className={`ov-flex-1 ov-py-2 ov-rounded ov-text-sm font-medium transition ${isSingle ? 'ov-accent-bg ov-accent' : 'ov-text-muted hover:ov-text'}`}
           onClick={() => setMode('single_prompt')}
         >
           <ToggleLeft className="ov-w-4 ov-h-4 ov-mr-2" />
           {t(s, 'modeSingle', 'Single Prompt (Default)')}
         </button>
-        <button
-          className={`ov-flex-1 ov-py-2 ov-rounded ov-text-sm font-medium transition ${!isSingle ? 'ov-accent-bg ov-accent' : 'ov-text-muted hover:ov-text'}`}
+        <button type="button" className={`ov-flex-1 ov-py-2 ov-rounded ov-text-sm font-medium transition ${!isSingle ? 'ov-accent-bg ov-accent' : 'ov-text-muted hover:ov-text'}`}
           onClick={() => setMode('conversation_flow')}
         >
           <ToggleRight className="ov-w-4 ov-h-4 ov-mr-2" />
@@ -118,8 +116,7 @@ export function AgentModeAndFlowSection({ form, onChange, s }) {
 
       {isSingle ? (
         <div className="ov-border ov-rounded ov-surface-alt ov-p-4 ov-space-y-3">
-          <button
-            className="ov-flex ov-items-center ov-gap-2 ov-w-full ov-py-2 ov-px-3 ov-text-left ov-text-sm ov-text-muted hover:ov-text ov-btn-ghost"
+          <button type="button" className="ov-flex ov-items-center ov-gap-2 ov-w-full ov-py-2 ov-px-3 ov-text-left ov-text-sm ov-text-muted hover:ov-text ov-btn-ghost"
             onClick={() => setGuardrailsOpen(!guardrailsOpen)}
           >
             {guardrailsOpen ? (
@@ -161,15 +158,13 @@ export function AgentModeAndFlowSection({ form, onChange, s }) {
               {t(s, 'flowSteps', 'Flow Steps')}
             </h3>
             <div className="ov-flex ov-items-center ov-gap-2">
-              <button
-                className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
+              <button type="button" className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
                 onClick={addStep}
               >
                 <Plus className="ov-w-4 ov-h-4" />
                 {t(s, 'addStep', 'Add Step')}
               </button>
-              <button
-                className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
+              <button type="button" className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
                 onClick={loadStandardFlow}
               >
                 <FileText className="ov-w-4 ov-h-4" />
@@ -189,8 +184,7 @@ export function AgentModeAndFlowSection({ form, onChange, s }) {
                 </span>
                 <div className="ov-flex ov-items-center ov-gap-1">
                   {i > 0 && (
-                    <button
-                      className="ov-btn-ghost ov-p-1 ov-text-xs"
+                    <button type="button" className="ov-btn-ghost ov-p-1 ov-text-xs"
                       onClick={() => moveStep(i, i - 1)}
                       disabled={i === 0}
                     >
@@ -198,16 +192,14 @@ export function AgentModeAndFlowSection({ form, onChange, s }) {
                     </button>
                   )}
                   {i < (form.flowSteps || []).length - 1 && (
-                    <button
-                      className="ov-btn-ghost ov-p-1 ov-text-xs"
+                    <button type="button" className="ov-btn-ghost ov-p-1 ov-text-xs"
                       onClick={() => moveStep(i, i + 1)}
                       disabled={i === (form.flowSteps || []).length - 1}
                     >
                       <ArrowDown className="ov-w-3 ov-h-3" />
                     </button>
                   )}
-                  <button
-                    className="ov-btn-ghost ov-p-1 ov-text-xs ov-text-muted hover:ov-text-red"
+                  <button type="button" className="ov-btn-ghost ov-p-1 ov-text-xs ov-text-muted hover:ov-text-red"
                     onClick={() => deleteStep(i)}
                   >
                     <Trash2 className="ov-w-3 ov-h-3" />
@@ -365,16 +357,16 @@ export function AgentPhase3Accordion({ form, onChange, knowledgeBases = [], s })
             <div className="ov-grid ov-grid-cols-1 sm:ov-grid-cols-2 ov-gap-2">
               {knowledgeBases.map((kb) => (
                 <label
-                  key={kb.id}
+                  key={(kb._id || kb.id)}
                   className="ov-flex ov-items-center ov-gap-2 ov-text-sm ov-cursor-pointer"
                 >
                   <input
                     type="checkbox"
                     className="ov-input ov-w-4 ov-h-4 ov-shrink-0"
-                    checked={(form.knowledgeBaseIds || []).includes(kb.id)}
-                    onChange={() => toggleKb(kb.id)}
+                    checked={(form.knowledgeBaseIds || []).includes((kb._id || kb.id))}
+                    onChange={() => toggleKb((kb._id || kb.id))}
                   />
-                  {kb.name || kb.id}
+                  {kb.name || (kb._id || kb.id)}
                 </label>
               ))}
             </div>
@@ -516,15 +508,13 @@ export function AgentPhase3Accordion({ form, onChange, knowledgeBases = [], s })
       >
         <div className="ov-space-y-3">
           <div className="ov-flex ov-items-center ov-justify-between ov-gap-2">
-            <button
-              className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
+            <button type="button" className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
               onClick={addCriterion}
             >
               <Plus className="ov-w-4 ov-h-4" />
               {t(s, 'addCriterion', 'Add Criterion')}
             </button>
-            <button
-              className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
+            <button type="button" className="ov-btn-ghost ov-text-sm ov-flex ov-items-center ov-gap-1"
               onClick={loadDefaultRubric}
             >
               <CheckCheck className="ov-w-4 ov-h-4" />
@@ -551,8 +541,7 @@ export function AgentPhase3Accordion({ form, onChange, knowledgeBases = [], s })
                 />
               </div>
               <div className="sm:ov-col-span-2">
-                <button
-                  className="ov-btn-ghost ov-text-xs ov-text-muted hover:ov-text-red ov-w-full"
+                <button type="button" className="ov-btn-ghost ov-text-xs ov-text-muted hover:ov-text-red ov-w-full"
                   onClick={() => removeCriterion(c.id)}
                 >
                   <Trash2 className="ov-w-3 ov-h-3 ov-mr-1" />
@@ -570,8 +559,7 @@ export function AgentPhase3Accordion({ form, onChange, knowledgeBases = [], s })
 function AccordionCard({ title, children, isOpen, onToggle }) {
   return (
     <div className="ov-border ov-rounded ov-surface-alt ov-overflow-hidden">
-      <button
-        className="ov-flex ov-items-center ov-justify-between ov-w-full ov-px-4 ov-py-3 ov-text-left ov-text-sm ov-font-semibold ov-text ov-transition"
+      <button type="button" className="ov-flex ov-items-center ov-justify-between ov-w-full ov-px-4 ov-py-3 ov-text-left ov-text-sm ov-font-semibold ov-text ov-transition"
         onClick={onToggle}
       >
         {title}
