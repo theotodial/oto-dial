@@ -81,7 +81,7 @@ router.post('/campaigns/:id/import', upload.single('file'), async (req, res, nex
 
     if (!rawCsv) return res.status(400).json({ error: 'file or rawCsv is required' });
 
-    const parsed = await prepareCampaignLeads(rawCsv, mapping);
+    const parsed = prepareCampaignLeads({ rawCsv, mapping });
     const leads = parsed.leads || [];
     let imported = 0;
     let skippedInvalid = parsed.skippedInvalid || 0;
@@ -96,7 +96,7 @@ router.post('/campaigns/:id/import', upload.single('file'), async (req, res, nex
           ...lead,
           campaignId: campaign._id,
           userId: getUserId(req),
-          status: 'pending',
+          status: 'queued',
           attempts: 0,
         });
         imported++;
