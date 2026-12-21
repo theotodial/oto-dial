@@ -35,6 +35,7 @@ import {
   FILLER_PHRASE,
 } from "./vad.js";
 import { getEsl } from "../../freeswitch/fsTelephonyService.js";
+import { createCallPlaybackQueue } from "./playback.js";
 
 export function handleBargeIn(session, { ws, eslApi } = {}) {
   if (session.activeAbortController) {
@@ -42,11 +43,13 @@ export function handleBargeIn(session, { ws, eslApi } = {}) {
     session.activeAbortController = null;
   }
   session.aiSpeaking = false;
+  if (session.playbackQueue) {
+    session.playbackQueue.clear("barge_in");
+  } else if (session.fsUuid && eslApi) {
+    Promise.resolve(eslApi(`uuid_break ${session.fsUuid} all`)).catch(() => {});
+  }
   if (ws && ws.readyState === 1) {
     ws.send(JSON.stringify({ event: "CLEAR_AUDIO", reason: "barge_in", ts: Date.now() }));
-  }
-  if (session.fsUuid && eslApi) {
-    Promise.resolve(eslApi(`uuid_break ${session.fsUuid} all`)).catch(() => {});
   }
 }
 
@@ -220,7 +223,7 @@ export async function originateTestCall({
     };
   }
 
-  const gw = agent.gateway || "default_gw";
+  const gw = agent.gateway || process.env.OTOVOICE_FS_GATEWAY || process.env.FREESWITCH_GATEWAY || "telnyx";
   const from = callerId || agent.callerId || "+10000000000";
   const cmd = `bgapi originate {ignore_early_media=true,origination_caller_id_number=${from},otovoice_call_id=${call._id},otovoice_agent_id=${agent._id},otovoice_user_id=${userId},otovoice_timezone=${timezone}}sofia/gateway/${gw}/${e164} otovoice_ai_bridge XML otovoice_ai_call`;
   const response = await api(cmd);
@@ -259,15 +262,35 @@ export function attachOtoVoiceWsServer(httpServer) {
       return;
     }
     const params = Object.fromEntries(url.searchParams);
-    const { callId, agentId, userId, uuid, tz, rate = "8000" } = params;
-    const sampleRate = Number(rate) || 8000;
+    const { callId, agentId, userId, uuid, tz, rate = "16000" } = params;
+    const sampleRate = Number(rate) || 16000;
 
     const session = {
       fsUuid: uuid,
       aiSpeaking: false,
       activeAbortController: null,
       maxDurationTimer: null,
+      playbackQueue: null,
     };
+
+    const eslApi = (cmd) => {
+      const e = getEsl();
+      if (!e?.connected) return Promise.reject(new Error("esl_disconnected"));
+      return e.api(cmd);
+    };
+
+    const playbackQueue = createCallPlaybackQueue({
+      callId,
+      fsUuid: uuid,
+      eslApi,
+      sampleRate: 16000,
+    });
+    session.playbackQueue = playbackQueue;
+
+    let startedAt = Date.now();
+    const transcriptLog = [];
+    const toolCallsLog = [];
+    const conversation = [];
 
     (async () => {
       const agent = await OtoVoiceAgent.findOne({ _id: agentId, userId });
@@ -277,100 +300,121 @@ export function attachOtoVoiceWsServer(httpServer) {
       }
 
       const integration = await OtoVoiceIntegration.findOne({ userId });
-      const systemPrompt = renderPromptTemplate(
-        agent.promptTemplate || "",
-        { ...buildCallDateContext(tz), agentName: agent.name }
-      );
+      const systemPrompt = agent.systemPrompt || agent.promptTemplate || "You are a helpful AI phone assistant. Keep replies concise and natural for spoken phone conversation.";
+      conversation.push({ role: "system", content: systemPrompt });
+
+      const voice = agent.voice || agent.voiceId || "en-US-AriaNeural";
+
+      console.log(`[OtoVoice WS] connected callId=${callId} uuid=${uuid} sampleRate=${sampleRate} playbackMethod=uuid_broadcast_wav voice=${voice}`);
+
+
 
       const vad = createVadDetector({
         endpointingMs: agent.silenceThresholdMs || 500,
         sampleRate,
         onSpeechStart: () => {
-          if (agent.bargeIn && session.aiSpeaking) {
-            handleBargeIn(session, {
-              ws,
-              eslApi: getEsl()?.api,
-            });
+          if (agent.bargeIn !== false && (session.aiSpeaking || playbackQueue.isSpeaking())) {
+            handleBargeIn(session, { ws, eslApi });
           }
         },
         onInitialDeadAir: () => {
           if (agent.amdEnabled && session.fsUuid) {
-            getEsl()?.api(`uuid_kill ${session.fsUuid}`);
+            eslApi(`uuid_kill ${session.fsUuid}`).catch(() => {});
             ws.close();
           }
         },
         onSpeechEnd: async (pcm16) => {
           try {
-            const wav = pcm16ToWav(
-              resamplePcm16(pcm16, sampleRate, 16000)
-            );
-            const transcript = await transcribeStream(wav);
-            if (!transcript) return;
+            const wav = pcm16ToWav(resamplePcm16(pcm16, sampleRate, 16000), 16000, 1);
+            const sttRes = await transcribeStream(wav, { mimeType: "audio/wav" });
+            const userText = String(typeof sttRes === "string" ? sttRes : sttRes?.text || "").trim();
+            if (!userText) return;
 
-            if (agent.amdEnabled && detectVoicemailGreeting(transcript)) {
-              if (session.fsUuid) getEsl()?.api(`uuid_kill ${session.fsUuid}`);
+            if (agent.amdEnabled && detectVoicemailGreeting(userText)?.isVoicemail) {
+              if (session.fsUuid) eslApi(`uuid_kill ${session.fsUuid}`).catch(() => {});
               ws.close();
               return;
             }
+
+            transcriptLog.push({ role: "user", text: userText, ts: new Date() });
+            conversation.push({ role: "user", content: userText });
 
             session.aiSpeaking = true;
             const abort = new AbortController();
             session.activeAbortController = abort;
 
-            const reply = await generateReply(systemPrompt, transcript, {
-              tools: OTOVOICE_TOOLS,
-              signal: abort.signal,
-            });
+            const reply = await generateReply(conversation, OTOVOICE_TOOLS, { signal: abort.signal });
 
             if (reply.toolCalls?.length) {
-              const filler = getCachedFillerAudio(FILLER_PHRASE);
-              if (filler && ws.readyState === 1) ws.send(filler);
-              for (const tc of reply.toolCalls) {
-                await executeTool(tc, {
-                  testMode: false,
-                  callId,
-                  agentId,
-                  userId,
-                });
-              }
-            }
-
-            const sentences = splitIntoSentences(reply.text || "");
-            for (const sentence of sentences) {
-              if (abort.signal.aborted) break;
-              const stream = synthesizeStream(sentence, {
-                voice: agent.voiceId,
-                sampleRate,
+              await playbackQueue.enqueueText(FILLER_PHRASE, {
+                voice,
+                signal: abort.signal,
+                cacheGreetingKey: `filler:${voice}`,
+                label: "filler",
               });
-              for await (const chunk of stream) {
-                if (ws.readyState === 1) ws.send(chunk);
+              for (const tc of reply.toolCalls) {
+                const r = await executeTool(tc, { testMode: false, callId, agentId, userId });
+                toolCallsLog.push({ ...tc, result: r });
               }
             }
 
-            session.aiSpeaking = false;
-            session.activeAbortController = null;
-          } catch {
-            session.aiSpeaking = false;
+            const replyText = String(reply.text || "").trim();
+            if (replyText) {
+              transcriptLog.push({ role: "assistant", text: replyText, ts: new Date() });
+              conversation.push({ role: "assistant", content: replyText });
+            }
+
+            for (const sentence of splitIntoSentences(replyText)) {
+              if (abort.signal.aborted) break;
+              await playbackQueue.enqueueText(sentence, { voice, signal: abort.signal, label: "reply" });
+            }
+          } catch (err) {
+            console.error(`[OtoVoice Playback] callId=${callId} uuid=${uuid} playbackMethod=uuid_broadcast_wav sampleRate=16000 bytesSent=0 playbackError=${err?.message || err}`);
+          } finally {
+            session.aiSpeaking = playbackQueue.isSpeaking();
             session.activeAbortController = null;
           }
         },
       });
 
-      ws.on("message", (msg) => {
-        vad.feed(msg);
+      ws.on("message", (msg, isBinary) => {
+        if (isBinary === false) return;
+        const buf = Buffer.isBuffer(msg) ? msg : Buffer.from(msg);
+        vad.feed(buf);
       });
+
+      // Play greeting immediately after VAD & WS handlers are attached (allows barge-in during greeting)
+      (async () => {
+        try {
+          const greeting = (agent.firstMessage || "").trim() || `Hello, this is ${agent.name || "your AI assistant"}. How can I help you today?`;
+          session.aiSpeaking = true;
+          transcriptLog.push({ role: "assistant", text: greeting, ts: new Date() });
+          conversation.push({ role: "assistant", content: greeting });
+          await playbackQueue.enqueueText(greeting, {
+            voice,
+            cacheGreetingKey: `${agent._id}:${voice}:${greeting}`,
+            label: "greeting",
+          });
+        } catch (err) {
+          console.error(`[OtoVoice Playback] callId=${callId} uuid=${uuid} playbackMethod=uuid_broadcast_wav sampleRate=16000 bytesSent=0 playbackError=${err?.message || err}`);
+        } finally {
+          session.aiSpeaking = playbackQueue.isSpeaking();
+        }
+      })();
 
       ws.on("close", async () => {
         if (session.maxDurationTimer) clearTimeout(session.maxDurationTimer);
+        playbackQueue.cleanup();
+        const rawDurationSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
         try {
           await settleAndAnalyzeCall({
             callId,
             userId,
             agentId,
             mode: "phone_outbound",
-            rawDurationSeconds: 0,
-            transcript: [],
-            toolCalls: [],
+            rawDurationSeconds,
+            transcript: transcriptLog,
+            toolCalls: toolCallsLog,
             integration,
             models: {
               OtoVoiceCall,
