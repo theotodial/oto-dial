@@ -1,4 +1,5 @@
 import { execSync } from 'child_process';
+import { existsSync } from 'fs';
 
 export const VOICE_CATALOG = [
   { id: 'en-US-AriaNeural', name: 'Aria', label: 'Aria (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Female', accent: 'United States', provider: 'edge_tts' },
@@ -75,7 +76,15 @@ export function isKnownVoice(id) {
   return VOICE_IDS.has(id);
 }
 
+
+// Prefer the isolated edge-tts venv on the VPS (/opt/otovoice-edge-tts); fall back to system python3.
+const EDGE_TTS_VENV_PYTHON = process.env.OTOVOICE_EDGE_TTS_PYTHON || '/opt/otovoice-edge-tts/bin/python';
+function _edgePython() {
+  return existsSync(EDGE_TTS_VENV_PYTHON) ? EDGE_TTS_VENV_PYTHON : 'python3';
+}
+
 function _cliAvailable(cmd) {
+  if (cmd === 'python3' && existsSync(EDGE_TTS_VENV_PYTHON)) return true;
   try { execSync(`command -v ${cmd}`, { stdio: 'ignore' }); return true; } catch { return false; }
 }
 
@@ -83,7 +92,7 @@ async function _edgeTts(text, voice) {
   if (!_cliAvailable('python3')) throw new Error('python3 not found');
   const { spawn } = await import('child_process');
   return new Promise((resolve, reject) => {
-    const py = spawn('python3', ['-m', 'edge_tts', '--voice', voice, '--text', text, '--write-media', '-']);
+    const py = spawn(_edgePython(), ['-m', 'edge_tts', '--voice', voice, '--text', text, '--write-media', '-']);
     const chunks = [];
     py.stdout.on('data', (c) => chunks.push(c));
     py.on('close', (code) => {
