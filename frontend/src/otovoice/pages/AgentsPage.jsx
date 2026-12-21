@@ -572,6 +572,19 @@ export default function AgentsPage() {
         {error && (
           <div style={{ ...s.status, ...s.statusDanger }}>{error}</div>
         )}
+        <div style={{ marginBottom: '1.25rem' }}>
+          <ProTemplatesGallery
+            onCloned={async (created) => {
+              await loadAgents();
+              const cid = getAgentId(created?.agent || created);
+              if (cid) {
+                setSelectedId(cid);
+                setIsCreating(false);
+              }
+              showStatus('Pro Template cloned into your agents', 'success');
+            }}
+          />
+        </div>
         <div style={s.row}>
           <div style={s.panel} className="ov-card">
             <div style={s.header}>

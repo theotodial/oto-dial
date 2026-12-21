@@ -202,7 +202,7 @@ describe("OTO Voice Phase 4 — Outbound Campaign Runner, CSV Import, Calling Wi
   });
 });
 
-test('triggerOutboundCallHandler rejects unauthenticated requests with 401', async () => {
+it('triggerOutboundCallHandler rejects unauthenticated requests with 401', async () => {
   const { triggerOutboundCallHandler } = await import('../src/routes/otovoiceWebhooksAndTemplatesRoutes.js');
   let statusCode = null;
   let body = null;
