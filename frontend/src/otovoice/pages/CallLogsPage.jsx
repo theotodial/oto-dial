@@ -1,553 +1,360 @@
-import { useState, useEffect } from 'react';
-import {
-  FileText,
-  Play,
-  Mic,
-  Phone,
-  Clock,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  AudioLines as Audio,
-  Bot,
-  Mail,
-  Code,
-  X,
-  ChevronRight,
-  Loader2,
-} from 'lucide-react';
-import { listCalls, analyzeCall } from '../api';
-import CallQaRubricCard from '../components/CallQaRubricCard';
-import CallLatencyBreakdownCard from '../components/CallLatencyBreakdownCard';
+import { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
+import { PhoneCall, PhoneIncoming, PhoneOutgoing, MonitorSpeaker, Search, Bot, Mail, Code2, Loader2, Sparkles, AudioLines, MessageSquareText, ListChecks, Clock, DollarSign, Play, RefreshCw, Wrench, LayoutGrid } from "lucide-react";
+import { listCalls, analyzeCall } from "../api";
+import CallQaRubricCard from "../components/CallQaRubricCard";
+import CallLatencyBreakdownCard from "../components/CallLatencyBreakdownCard";
+import { PageHero, StatCard, Card, EmptyState, SkeletonRows, Modal, Tabs, StatusBadge, useToasts, errMsg } from "../components/ui";
 
-const MODE_LABELS = {
-  webrtc_test: 'WebRTC Test',
-  phone_outbound: 'Phone Outbound',
-  phone_inbound: 'Phone Inbound',
+const MODES = {
+  webrtc_test: { label: "Browser test", icon: MonitorSpeaker, cls: "ov-badge-info" },
+  phone_outbound: { label: "Outbound", icon: PhoneOutgoing, cls: "ov-badge-neutral" },
+  phone_inbound: { label: "Inbound", icon: PhoneIncoming, cls: "ov-badge-neutral" },
 };
 
-const billedMinutes = (sec) => Math.ceil((sec || 0) / 60);
+const OUTCOME_CLS = { booked: "ov-badge-live", success: "ov-badge-live", completed: "ov-badge-live", positive: "ov-badge-live", transferred: "ov-badge-info", failed: "ov-badge-danger", negative: "ov-badge-danger", voicemail: "ov-badge-warn", no_answer: "ov-badge-warn" };
 
-const costText = (call) => {
-  if (call.mode === 'webrtc_test' || call.costUsd === 0) {
-    return '$0.00 (Free Test)';
-  }
-  return `$${(call.costUsd ?? 0).toFixed(2)}`;
+const durationOf = (c) => Number(c?.rawDurationSeconds ?? c?.durationSeconds ?? 0) || 0;
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const costText = (c) => (c.mode === "webrtc_test" || !c.costUsd ? "Free" : `$${Number(c.costUsd).toFixed(2)}`);
+const turnLatency = (c) => {
+  const v = Number(c?.latency?.totalTurnLatencyMs ?? c?.latency?.totalMs);
+  return Number.isFinite(v) && v > 0 ? v : null;
 };
+const roleLabel = (t) => (t.role === "user" ? "Caller" : t.role === "assistant" || t.role === "agent" ? "Agent" : t.speaker || t.role || "System");
 
-const modeBadgeClass = (mode) => (mode === 'webrtc_test' ? 'ov-badge-info' : 'ov-badge-neutral');
+const DETAIL_TABS = [
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "transcript", label: "Transcript", icon: MessageSquareText },
+  { id: "data", label: "Data & tools", icon: Code2 },
+];
 
-const outcomeBadgeClass = (outcome) => {
-  switch (outcome) {
-    case 'completed':
-      return 'ov-badge-neutral';
-    case 'failed':
-      return 'ov-badge-danger';
-    case 'transferred':
-      return 'ov-badge-warn';
-    default:
-      return 'ov-badge-neutral';
-  }
-};
+function JsonBlock({ value }) {
+  return (
+    <pre className="ov-mono ov-scroll" style={{ fontSize: 12, lineHeight: 1.6, padding: 14, borderRadius: 12, background: "var(--ov-surface-alt)", border: "1px solid var(--ov-border)", maxHeight: 280, overflow: "auto", margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+      {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+    </pre>
+  );
+}
+
+function SectionTitle({ icon: Icon, children }) {
+  return (
+    <div className="flex items-center gap-2" style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 10 }}>
+      <Icon size={15} className="ov-accent" /> {children}
+    </div>
+  );
+}
 
 export default function CallLogsPage() {
+  const navigate = useNavigate();
   const [calls, setCalls] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [selectedCall, setSelectedCall] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [detailTab, setDetailTab] = useState("overview");
   const [analyzingId, setAnalyzingId] = useState(null);
+  const [q, setQ] = useState("");
+  const [modeFilter, setModeFilter] = useState("all");
+  const [toast, toastNode] = useToasts();
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      setCalls(await listCalls());
+    } catch (e) {
+      toast(errMsg(e, "Failed to load calls"), "error");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    listCalls()
-      .then((data) => {
-        if (!cancelled) setCalls(Array.isArray(data) ? data : []);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message || 'Failed to load calls');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    load();
   }, []);
 
   const handleAnalyze = async (id) => {
     setAnalyzingId(id);
     try {
       const res = await analyzeCall(id);
-      setSelectedCall((prev) =>
-        prev && prev._id === id ? { ...prev, ...res, analyzed: true } : prev
-      );
-      const updated = await listCalls();
-      setCalls(Array.isArray(updated) ? updated : []);
-    } catch (err) {
-      alert(err.message || 'Analysis failed');
+      const merged = res?.call || res;
+      setSelected((prev) => (prev && prev._id === id ? { ...prev, ...merged } : prev));
+      setCalls((list) => list.map((c) => (c._id === id ? { ...c, ...merged } : c)));
+      toast("Analysis complete");
+    } catch (e) {
+      toast(errMsg(e, "Analysis failed"), "error");
     } finally {
       setAnalyzingId(null);
     }
   };
 
-  const pageStyle = {
-    backgroundColor: 'var(--ov-bg)',
-    color: 'var(--ov-text)',
-    minHeight: '100vh',
-    padding: '1.5rem',
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return calls.filter((c) => {
+      if (modeFilter !== "all" && c.mode !== modeFilter) return false;
+      if (!needle) return true;
+      return [c._id, c.agentName, c.outcome, c.callerPhone, c.toNumber, c.summary].some((v) => String(v || "").toLowerCase().includes(needle));
+    });
+  }, [calls, q, modeFilter]);
+
+  const totals = useMemo(() => {
+    const secs = calls.reduce((s, c) => s + durationOf(c), 0);
+    const lat = calls.map(turnLatency).filter(Boolean);
+    return {
+      count: calls.length,
+      avgDur: calls.length ? secs / calls.length : 0,
+      cost: calls.reduce((s, c) => s + (Number(c.costUsd) || 0), 0),
+      avgLat: lat.length ? lat.reduce((a, b) => a + b, 0) / lat.length : 0,
+    };
+  }, [calls]);
+
+  const openCall = (c) => {
+    setSelected(c);
+    setDetailTab("overview");
   };
 
-  const mutedStyle = { color: 'var(--ov-text-muted)' };
-  const softStyle = { color: 'var(--ov-text-soft)' };
-  const borderStyle = { borderColor: 'var(--ov-border)' };
-  const surfaceStyle = { backgroundColor: 'var(--ov-surface)' };
-  const surfaceAltStyle = { backgroundColor: 'var(--ov-surface-alt)' };
-  const surfaceHoverStyle = { backgroundColor: 'var(--ov-surface-hover)' };
-
-  if (loading) {
-    return (
-      <div style={pageStyle} className="flex flex-col items-center justify-center gap-2">
-        <Loader2 className="w-5 h-5 animate-spin" style={mutedStyle} />
-        <p style={softStyle}>Loading call logs...</p>
-      </div>
-    );
-  }
+  const transcript = Array.isArray(selected?.transcript) ? selected.transcript : selected?.transcript ? [{ role: "system", text: String(selected.transcript) }] : [];
+  const toolCalls = Array.isArray(selected?.toolCalls) ? selected.toolCalls : [];
+  const email = selected?.emailDraft;
+  const hasEmail = email && (typeof email === "string" ? email.trim() : email.subject || email.body);
 
   return (
-    <div style={pageStyle} className="flex flex-col gap-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>
-            Call Logs
-          </h1>
-          <p className="text-sm" style={softStyle}>
-            OT0 Voice call history and post-call analysis
-          </p>
+    <div className="flex flex-col gap-6">
+      {toastNode}
+      <PageHero art="calls" eyebrow="Conversation intelligence" eyebrowIcon={AudioLines} title="Every call, recorded, transcribed and scored" subtitle="Replay conversations, read transcripts, inspect latency per turn and get AI quality reviews with next-step suggestions." />
+
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 ov-stagger">
+        <StatCard loading={loading} label="Calls" value={totals.count} icon={PhoneCall} glow="#38bdf8" />
+        <StatCard loading={loading} label="Avg duration" value={totals.avgDur} format={(v) => fmtDur(v)} icon={Clock} glow="#a78bfa" />
+        <StatCard loading={loading} label="Avg turn latency" value={totals.avgLat} format={(v) => (v ? `${Math.round(v)} ms` : "—")} icon={AudioLines} glow="#34d399" />
+        <StatCard loading={loading} label="Total cost" value={totals.cost} format={(v) => `$${v.toFixed(2)}`} icon={DollarSign} glow="#fbbf24" />
+      </div>
+
+      <Card
+        title="Call history"
+        subtitle={`${filtered.length} of ${calls.length} calls`}
+        icon={PhoneCall}
+        actions={
+          <button type="button" className="ov-icon-btn" onClick={load} aria-label="Refresh">
+            <RefreshCw className={loading ? "ov-spin" : ""} />
+          </button>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-3" style={{ marginBottom: 14 }}>
+          <div className="relative flex-1" style={{ minWidth: 220 }}>
+            <Search size={16} className="ov-text-muted" style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)" }} />
+            <input className="ov-input" style={{ paddingLeft: 36 }} placeholder="Search agent, number, outcome or summary…" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="ov-segmented">
+            {[["all", "All"], ["webrtc_test", "Tests"], ["phone_inbound", "Inbound"], ["phone_outbound", "Outbound"]].map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={modeFilter === id} onClick={() => setModeFilter(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        {error && (
-          <div
-            className="flex items-center gap-2 px-4 py-3 rounded"
-            style={{
-              backgroundColor: 'var(--ov-danger-bg)',
-              border: '1px solid var(--ov-border)',
-              color: 'var(--ov-danger-text)',
-            }}
-          >
-            <AlertTriangle className="w-4 h-4" style={mutedStyle} />
-            {error}
+
+        {loading ? (
+          <SkeletonRows rows={6} />
+        ) : calls.length === 0 ? (
+          <EmptyState
+            icon={PhoneCall}
+            title="No calls yet"
+            text="Run a voice or text test in the Test Lab and the conversation will show up here with transcript and analytics."
+            action={
+              <button type="button" className="ov-btn-primary" onClick={() => navigate("/otovoice/test-lab")}>
+                <Play /> Open Test Lab
+              </button>
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState icon={Search} title="No matching calls" text="Try a different search or filter." />
+        ) : (
+          <div className="ov-table-wrap">
+            <table className="ov-table">
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Type</th>
+                  <th>Duration</th>
+                  <th>Latency</th>
+                  <th>Outcome</th>
+                  <th>Cost</th>
+                  <th>When</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((c) => {
+                  const M = MODES[c.mode] || { label: c.mode, icon: PhoneCall, cls: "ov-badge-neutral" };
+                  const MIcon = M.icon;
+                  const lat = turnLatency(c);
+                  const secs = durationOf(c);
+                  return (
+                    <tr key={c._id} className="ov-row-click" onClick={() => openCall(c)}>
+                      <td>
+                        <div className="flex items-center gap-3">
+                          <span className="ov-icon-tile" style={{ width: 32, height: 32 }}>
+                            <Bot size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div style={{ fontWeight: 600 }}>{c.agentName || "Unknown agent"}</div>
+                            <div className="ov-text-muted ov-mono" style={{ fontSize: 11 }}>{c.callerPhone || c.toNumber || `…${String(c._id).slice(-8)}`}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={M.cls}>
+                          <MIcon size={12} /> {M.label}
+                        </span>
+                      </td>
+                      <td className="ov-mono">
+                        {fmtDur(secs)}
+                        <div className="ov-text-muted" style={{ fontSize: 11 }}>{Math.ceil(secs / 60)} billed min</div>
+                      </td>
+                      <td className="ov-mono">{lat ? <span style={{ color: lat < 900 ? "var(--ov-success-text)" : lat < 1600 ? "var(--ov-text)" : "var(--ov-warn-text)" }}>{Math.round(lat)} ms</span> : "—"}</td>
+                      <td>
+                        <span className={OUTCOME_CLS[String(c.outcome).toLowerCase()] || "ov-badge-neutral"} style={{ textTransform: "capitalize" }}>{c.outcome || "—"}</span>
+                      </td>
+                      <td className="ov-mono">{costText(c)}</td>
+                      <td className="ov-text-muted" style={{ whiteSpace: "nowrap" }}>{c.startedAt ? new Date(c.startedAt).toLocaleString() : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
-      </div>
+      </Card>
 
-      <div className="ov-card w-full overflow-hidden" style={{ border: '1px solid var(--ov-border)' }}>
-        <table className="ov-table w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b" style={{ borderColor: 'var(--ov-border)', backgroundColor: 'var(--ov-surface-alt)' }}>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Call ID
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Agent
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Mode
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Duration
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Cost
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Latency (STT/TTFT/TTS)
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase" style={mutedStyle}>
-                Outcome
-              </th>
-              <th className="px-6 py-3 text-xs font-semibold uppercase text-right" style={mutedStyle}>
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y" style={{ borderColor: 'var(--ov-border)' }}>
-            {(Array.isArray(calls) ? calls : []).map((call) => (
-              <tr
-                key={call._id}
-                className="cursor-pointer transition-colors"
-                style={surfaceHoverStyle}
-                onClick={() => setSelectedCall(call)}
-              >
-                <td className="px-6 py-4 font-mono text-sm" style={{ color: 'var(--ov-text)' }}>
-                  {call._id}
-                </td>
-                <td className="px-6 py-4 text-sm" style={{ color: 'var(--ov-text)' }}>
-                  {call.agentName || 'Unknown Agent'}
-                </td>
-                <td className="px-6 py-4">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border ${modeBadgeClass(call.mode)}`}
-                    style={borderStyle}
-                  >
-                    {call.mode === 'phone_outbound' ? (
-                      <Phone className="w-3 h-3" style={mutedStyle} />
-                    ) : call.mode === 'phone_inbound' ? (
-                      <Mic className="w-3 h-3" style={mutedStyle} />
+      <Modal
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected?.agentName || "Call detail"}
+        subtitle={selected ? `${MODES[selected.mode]?.label || selected.mode} · ${fmtDur(durationOf(selected))} · ${costText(selected)} · ${selected.startedAt ? new Date(selected.startedAt).toLocaleString() : ""}` : ""}
+        actions={
+          selected && (
+            <button type="button" onClick={() => handleAnalyze(selected._id)} disabled={analyzingId === selected._id} className="ov-btn-primary ov-btn-sm">
+              {analyzingId === selected._id ? <Loader2 className="ov-spin" /> : <Sparkles />}
+              {analyzingId === selected._id ? "Analyzing…" : "Run AI analysis"}
+            </button>
+          )
+        }
+      >
+        {selected && (
+          <div className="flex flex-col gap-5">
+            <Tabs tabs={DETAIL_TABS.map((t) => (t.id === "transcript" ? { ...t, count: transcript.length } : t.id === "data" ? { ...t, count: toolCalls.length } : t))} value={detailTab} onChange={setDetailTab} />
+
+            <div key={detailTab} className="ov-animate-in flex flex-col gap-5">
+              {detailTab === "overview" && (
+                <>
+                  <div className="ov-card-alt" style={{ padding: 16 }}>
+                    <SectionTitle icon={AudioLines}>Recording</SectionTitle>
+                    {selected.audioUrl ? (
+                      <audio controls className="w-full" src={selected.audioUrl} />
                     ) : (
-                      <Play className="w-3 h-3" style={mutedStyle} />
+                      <div className="flex items-center gap-3 ov-text-muted" style={{ fontSize: 13 }}>
+                        <span className="ov-wave idle">{[0, 1, 2, 3, 4].map((i) => <span key={i} />)}</span>
+                        No recording stored for this call.
+                      </div>
                     )}
-                    {MODE_LABELS[call.mode] || call.mode}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-sm font-mono" style={{ color: 'var(--ov-text)' }}>
-                  <div>{call.durationSeconds}s</div>
-                  <div className="text-xs" style={mutedStyle}>
-                    Billed: {billedMinutes(call.durationSeconds)} min
                   </div>
-                </td>
-                <td className="px-6 py-4 text-sm font-mono" style={{ color: 'var(--ov-text)' }}>
-                  {costText(call)}
-                </td>
-                <td className="px-6 py-4 text-sm font-mono" style={{ color: 'var(--ov-text)' }}>
-                  STT {call.latency?.sttMs ?? '-'}ms / TTFT {call.latency?.ttftMs ?? '-'}ms / TTS{' '}
-                  {call.latency?.ttsMs ?? '-'}ms
-                </td>
-                <td className="px-6 py-4">
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium ${outcomeBadgeClass(call.outcome)}`}
-                  >
-                    {call.outcome === 'completed' ? (
-                      <CheckCircle className="w-3 h-3" style={mutedStyle} />
-                    ) : call.outcome === 'failed' ? (
-                      <XCircle className="w-3 h-3" style={mutedStyle} />
-                    ) : (
-                      <ChevronRight className="w-3 h-3" style={mutedStyle} />
+
+                  <div className="ov-card-alt" style={{ padding: 16 }}>
+                    <SectionTitle icon={Sparkles}>AI summary</SectionTitle>
+                    {selected.summary ? <p style={{ fontSize: 13.5, lineHeight: 1.65 }}>{selected.summary}</p> : <p className="ov-text-muted" style={{ fontSize: 13 }}>No summary yet. Run AI analysis to generate one.</p>}
+                    {Array.isArray(selected.actionItems) && selected.actionItems.length > 0 && (
+                      <div style={{ marginTop: 14 }}>
+                        <SectionTitle icon={ListChecks}>Action items</SectionTitle>
+                        <ul className="flex flex-col gap-2">
+                          {selected.actionItems.map((item, i) => (
+                            <li key={i} className="flex items-start gap-2" style={{ fontSize: 13.5 }}>
+                              <span style={{ width: 6, height: 6, borderRadius: 999, background: "var(--ov-accent)", marginTop: 7, flexShrink: 0 }} />
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
-                    {call.outcome || '—'}
-                  </span>
-                </td>
-                <td className="px-6 py-4 text-right">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedCall(call);
-                    }}
-                    className="ov-btn-ghost text-xs"
-                    style={{ color: 'var(--ov-accent)' }}
-                  >
-                    View
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {calls.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-6 py-12 text-center" style={softStyle}>
-                  No AI calls yet. Run a WebRTC or text test in Test Lab to see call logs here.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {selectedCall && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-8">
-          <div
-            className="absolute inset-0"
-            onClick={() => setSelectedCall(null)}
-            style={{
-              backgroundColor: 'rgba(0, 0, 0, 0.45)',
-              backdropFilter: 'blur(6px)',
-            }}
-          />
-          <div
-            className="relative w-full max-w-4xl max-h-[90vh] ov-card flex flex-col overflow-hidden"
-            style={{
-              border: '1px solid var(--ov-border)',
-              backgroundColor: 'var(--ov-surface)',
-              color: 'var(--ov-text)',
-            }}
-          >
-            <div
-              className="flex items-center justify-between px-6 py-4 border-b"
-              style={{
-                borderColor: 'var(--ov-border)',
-                backgroundColor: 'var(--ov-surface-alt)',
-              }}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-lg flex items-center justify-center"
-                  style={{
-                    backgroundColor: 'var(--ov-accent-bg)',
-                    color: 'var(--ov-accent)',
-                  }}
-                >
-                  <FileText className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold" style={{ color: 'var(--ov-text)' }}>
-                    Call Detail: {selectedCall._id}
-                  </h2>
-                  <p className="text-sm" style={softStyle}>
-                    {selectedCall.agentName || 'Unknown Agent'} •{' '}
-                    {MODE_LABELS[selectedCall.mode] || selectedCall.mode} •{' '}
-                    {costText(selectedCall)}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedCall(null)}
-                className="ov-btn-ghost p-2"
-                style={{ color: 'var(--ov-text-muted)' }}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto">
-              {/* Opus Audio */}
-              <div className="mb-6 p-4 rounded-lg border" style={{ borderColor: 'var(--ov-border)', backgroundColor: 'var(--ov-surface-alt)' }}>
-                <div className="flex items-center gap-3 mb-3">
-                  <Audio className="w-5 h-5" style={mutedStyle} />
-                  <span className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-                    Opus Audio Playback
-                  </span>
-                </div>
-                {selectedCall.audioUrl ? (
-                  <audio controls className="w-full" src={selectedCall.audioUrl} />
-                ) : (
-                  <div
-                    className="flex items-center justify-center h-24 rounded border-2 border-dashed text-sm"
-                    style={{
-                      borderColor: 'var(--ov-border)',
-                      backgroundColor: 'var(--ov-surface)',
-                      color: 'var(--ov-text-muted)',
-                    }}
-                  >
-                    No Opus audio available for this call
                   </div>
-                )}
-              </div>
 
-              {/* Per-Turn Latency Breakdown */}
-              <div className="mb-6">
-                <CallLatencyBreakdownCard latency={selectedCall.latency} turnLatencies={selectedCall.turnLatencies} />
-              </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <CallQaRubricCard qaResult={selected.qaResult} />
+                    <CallLatencyBreakdownCard latency={selected.latency} turnLatencies={selected.turnLatencies} />
+                  </div>
 
-              {/* AI QA Rubric */}
-              <div className="mb-6">
-                <CallQaRubricCard qaResult={selectedCall.qaResult} />
-              </div>
-
-              {/* Transcript */}
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <FileText className="w-4 h-4" style={mutedStyle} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-                    Transcript
-                  </h3>
-                </div>
-                <div
-                  className="rounded-lg border p-3 text-sm max-h-64 overflow-y-auto space-y-2"
-                  style={{
-                    borderColor: 'var(--ov-border)',
-                    backgroundColor: 'var(--ov-surface)',
-                    color: 'var(--ov-text)',
-                  }}
-                >
-                  {(() => {
-                    const items = Array.isArray(selectedCall.transcript)
-                      ? selectedCall.transcript
-                      : selectedCall.transcript
-                        ? [{ speaker: 'System', text: String(selectedCall.transcript) }]
-                        : [];
-                    return items.length > 0 ? (
-                      items.map((t, i) => (
-                        <div key={i} className="flex gap-2">
-                          <span className="w-16 text-xs font-mono" style={mutedStyle}>
-                            {t.speaker || (t.role === 'user' ? 'Caller' : t.role === 'assistant' ? 'Agent' : t.role) || 'Agent'}:
-                          </span>
-                          <p>{t.text}</p>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-xs italic" style={mutedStyle}>
-                        No transcript available.
-                      </p>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              {/* Tool Calls */}
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Code className="w-4 h-4" style={mutedStyle} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-                    Tool Calls
-                  </h3>
-                </div>
-                <div
-                  className="rounded-lg border p-3 text-xs font-mono overflow-auto max-h-48"
-                  style={{
-                    borderColor: 'var(--ov-border)',
-                    backgroundColor: 'var(--ov-surface-alt)',
-                    color: 'var(--ov-text-muted)',
-                  }}
-                >
-                  {(() => {
-                    const tc = Array.isArray(selectedCall.toolCalls) ? selectedCall.toolCalls : [];
-                    return tc.length > 0 ? (
-                      tc.map((toolCall, i) => (
-                        <div key={i} className="mb-2">
-                          <div className="mb-1" style={{ color: 'var(--ov-text)' }}>
-                            {toolCall.name || 'tool'}
+                  {hasEmail && (
+                    <div className="ov-card-alt" style={{ padding: 16 }}>
+                      <SectionTitle icon={Mail}>Follow-up email draft</SectionTitle>
+                      {typeof email === "string" ? (
+                        <p style={{ fontSize: 13.5, whiteSpace: "pre-wrap" }}>{email}</p>
+                      ) : (
+                        <div style={{ borderRadius: 12, border: "1px solid var(--ov-border)", background: "var(--ov-surface)", overflow: "hidden" }}>
+                          <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--ov-border)", fontSize: 12.5 }}>
+                            {email.to && (
+                              <div>
+                                <span className="ov-text-muted">To:</span> {email.to}
+                              </div>
+                            )}
+                            <div style={{ fontWeight: 700 }}>
+                              <span className="ov-text-muted" style={{ fontWeight: 400 }}>Subject:</span> {email.subject || "(no subject)"}
+                            </div>
                           </div>
-                          <div>{JSON.stringify(toolCall.arguments ?? {}, null, 2)}</div>
+                          <p style={{ padding: 14, fontSize: 13.5, whiteSpace: "pre-wrap", lineHeight: 1.65 }}>{email.body}</p>
                         </div>
-                      ))
-                    ) : (
-                      <p className="text-xs italic" style={mutedStyle}>
-                        No tool calls recorded.
-                      </p>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              {/* Nemotron Summary */}
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Bot className="w-4 h-4" style={mutedStyle} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-                    Nemotron Post-Call Summary
-                  </h3>
-                </div>
-                <div
-                  className="rounded-lg border p-4 text-sm"
-                  style={{
-                    borderColor: 'var(--ov-border)',
-                    backgroundColor: 'var(--ov-surface)',
-                    color: 'var(--ov-text)',
-                  }}
-                >
-                  {selectedCall.summary ? (
-                    <p>{selectedCall.summary}</p>
-                  ) : (
-                    <p className="text-xs italic" style={mutedStyle}>
-                      No summary available. Run analysis below.
-                    </p>
+                      )}
+                    </div>
                   )}
-                </div>
-              </div>
-
-              {/* Outcome JSON */}
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Code className="w-4 h-4" style={mutedStyle} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-                    Outcome JSON
-                  </h3>
-                </div>
-                <div
-                  className="rounded-lg border p-3 text-xs font-mono overflow-auto max-h-48"
-                  style={{
-                    borderColor: 'var(--ov-border)',
-                    backgroundColor: 'var(--ov-surface-alt)',
-                    color: 'var(--ov-text-muted)',
-                  }}
-                >
-                  {selectedCall.outcomeJson !== undefined && selectedCall.outcomeJson !== null ? (
-                    <pre style={{ color: 'var(--ov-text)' }}>
-                      {typeof selectedCall.outcomeJson === 'string'
-                        ? selectedCall.outcomeJson
-                        : JSON.stringify(selectedCall.outcomeJson, null, 2)}
-                    </pre>
-                  ) : (
-                    <p className="text-xs italic" style={mutedStyle}>
-                      No outcome JSON available.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Items */}
-              {Array.isArray(selectedCall.actionItems) && selectedCall.actionItems.length > 0 && (
-                <div className="mb-6">
-                  <h3 className="font-semibold mb-2" style={{ color: 'var(--ov-text)' }}>
-                    Action Items
-                  </h3>
-                  <ul
-                    className="list-disc pl-5 space-y-1 text-sm rounded-lg p-3"
-                    style={{
-                      border: '1px solid var(--ov-border)',
-                      backgroundColor: 'var(--ov-surface-alt)',
-                      color: 'var(--ov-text)',
-                    }}
-                  >
-                    {selectedCall.actionItems.map((item, idx) => (
-                      <li key={idx}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
+                </>
               )}
 
-              {/* Email Draft */}
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-3">
-                  <Mail className="w-4 h-4" style={mutedStyle} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-                    Email Draft
-                  </h3>
-                </div>
-                <div
-                  className="rounded-lg border p-4 text-sm"
-                  style={{
-                    borderColor: 'var(--ov-border)',
-                    backgroundColor: 'var(--ov-surface)',
-                    color: 'var(--ov-text)',
-                  }}
-                >
-                  {selectedCall.emailDraft ? (
-                    typeof selectedCall.emailDraft === 'string' ? (
-                      <p>{selectedCall.emailDraft}</p>
-                    ) : (
-                      <pre>{JSON.stringify(selectedCall.emailDraft, null, 2)}</pre>
-                    )
-                  ) : (
-                    <p className="text-xs italic" style={mutedStyle}>
-                      No email draft available.
-                    </p>
-                  )}
-                </div>
-              </div>
+              {detailTab === "transcript" &&
+                (transcript.length === 0 ? (
+                  <EmptyState icon={MessageSquareText} title="No transcript" text="This call has no recorded turns." />
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {transcript.map((t, i) => {
+                      const isUser = t.role === "user";
+                      return (
+                        <div key={i} className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
+                          <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 600, margin: "0 6px 4px" }}>
+                            {roleLabel(t)}
+                            {t.ts ? ` · ${new Date(t.ts).toLocaleTimeString()}` : ""}
+                          </span>
+                          <div className={`ov-chat-bubble ${isUser ? "user" : "agent"}`} style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>{t.text}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
 
-              {/* Run Analysis */}
-              <div className="pt-4 flex items-center gap-3">
-                <button
-                  onClick={() => handleAnalyze(selectedCall._id)}
-                  disabled={analyzingId === selectedCall._id}
-                  className="ov-btn-primary"
-                >
-                  {analyzingId === selectedCall._id ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Analyzing...
-                    </>
-                  ) : (
-                    <>
-                      <Bot className="w-4 h-4" /> Run Nemotron Analysis
-                    </>
-                  )}
-                </button>
-                <p className="text-xs ml-auto" style={mutedStyle}>
-                  Re-runs post-call analysis for this record.
-                </p>
-              </div>
+              {detailTab === "data" && (
+                <>
+                  <div>
+                    <SectionTitle icon={Wrench}>Tool calls</SectionTitle>
+                    {toolCalls.length === 0 ? (
+                      <p className="ov-text-muted" style={{ fontSize: 13 }}>No tools were called.</p>
+                    ) : (
+                      <div className="flex flex-col gap-3">
+                        {toolCalls.map((tc, i) => (
+                          <div key={i} className="ov-card-alt" style={{ padding: 14 }}>
+                            <div className="flex items-center justify-between gap-2" style={{ marginBottom: 8 }}>
+                              <span className="ov-mono" style={{ fontWeight: 700, fontSize: 13 }}>{tc.name || "tool"}</span>
+                              {tc.mode && <span className="ov-badge-neutral">{tc.mode}</span>}
+                            </div>
+                            <JsonBlock value={{ args: tc.args ?? tc.arguments ?? {}, result: tc.result }} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <SectionTitle icon={Code2}>Outcome JSON</SectionTitle>
+                    {selected.outcomeJson != null ? <JsonBlock value={selected.outcomeJson} /> : <p className="ov-text-muted" style={{ fontSize: 13 }}>No structured outcome extracted.</p>}
+                  </div>
+                </>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

@@ -14,9 +14,12 @@ const OtoVoiceAgentSchema = new Schema(
       default: "appointment_setter",
     },
     firstMessage: { type: String, default: "" },
-    voice: { type: String, default: "en-US-AriaNeural" },
+    voice: { type: String, default: "en-US-JennyNeural" },
+    speechRate: { type: Number, default: 4 },
+    speechPitch: { type: Number, default: 0 },
     systemPrompt: { type: String, default: "" },
     variables: [{ type: String }],
+    variableDefaults: { type: Schema.Types.Mixed, default: {} },
     tools: {
       calendar: { type: Boolean, default: true },
       email: { type: Boolean, default: true },
@@ -32,7 +35,8 @@ const OtoVoiceAgentSchema = new Schema(
     bargeIn: { type: Boolean, default: true },
     maxDurationMinutes: { type: Number, default: 5 },
     amdEnabled: { type: Boolean, default: false },
-    comfortNoise: { type: Boolean, default: false },
+    comfortNoise: { type: Boolean, default: true },
+    comfortNoiseDb: { type: Number, default: -38 },
     active: { type: Boolean, default: true },
     mode: { type: String, enum: ["single_prompt", "conversation_flow"], default: "single_prompt" },
     guardrails: {

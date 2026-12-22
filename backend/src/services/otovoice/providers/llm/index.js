@@ -78,6 +78,7 @@ export async function generateReply(messages, tools = [], opts = {}) {
 
     const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
     const body = { model, messages, temperature: opts.temperature ?? 0.7, stream: false };
+    if (provider === 'groq_gpt_oss_20b') body.reasoning_effort = opts.reasoningEffort || 'low';
     if (tools && tools.length) {
       body.tools = tools;
       body.tool_choice = 'auto';

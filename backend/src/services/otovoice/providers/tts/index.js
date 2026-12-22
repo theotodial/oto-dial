@@ -1,10 +1,14 @@
 import { execSync } from 'child_process';
 import { existsSync } from 'fs';
+import { fileURLToPath } from 'url';
+import path from 'path';
+import { prepareTextForTts } from '../../speech/shaping.js';
 
 export const VOICE_CATALOG = [
-  { id: 'en-US-AriaNeural', name: 'Aria', label: 'Aria (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Female', accent: 'United States', provider: 'edge_tts' },
-  { id: 'en-US-GuyNeural', name: 'Guy', label: 'Guy (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
-  { id: 'en-US-JennyNeural', name: 'Jenny', label: 'Jenny (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Female', accent: 'United States', provider: 'edge_tts' },
+  { id: 'en-US-AriaNeural', name: 'Aria', label: 'Aria (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Female', accent: 'United States', provider: 'edge_tts', natural: true },
+  { id: 'en-US-GuyNeural', name: 'Guy', label: 'Guy (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Male', accent: 'United States', provider: 'edge_tts', natural: true },
+  { id: 'en-US-JennyNeural', name: 'Jenny', label: 'Jenny (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Female', accent: 'United States', provider: 'edge_tts', natural: true },
+  { id: 'en-US-DavisNeural', name: 'Davis', label: 'Davis (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Male', accent: 'United States', provider: 'edge_tts', natural: true },
   { id: 'en-US-AndrewNeural', name: 'Andrew', label: 'Andrew (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
   { id: 'en-US-EmmaNeural', name: 'Emma', label: 'Emma (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Female', accent: 'United States', provider: 'edge_tts' },
   { id: 'en-US-BrianNeural', name: 'Brian', label: 'Brian (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
@@ -12,10 +16,17 @@ export const VOICE_CATALOG = [
   { id: 'en-US-ChristopherNeural', name: 'Christopher', label: 'Christopher (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
   { id: 'en-US-MichelleNeural', name: 'Michelle', label: 'Michelle (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Female', accent: 'United States', provider: 'edge_tts' },
   { id: 'en-US-EricNeural', name: 'Eric', label: 'Eric (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
-  { id: 'en-US-RogerNeural', name: 'Roger', label: 'Roger (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
+  { id: 'en-US-RogerNeural', name: 'Roger', label: 'Roger (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Male', accent: 'United States', provider: 'edge_tts', natural: true },
   { id: 'en-US-SteffanNeural', name: 'Steffan', label: 'Steffan (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'English', gender: 'Male', accent: 'United States', provider: 'edge_tts' },
   { id: 'en-GB-SoniaNeural', name: 'Sonia', label: 'Sonia (UK, Female)', lang: 'en-GB', language: 'en-GB', languageName: 'English', gender: 'Female', accent: 'United Kingdom', provider: 'edge_tts' },
-  { id: 'en-GB-RyanNeural', name: 'Ryan', label: 'Ryan (UK, Male)', lang: 'en-GB', language: 'en-GB', languageName: 'English', gender: 'Male', accent: 'United Kingdom', provider: 'edge_tts' },
+  { id: 'en-GB-RyanNeural', name: 'Ryan', label: 'Ryan (UK, Male)', lang: 'en-GB', language: 'en-GB', languageName: 'Natural phone voices', gender: 'Male', accent: 'United Kingdom', provider: 'edge_tts', natural: true },
+  { id: 'af_bella', name: 'Bella', label: 'Bella (Kokoro, Female)', lang: 'en-US', language: 'en-US', languageName: 'Kokoro high-warmth', gender: 'Female', accent: 'United States', provider: 'kokoro_local' },
+  { id: 'af_heart', name: 'Heart', label: 'Heart (Kokoro, Female)', lang: 'en-US', language: 'en-US', languageName: 'Kokoro high-warmth', gender: 'Female', accent: 'United States', provider: 'kokoro_local' },
+  { id: 'am_michael', name: 'Michael', label: 'Michael (Kokoro, Male)', lang: 'en-US', language: 'en-US', languageName: 'Kokoro high-warmth', gender: 'Male', accent: 'United States', provider: 'kokoro_local' },
+  { id: 'bm_george', name: 'George', label: 'George (Kokoro, Male)', lang: 'en-GB', language: 'en-GB', languageName: 'Kokoro high-warmth', gender: 'Male', accent: 'United Kingdom', provider: 'kokoro_local' },
+  { id: 'en-US-Chirp3-HD-Aoede', name: 'Aoede', label: 'Aoede (Chirp 3 HD, Female)', lang: 'en-US', language: 'en-US', languageName: 'Google Chirp 3 HD', gender: 'Female', accent: 'United States', provider: 'google_chirp3_hd' },
+  { id: 'en-US-Chirp3-HD-Charon', name: 'Charon', label: 'Charon (Chirp 3 HD, Male)', lang: 'en-US', language: 'en-US', languageName: 'Google Chirp 3 HD', gender: 'Male', accent: 'United States', provider: 'google_chirp3_hd' },
+  { id: 'en-US-Chirp3-HD-Kore', name: 'Kore', label: 'Kore (Chirp 3 HD, Female)', lang: 'en-US', language: 'en-US', languageName: 'Google Chirp 3 HD', gender: 'Female', accent: 'United States', provider: 'google_chirp3_hd' },
   { id: 'en-GB-LibbyNeural', name: 'Libby', label: 'Libby (UK, Female)', lang: 'en-GB', language: 'en-GB', languageName: 'English', gender: 'Female', accent: 'United Kingdom', provider: 'edge_tts' },
   { id: 'en-GB-ThomasNeural', name: 'Thomas', label: 'Thomas (UK, Male)', lang: 'en-GB', language: 'en-GB', languageName: 'English', gender: 'Male', accent: 'United Kingdom', provider: 'edge_tts' },
   { id: 'en-GB-MaisieNeural', name: 'Maisie', label: 'Maisie (UK, Female)', lang: 'en-GB', language: 'en-GB', languageName: 'English', gender: 'Female', accent: 'United Kingdom', provider: 'edge_tts' },
@@ -67,9 +78,11 @@ export const VOICE_CATALOG = [
 ];
 
 const VOICE_IDS = new Set(VOICE_CATALOG.map((v) => v.id));
+const VOICE_BY_ID = new Map(VOICE_CATALOG.map((v) => [v.id, v]));
 
 export function getVoiceCatalog() {
-  return VOICE_CATALOG;
+  const rank = (v) => (v.natural ? 0 : v.provider === 'kokoro_local' ? 1 : v.provider === 'google_chirp3_hd' ? 2 : 3);
+  return [...VOICE_CATALOG].sort((a, b) => rank(a) - rank(b));
 }
 
 export function isKnownVoice(id) {
@@ -77,56 +90,208 @@ export function isKnownVoice(id) {
 }
 
 
-// Prefer the isolated edge-tts venv on the VPS (/opt/otovoice-edge-tts); fall back to system python3.
+// Prefer the isolated edge-tts venv on the VPS (/opt/otovoice-edge-tts); fall back to system python.
 const EDGE_TTS_VENV_PYTHON = process.env.OTOVOICE_EDGE_TTS_PYTHON || '/opt/otovoice-edge-tts/bin/python';
+const EDGE_SPEAK_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'edge_speak.py');
+
 function _edgePython() {
-  return existsSync(EDGE_TTS_VENV_PYTHON) ? EDGE_TTS_VENV_PYTHON : 'python3';
+  if (process.env.OTOVOICE_EDGE_TTS_PYTHON && existsSync(process.env.OTOVOICE_EDGE_TTS_PYTHON)) {
+    return process.env.OTOVOICE_EDGE_TTS_PYTHON;
+  }
+  if (existsSync(EDGE_TTS_VENV_PYTHON)) return EDGE_TTS_VENV_PYTHON;
+  return process.platform === 'win32' ? 'python' : 'python3';
 }
 
 function _cliAvailable(cmd) {
-  if (cmd === 'python3' && existsSync(EDGE_TTS_VENV_PYTHON)) return true;
-  try { execSync(`command -v ${cmd}`, { stdio: 'ignore' }); return true; } catch { return false; }
+  if (existsSync(EDGE_TTS_VENV_PYTHON)) return true;
+  try {
+    execSync(process.platform === 'win32' ? `where ${cmd}` : `command -v ${cmd}`, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-async function _edgeTts(text, voice) {
-  if (!_cliAvailable('python3')) throw new Error('python3 not found');
+export function clampSpeechRate(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 4;
+  return Math.max(-10, Math.min(15, Math.round(n)));
+}
+
+export function clampSpeechPitch(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-8, Math.min(8, Math.round(n)));
+}
+
+export function formatEdgeRate(pct) {
+  const n = clampSpeechRate(pct);
+  return `${n >= 0 ? '+' : ''}${n}%`;
+}
+
+export function formatEdgePitch(hz) {
+  const n = clampSpeechPitch(hz);
+  return `${n >= 0 ? '+' : ''}${n}Hz`;
+}
+
+export function providerForVoice(voice, fallback = 'edge_tts') {
+  const entry = VOICE_BY_ID.get(voice);
+  if (entry?.provider) return entry.provider;
+  if (String(voice || '').includes('Chirp3-HD')) return 'google_chirp3_hd';
+  if (/^(af|am|bf|bm)_/.test(String(voice || ''))) return 'kokoro_local';
+  return fallback || 'edge_tts';
+}
+
+export function defaultVoiceForProvider(provider) {
+  if (provider === 'kokoro_local') return 'af_heart';
+  if (provider === 'google_chirp3_hd') return 'en-US-Chirp3-HD-Aoede';
+  return 'en-US-JennyNeural';
+}
+
+async function _spawnPython(args, stdinText, signal) {
   const { spawn } = await import('child_process');
+  const py = _edgePython();
+  if (!_cliAvailable(py) && py !== 'python' && py !== 'python3') throw new Error('python not found');
+  if (signal?.aborted) throw new Error('edge_tts aborted');
   return new Promise((resolve, reject) => {
-    const py = spawn(_edgePython(), ['-m', 'edge_tts', '--voice', voice, '--text', text, '--write-media', '-']);
+    const child = spawn(py, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks = [];
-    py.stdout.on('data', (c) => chunks.push(c));
-    py.on('close', (code) => {
-      if (code !== 0) return reject(new Error(`edge_tts exited ${code}`));
+    const errChunks = [];
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      reject(new Error('edge_tts timed out'));
+    }, 45000);
+    const onAbort = () => {
+      try { child.kill(); } catch {}
+      reject(new Error('edge_tts aborted'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (c) => chunks.push(c));
+    child.stderr.on('data', (c) => errChunks.push(c));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) return reject(new Error('edge_tts aborted'));
+      if (code !== 0) return reject(new Error(Buffer.concat(errChunks).toString().trim() || `edge_tts exited ${code}`));
       resolve(Buffer.concat(chunks));
     });
-    py.on('error', reject);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      reject(err);
+    });
+    if (stdinText != null) child.stdin.end(stdinText);
+    else child.stdin.end();
   });
+}
+
+async function _edgeTts(text, voice, opts = {}) {
+  const rate = formatEdgeRate(opts.rate ?? 4);
+  const pitch = formatEdgePitch(opts.pitch ?? 0);
+  const payload = JSON.stringify({ text, voice, rate, pitch });
+  try {
+    const audio = await _spawnPython([EDGE_SPEAK_SCRIPT], payload, opts.signal);
+    if (audio.length > 200) return audio;
+  } catch (err) {
+    if (opts.signal?.aborted || /aborted/i.test(err?.message || '')) throw err;
+    // Fall through to the CLI, which still applies rate and pitch.
+  }
+  const plain = String(text).replace(/\[\[pause:\d+\]\]/g, '...');
+  return _spawnPython(['-m', 'edge_tts', '--voice', voice, '--rate', rate, '--pitch', pitch, '--text', plain, '--write-media', '-'], null, opts.signal);
+}
+
+async function _kokoroTts(text, voice, opts = {}) {
+  const base = (process.env.KOKORO_TTS_URL || 'http://127.0.0.1:8880').replace(/\/$/, '');
+  const speed = 1 + clampSpeechRate(opts.rate ?? 4) / 100;
+  const res = await fetch(`${base}/v1/audio/speech`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'kokoro',
+      input: String(text).replace(/\[\[pause:\d+\]\]/g, '...'),
+      voice: voice || 'af_heart',
+      response_format: 'mp3',
+      speed,
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Kokoro HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function _chirpTts(text, voice, opts = {}) {
+  const apiKey = opts.apiKey || process.env.GOOGLE_TTS_API_KEY;
+  if (!apiKey) throw new Error('GOOGLE_TTS_API_KEY is not set');
+  const speakingRate = 1 + clampSpeechRate(opts.rate ?? 4) / 100;
+  const res = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      input: { ssml: `<speak>${String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\[\[pause:(\d+)\]\]/g, (_, ms) => `<break time="${ms}ms"/>`)}</speak>` },
+      voice: { languageCode: String(voice || 'en-US').slice(0, 5), name: voice || 'en-US-Chirp3-HD-Aoede' },
+      audioConfig: { audioEncoding: 'MP3', speakingRate },
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Chirp HTTP ${res.status}`);
+  const json = await res.json();
+  if (!json.audioContent) throw new Error('Chirp returned no audio');
+  return Buffer.from(json.audioContent, 'base64');
 }
 
 export async function synthesizeStream(text, voice = 'en-US-AriaNeural', opts = {}) {
   const start = Date.now();
-  const provider = opts.provider || 'edge_tts';
+  const chosenVoice = voice || defaultVoiceForProvider(opts.provider);
+  const provider = opts.provider && opts.provider !== 'edge_tts' && !VOICE_BY_ID.get(chosenVoice)
+    ? opts.provider
+    : providerForVoice(chosenVoice, opts.provider || 'edge_tts');
+  const spoken = opts.rawText ? String(text || '') : prepareTextForTts(text, { humanize: opts.humanize !== false, maxSentences: opts.maxSentences });
   let mock = false;
   let warning = '';
   let audioBase64 = null;
   let mimeType = 'audio/mpeg';
   let useBrowserSpeech = false;
 
+  const edgeFallback = async (reason) => {
+    try {
+      const audio = await _edgeTts(spoken, chosenVoice.startsWith('en-') && chosenVoice.includes('Neural') ? chosenVoice : 'en-US-JennyNeural', opts);
+      audioBase64 = audio.toString('base64');
+      if (audio.subarray(0, 4).toString('ascii') === 'RIFF') mimeType = 'audio/wav';
+      mock = false;
+      warning = reason;
+    } catch (err) {
+      mock = true;
+      warning = `${reason} Edge fallback failed (${err.message}).`;
+      useBrowserSpeech = true;
+    }
+  };
+
   try {
     if (provider === 'edge_tts') {
       try {
-        const audio = await _edgeTts(text, voice);
+        const audio = await _edgeTts(spoken, chosenVoice, opts);
         audioBase64 = audio.toString('base64');
+        if (audio.subarray(0, 4).toString('ascii') === 'RIFF') mimeType = 'audio/wav';
         mock = false;
       } catch (err) {
         mock = true;
-        warning = `edge_tts CLI unavailable (${err.message}). Browser fallback recommended.`;
+        warning = `edge_tts unavailable (${err.message}). Browser fallback recommended.`;
         useBrowserSpeech = true;
       }
     } else if (provider === 'kokoro_local') {
-      mock = true;
-      warning = 'kokoro_local is a stub; no local TTS model downloaded on KVM.';
-      useBrowserSpeech = true;
+      try {
+        const audio = await _kokoroTts(spoken, chosenVoice, opts);
+        audioBase64 = audio.toString('base64');
+      } catch (err) {
+        await edgeFallback(`Kokoro unavailable (${err.message}). Used Edge TTS.`);
+      }
+    } else if (provider === 'google_chirp3_hd') {
+      try {
+        const audio = await _chirpTts(spoken, chosenVoice, opts);
+        audioBase64 = audio.toString('base64');
+      } catch (err) {
+        await edgeFallback(`Chirp 3 HD unavailable (${err.message}). Used Edge TTS.`);
+      }
     } else if (provider === 'elevenlabs_byok') {
       const apiKey = opts.apiKey || process.env.ELEVENLABS_API_KEY;
       const voiceId = opts.elevenlabsVoiceId || voice;
@@ -139,7 +304,7 @@ export async function synthesizeStream(text, voice = 'en-US-AriaNeural', opts = 
           const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
             method: 'POST',
             headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' })
+            body: JSON.stringify({ text: String(spoken).replace(/\[\[pause:\d+\]\]/g, '...'), model_id: 'eleven_multilingual_v2' })
           });
           if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status}`);
           const buf = Buffer.from(await res.arrayBuffer());
@@ -162,5 +327,5 @@ export async function synthesizeStream(text, voice = 'en-US-AriaNeural', opts = 
     useBrowserSpeech = true;
   }
 
-  return { audioBase64, mimeType, useBrowserSpeech, provider, voice, ttsMs: Date.now() - start, mock, warning };
+  return { audioBase64, mimeType, useBrowserSpeech, provider, voice: chosenVoice, spokenText: spoken.replace(/\[\[pause:\d+\]\]/g, '').replace(/\s{2,}/g, ' ').trim(), ttsMs: Date.now() - start, mock, warning };
 }

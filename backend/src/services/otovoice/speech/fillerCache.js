@@ -6,6 +6,11 @@ import { synthesizeStream } from "../providers/tts/index.js";
 
 export const RECOVERY_PHRASE = "Sorry, I missed that—could you say it again?";
 export const COMMON_FILLERS = [
+  "Mhm.",
+  "Got it.",
+  "Right.",
+  "Yeah, totally.",
+  "One sec...",
   "Just a second...",
   "Let me check that for you...",
   "Let me check that real quick...",

@@ -1,91 +1,126 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
 import { io } from "socket.io-client";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import {
-  listAgents,
-  runTextTest,
-  callMyPhoneToTest,
-  getProviderStatus,
-} from "../api";
-import {
-  MessageCircle, Mic, MicOff, StopCircle, Phone, X, Loader2, Activity,
-  Terminal, Bot, AlertTriangle, Clock, Send, Pause, Headphones, Link,
-} from "lucide-react";
+import { MessageSquareText, Mic, MicOff, Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneCall, Loader2, Activity, Bot, Send, Hand, Wrench, ListChecks, BookOpen, SlidersHorizontal, FlaskConical, Plus, Radio, Timer, Wifi, WifiOff, ChevronDown, Sparkles } from "lucide-react";
+import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
+import { listAgents, runTextTest, callMyPhoneToTest } from "../api";
+import { createBrowserCapture, blobToBase64 } from "../browserCapture";
+import { PageHero, Card, EmptyState, Field, Tabs, errMsg } from "../components/ui";
+import { useOtoVoice } from "../OtoVoiceLayout";
 
 const SOCKET_URL = "/otovoice-voice";
-
 const getAgentId = (a) => (a ? a._id || a.id : null);
+const fmtClock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
-const css = {
-  root: { minHeight: "100vh", backgroundColor: "var(--ov-bg)", color: "var(--ov-text)" },
-  banner: {
-    backgroundColor: "var(--ov-info-bg)", color: "var(--ov-info-text)",
-    border: "1px solid var(--ov-border)", padding: "10px 14px", borderRadius: "8px",
-    margin: "12px 16px", fontSize: "13px", lineHeight: "1.5",
-  },
-  bar: { borderBottom: "1px solid var(--ov-border)", padding: "12px 16px", display: "flex", flexDirection: "column", gap: "12px" },
-  barRow: { display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" },
-  tabs: { display: "flex", gap: "6px", border: "1px solid var(--ov-border)", borderRadius: "6px", overflow: "hidden" },
-  tabBtn: (active) => ({
-    padding: "6px 10px", fontSize: "12px", fontWeight: "600", cursor: "pointer",
-    backgroundColor: active ? "var(--ov-accent-bg)" : "var(--ov-surface-alt)",
-    color: active ? "var(--ov-accent)" : "var(--ov-text-soft)",
-    border: "1px solid var(--ov-border)",
-  }),
-  input: {
-    backgroundColor: "var(--ov-input-bg)", border: "1px solid var(--ov-input-border)",
-    color: "var(--ov-text)", padding: "6px 10px", borderRadius: "6px", fontSize: "13px", outline: "none",
-  },
-  select: (w) => ({ ...css.input, minWidth: w || "140px" }),
-  card: {
-    backgroundColor: "var(--ov-surface)", border: "1px solid var(--ov-border)", borderRadius: "8px", padding: "12px",
-  },
-  cardAlt: {
-    backgroundColor: "var(--ov-surface-alt)", border: "1px solid var(--ov-border)", borderRadius: "8px", padding: "12px",
-  },
-  btn: (bg, color, disabled) => ({
-    padding: "8px 14px", borderRadius: "6px", border: "none", fontSize: "13px", fontWeight: "600", cursor: disabled ? "not-allowed" : "pointer",
-    backgroundColor: bg, color: color, opacity: disabled ? 0.5 : 1,
-  }),
-  btnOutline: (color, disabled) => ({
-    padding: "8px 14px", borderRadius: "6px", border: `1px solid ${color}`, fontSize: "13px", fontWeight: "600", cursor: disabled ? "not-allowed" : "pointer",
-    backgroundColor: "transparent", color: color, opacity: disabled ? 0.5 : 1,
-  }),
-  muted: { color: "var(--ov-text-muted)", fontSize: "12px" },
-  soft: { color: "var(--ov-text-soft)", fontSize: "12px" },
-  transcriptItem: (role) => ({
-    padding: "6px 10px", borderRadius: "6px", fontSize: "13px", maxWidth: "80%",
-    alignSelf: role === "user" ? "flex-end" : "flex-start",
-    backgroundColor: role === "user" ? "var(--ov-accent-bg)" : "var(--ov-surface-alt)",
-    color: role === "user" ? "var(--ov-accent)" : "var(--ov-text)",
-  }),
-  meter: {
-    backgroundColor: "var(--ov-surface-alt)", padding: "8px", borderRadius: "6px", border: "1px solid var(--ov-border)",
-  },
-};
+const TABS = [
+  { id: "voice", label: "Voice call", icon: Mic },
+  { id: "text", label: "Text chat", icon: MessageSquareText },
+  { id: "scenarios", label: "Scenario suite", icon: ListChecks },
+  { id: "phone", label: "Call my phone", icon: Phone },
+];
+
+const TIMEZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "Europe/London", "Asia/Karachi", "Asia/Dubai", "UTC"];
+
+function Meter({ label, value, color, max = 1500 }) {
+  const v = Number(value) || 0;
+  return (
+    <div className="ov-card-alt" style={{ padding: 12 }}>
+      <div className="ov-text-muted" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" }}>{label}</div>
+      <div className="ov-mono" style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>
+        {v ? v : "—"}
+        {v ? <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 500 }}> ms</span> : null}
+      </div>
+      <div className="ov-progress" style={{ height: 4, marginTop: 8 }}>
+        <span style={{ width: `${Math.min(100, (v / max) * 100)}%`, background: color }} />
+      </div>
+    </div>
+  );
+}
+
+function VoiceOrb({ active, listening, speaking }) {
+  const state = listening ? "listening" : speaking ? "speaking" : active ? "live" : "idle";
+  const ring = listening ? "#f87171" : "#38bdf8";
+  return (
+    <div className="relative flex items-center justify-center" style={{ width: 168, height: 168 }}>
+      {active &&
+        [0, 1, 2].map((i) => (
+          <span
+            key={i}
+            style={{
+              position: "absolute",
+              inset: 0,
+              borderRadius: "50%",
+              border: `2px solid ${ring}`,
+              opacity: 0,
+              animation: `ov-ping 2.4s cubic-bezier(0,0,.2,1) ${i * 0.8}s infinite`,
+            }}
+          />
+        ))}
+      <div
+        className="flex items-center justify-center"
+        style={{
+          width: 132,
+          height: 132,
+          borderRadius: "50%",
+          background: active ? (listening ? "radial-gradient(circle at 30% 30%, #fca5a5, #dc2626 70%)" : "radial-gradient(circle at 30% 30%, #7dd3fc, #3b82f6 55%, #7c5cff)") : "var(--ov-surface-alt)",
+          boxShadow: active ? `0 0 60px -10px ${listening ? "#ef4444" : "#3b82f6"}, inset 0 2px 0 rgba(255,255,255,.25)` : "inset 0 0 0 1px var(--ov-border-strong)",
+          transition: "all .4s cubic-bezier(.22,1,.36,1)",
+          transform: speaking ? "scale(1.04)" : "scale(1)",
+          animation: speaking ? "ov-float 1.6s ease-in-out infinite" : undefined,
+        }}
+      >
+        {active ? (
+          <span className={`ov-wave ${state === "live" ? "idle" : ""}`} style={{ height: 40, gap: 4 }}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i} style={{ width: 4, background: "#fff" }} />
+            ))}
+          </span>
+        ) : (
+          <Mic size={40} className="ov-text-muted" />
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function TestLabPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { testMode } = useOtoVoice();
   const [agents, setAgents] = useState([]);
+  const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState(null);
-  const [status, setStatus] = useState(null);
   const [tab, setTab] = useState("voice");
-  const [variables, setVariables] = useState({ first_name: "", company: "", date_time: "", timezone: "America/New_York" });
+  const [showVars, setShowVars] = useState(false);
+  const [variables, setVariables] = useState({
+    first_name: "",
+    company: "",
+    company_name: "",
+    agent_name: "",
+    service_type: "",
+    target_outcome: "",
+    calendar_link_or_tool: "",
+    fallback_phone: "",
+    date_time: "",
+    timezone: (typeof Intl !== "undefined" && Intl.DateTimeFormat().resolvedOptions().timeZone) || "America/New_York",
+  });
 
   const [voiceConnected, setVoiceConnected] = useState(false);
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceError, setVoiceError] = useState(null);
   const [sessionActive, setSessionActive] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [direction, setDirection] = useState(null);
   const [callId, setCallId] = useState(null);
   const [elapsed, setElapsed] = useState(0);
   const [ringing, setRinging] = useState(null);
   const [transcript, setTranscript] = useState([]);
-  const [telemetry, setTelemetry] = useState({ sttMs: 0, llmTtftMs: 0, ttsMs: 0, toolEvents: [] });
-  const [useBrowserSpeech, setUseBrowserSpeech] = useState(false);
-  const [mimeType, setMimeType] = useState("audio/mp3");
+  const [telemetry, setTelemetry] = useState({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, totalMs: 0, toolEvents: [] });
+  const [turnState, setTurnState] = useState("idle");
+  const bargedRef = useRef(false);
+  const [heardText, setHeardText] = useState("");
+  const [handsFree, setHandsFree] = useState(true);
   const [spokenText, setSpokenText] = useState("");
   const [callerPhone, setCallerPhone] = useState("");
   const [flowState, setFlowState] = useState(null);
@@ -102,118 +137,240 @@ export default function TestLabPage() {
   const [phoneCallResult, setPhoneCallResult] = useState(null);
 
   const socketRef = useRef(null);
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+  const captureRef = useRef(null);
+  const audioQueueRef = useRef([]);
+  const playingRef = useRef(false);
+  const sessionActiveRef = useRef(false);
+  const handsFreeRef = useRef(true);
   const audioElRef = useRef(null);
-  const utteranceRef = useRef(null);
-  const turnStartRef = useRef(null);
   const timerRef = useRef(null);
+  const transcriptEndRef = useRef(null);
+  const chatEndRef = useRef(null);
 
   useEffect(() => {
-    listAgents().then((data) => {
-      const list = Array.isArray(data) ? data : [];
-      setAgents(list);
-      const paramId = searchParams.get("agentId");
-      const match = paramId ? list.find((a) => getAgentId(a) === paramId) : null;
-      setSelectedAgent(match || list[0] || null);
-    }).catch(() => setAgents([]));
+    listAgents()
+      .then((list) => {
+        setAgents(list);
+        const paramId = searchParams.get("agentId");
+        setSelectedAgent((paramId && list.find((a) => getAgentId(a) === paramId)) || list[0] || null);
+      })
+      .catch(() => setAgents([]))
+      .finally(() => setAgentsLoaded(true));
   }, [searchParams]);
 
   useEffect(() => {
-    getProviderStatus?.().then(setStatus).catch(() => setStatus(null));
+    transcriptEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [transcript]);
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [messages, isSending]);
+
+  const resumeListening = useCallback(() => {
+    if (!sessionActiveRef.current) return;
+    setSpeaking(false);
+    setTurnState("listening");
+    if (handsFreeRef.current) captureRef.current?.arm();
   }, []);
+
+  const stopAudio = useCallback(() => {
+    audioQueueRef.current = [];
+    playingRef.current = false;
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current.src = "";
+      audioElRef.current = null;
+    }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    setSpeaking(false);
+  }, []);
+
+  const playNext = useCallback(() => {
+    const next = audioQueueRef.current.shift();
+    if (!next) {
+      playingRef.current = false;
+      captureRef.current?.setAiSpeaking(false);
+      resumeListening();
+      return;
+    }
+    playingRef.current = true;
+    captureRef.current?.setAiSpeaking(true);
+    setSpeaking(true);
+    setTurnState("speaking");
+    const done = () => playNext();
+    if (next.kind === "speech") {
+      if (!window.speechSynthesis || !next.text) {
+        done();
+        return;
+      }
+      const utt = new window.SpeechSynthesisUtterance(next.text);
+      utt.onend = done;
+      utt.onerror = done;
+      window.speechSynthesis.speak(utt);
+      return;
+    }
+    const audio = new Audio(`data:${next.mime || "audio/mpeg"};base64,${next.base64}`);
+    audioElRef.current = audio;
+    audio.onended = done;
+    audio.onerror = done;
+    audio.play().catch(done);
+  }, [resumeListening]);
+
+  const enqueuePlayback = useCallback(
+    (item) => {
+      if (!item) return;
+      audioQueueRef.current.push(item);
+      if (!playingRef.current) playNext();
+    },
+    [playNext],
+  );
+
+  const playAudioBase64 = useCallback(
+    (base64, mt) => {
+      if (!base64) return;
+      enqueuePlayback({ kind: "audio", base64, mime: mt || "audio/mpeg" });
+    },
+    [enqueuePlayback],
+  );
+
+  const speakText = useCallback(
+    (text) => {
+      if (!text) return;
+      enqueuePlayback({ kind: "speech", text });
+    },
+    [enqueuePlayback],
+  );
 
   useEffect(() => {
     const token = localStorage.getItem("token") || "";
     const socket = io(SOCKET_URL, { auth: { token }, transports: ["websocket", "polling"] });
     socketRef.current = socket;
 
-    socket.on("connect", () => setVoiceConnected(true));
+    socket.on("connect", () => {
+      setVoiceConnected(true);
+      setVoiceError(null);
+    });
     socket.on("disconnect", () => setVoiceConnected(false));
     socket.on("connect_error", (err) => setVoiceError(err.message));
 
     socket.on("INCOMING_TEST_CALL", (data) => {
+      setStarting(false);
       setRinging(data);
       try {
         const ac = new (window.AudioContext || window.webkitAudioContext)();
         const osc = ac.createOscillator();
         const gain = ac.createGain();
-        osc.connect(gain); gain.connect(ac.destination);
+        osc.connect(gain);
+        gain.connect(ac.destination);
         osc.frequency.setValueAtTime(880, ac.currentTime);
         gain.gain.setValueAtTime(0.1, ac.currentTime);
-        osc.start(); osc.stop(ac.currentTime + 0.6);
-      } catch (e) {}
+        osc.start();
+        osc.stop(ac.currentTime + 0.6);
+      } catch {}
     });
 
     socket.on("SESSION_READY", (data) => {
+      setStarting(false);
       setRinging(null);
       setSessionActive(true);
+      sessionActiveRef.current = true;
+      setTurnState("speaking");
+      setHeardText("");
+      setElapsed(0);
       setCallId(data.sessionId);
       setDirection(data.direction);
       setFlowState(data.totalSteps ? { stepIndex: data.currentStepIndex || 0, totalSteps: data.totalSteps, stepName: "" } : null);
       setKbHits([]);
       setTranscript(data.firstMessage ? [{ role: "agent", text: data.firstMessage }] : []);
-      setTelemetry({ sttMs: 0, llmTtftMs: 0, ttsMs: 0, toolEvents: [] });
-      turnStartRef.current = performance.now();
+      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, totalMs: 0, toolEvents: [] });
+      if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
       const tts = data.tts || {};
-      if (tts.useBrowserSpeech && window.speechSynthesis && data.firstMessage) {
-        stopAudio();
-        const utt = new window.SpeechSynthesisUtterance(data.firstMessage);
-        window.speechSynthesis.speak(utt);
-        utteranceRef.current = utt;
-      } else if (tts.audioBase64) {
-        playAudioBase64(tts.audioBase64, tts.mimeType || "audio/mp3");
-      }
+      captureRef.current?.start().catch((err) => setVoiceError("Microphone unavailable: " + err.message));
+      if (tts.useBrowserSpeech && data.firstMessage) speakText(data.firstMessage);
+      else if (tts.audioBase64) playAudioBase64(tts.audioBase64, tts.mimeType || "audio/mpeg");
+      else if (data.firstMessage) speakText(data.firstMessage);
+      else resumeListening();
     });
 
     socket.on("TRANSCRIPT", (data) => {
       const text = data.text || "";
-      if (!text) return;
+      if (!text) {
+        if (data.warning) setVoiceError(data.warning);
+        return;
+      }
+      if ((data.role || "agent") === "user") setHeardText(text);
+      setVoiceError(null);
       setTranscript((prev) => {
-        if (data.role === "user" && prev.length > 0) {
-          const last = prev[prev.length - 1];
-          if (last.role === "user" && last.text === text) return prev;
-        }
+        const last = prev[prev.length - 1];
+        if (data.role === "user" && last?.role === "user" && last.text === text) return prev;
         return [...prev, { role: data.role || "agent", text }];
       });
     });
+    socket.on("TURN_STATE", (data) => {
+      if (data?.state) setTurnState(data.state);
+      if (data?.userText) setHeardText(data.userText);
+      if (data?.error) setVoiceError(data.error);
+      if (data?.state === "transcribing" || data?.state === "thinking") bargedRef.current = false;
+      if (data?.state === "listening" && !playingRef.current) resumeListening();
+    });
+    socket.on("ERROR", (data) => {
+      setVoiceError(data?.error || data?.code || "Voice turn failed");
+      setTurnState("listening");
+      resumeListening();
+    });
+    socket.on("SESSION_ERROR", (data) => {
+      setStarting(false);
+      setVoiceError(data?.error || "Could not start the session");
+      setTurnState("idle");
+    });
     socket.on("TOOL_CALL", (d) => setTelemetry((t) => ({ ...t, toolEvents: [...t.toolEvents, d] })));
     socket.on("LLM_REPLY", (data) => {
-      const text = data.text || "";
-      if (text) {
-        setTranscript((prev) => [...prev, { role: "agent", text }]);
-      }
+      if (data.text) setTranscript((prev) => [...prev, { role: "agent", text: data.text }]);
       setTelemetry((t) => ({ ...t, llmTtftMs: data.ttftMs ?? t.llmTtftMs }));
     });
     socket.on("TTS_AUDIO", (d) => {
-      if (d.useBrowserSpeech && window.speechSynthesis && d.text) {
-        stopAudio();
-        const utt = new window.SpeechSynthesisUtterance(d.text);
-        window.speechSynthesis.speak(utt);
-        utteranceRef.current = utt;
-      } else if (d.audioBase64) {
-        playAudioBase64(d.audioBase64, d.mimeType || "audio/mp3");
-      }
+      if (bargedRef.current) return;
+      if (d.useBrowserSpeech && d.text) speakText(d.text);
+      else if (d.audioBase64) playAudioBase64(d.audioBase64, d.mimeType || "audio/mp3");
       setTelemetry((t) => ({ ...t, ttsMs: d.ttsMs ?? t.ttsMs }));
     });
     socket.on("LATENCY", (d) => {
-      setTelemetry((t) => ({
-        ...t,
-        sttMs: d.sttMs ?? t.sttMs,
-        llmTtftMs: d.llmTtftMs ?? t.llmTtftMs,
-        ttsMs: d.ttsMs ?? t.ttsMs,
-      }));
+      const latency = {
+        sttMs: d.sttMs ?? 0,
+        llmMs: d.llmMs ?? d.llmTtftMs ?? 0,
+        ttsMs: d.ttsMs ?? 0,
+        totalMs: d.totalMs ?? 0,
+      };
+      setTelemetry((t) => ({ ...t, ...latency, llmTtftMs: d.llmTtftMs ?? t.llmTtftMs }));
+      setTranscript((prev) => {
+        const next = [...prev];
+        for (let i = next.length - 1; i >= 0; i--) {
+          if (next[i].role === "agent") {
+            next[i] = { ...next[i], latency };
+            break;
+          }
+        }
+        return next;
+      });
     });
     socket.on("FLOW_STEP", (d) => setFlowState({ stepIndex: d.stepIndex, totalSteps: d.totalSteps, stepName: d.stepName || "" }));
     socket.on("KB_HITS", (d) => setKbHits(Array.isArray(d.hits) ? d.hits : []));
     socket.on("SILENCE_REPROMPT", (d) => {
       if (d?.text) setTranscript((prev) => [...prev, { role: "agent", text: d.text }]);
     });
-    socket.on("CLEAR_AUDIO", stopAudio);
+    socket.on("CLEAR_AUDIO", () => {
+      bargedRef.current = true;
+      stopAudio();
+      captureRef.current?.setAiSpeaking(false);
+      resumeListening();
+    });
     socket.on("SESSION_ENDED", (data) => {
       setSessionActive(false);
+      sessionActiveRef.current = false;
       setVoiceRecording(false);
+      setTurnState("idle");
+      captureRef.current?.stop();
+      setStarting(false);
       if (timerRef.current) clearInterval(timerRef.current);
       if (data?.callId) setCallId(data.callId);
     });
@@ -224,71 +381,120 @@ export default function TestLabPage() {
       stopAudio();
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [useBrowserSpeech]);
+  }, [playAudioBase64, speakText, stopAudio, resumeListening]);
 
-  const playAudioBase64 = useCallback((base64, mt) => {
-    stopAudio();
-    const audio = new Audio(`data:${mt};base64,${base64}`);
-    audioElRef.current = audio;
-    audio.play().catch(() => {});
-  }, []);
-
-  const stopAudio = useCallback(() => {
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-      audioElRef.current.src = "";
-      audioElRef.current = null;
+  useEffect(() => {
+    handsFreeRef.current = handsFree;
+    captureRef.current?.setMode(handsFree ? "handsfree" : "hold");
+    if (sessionActiveRef.current && handsFree && !playingRef.current && turnState === "listening") {
+      captureRef.current?.arm();
     }
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
-  }, []);
+  }, [handsFree, turnState]);
 
-  const blobToBase64 = (blob) => new Promise((resolve) => {
-    const r = new FileReader();
-    r.onloadend = () => resolve(r.result.split(",")[1]);
-    r.readAsDataURL(blob);
-  });
+  useEffect(() => {
+    captureRef.current = createBrowserCapture({
+      endpointMs: 650,
+      onBargeIn: () => {
+        bargedRef.current = true;
+        stopAudio();
+        socketRef.current?.emit("BARGE_IN");
+        setTurnState("listening");
+        setSpeaking(false);
+      },
+      onSpeechStart: () => {
+        setVoiceRecording(true);
+        setTurnState("listening");
+      },
+      onUtterance: async (blob, meta) => {
+        setVoiceRecording(false);
+        if (!blob || meta?.silent) {
+          if (meta?.manual) setVoiceError("No speech captured. Hold the button and speak, then release.");
+          resumeListening();
+          return;
+        }
+        setTurnState("transcribing");
+        bargedRef.current = false;
+        captureRef.current?.disarm();
+        socketRef.current?.emit("AUDIO_IN", {
+          audioBase64: await blobToBase64(blob),
+          mimeType: "audio/wav",
+        });
+      },
+    });
+    return () => captureRef.current?.stop();
+  }, [resumeListening, stopAudio]);
 
   const startSession = (dir) => {
     if (!selectedAgent) return;
-    socketRef.current?.emit("START_SESSION", { agentId: getAgentId(selectedAgent), direction: dir, variables, callerPhone: callerPhone.trim(), timezone: variables.timezone || "" });
+    bargedRef.current = false;
+    setStarting(true);
+    captureRef.current?.start().catch((err) => setVoiceError("Microphone unavailable: " + err.message));
+    setCallId(null);
+    const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || variables.timezone || "America/New_York";
+    socketRef.current?.emit("START_SESSION", { agentId: getAgentId(selectedAgent), direction: dir, variables: { ...variables, timezone: variables.timezone || browserTz }, callerPhone: callerPhone.trim(), timezone: browserTz });
     setTranscript([]);
-    setTelemetry({ sttMs: 0, llmTtftMs: 0, ttsMs: 0, toolEvents: [] });
-    turnStartRef.current = performance.now();
+    setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, totalMs: 0, toolEvents: [] });
+    setTimeout(() => setStarting(false), 12000);
   };
 
-  const acceptCall = () => { socketRef.current?.emit("ACCEPT_CALL"); setRinging(null); };
-  const declineCall = () => { socketRef.current?.emit("DECLINE_CALL"); setRinging(null); };
+  const acceptCall = () => {
+    captureRef.current?.start().catch((err) => setVoiceError("Microphone unavailable: " + err.message));
+    socketRef.current?.emit("ACCEPT_CALL");
+    setRinging(null);
+  };
+  const declineCall = () => {
+    socketRef.current?.emit("DECLINE_CALL");
+    setRinging(null);
+  };
 
-  const toggleMic = async () => {
-    if (voiceRecording) { mediaRecorderRef.current?.stop(); setVoiceRecording(false); return; }
+  const beginHold = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
-      mediaRecorderRef.current = rec;
-      audioChunksRef.current = [];
-      rec.ondataavailable = (e) => { if (e.data.size) audioChunksRef.current.push(e.data); };
-      rec.onstop = async () => {
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-        const base64 = await blobToBase64(blob);
-        socketRef.current?.emit("AUDIO_IN", { audioBase64: base64 });
-        stream.getTracks().forEach((t) => t.stop());
-      };
-      rec.start();
+      stopAudio();
+      captureRef.current?.disarm();
+      await captureRef.current?.start();
+      captureRef.current?.beginHold();
+      setHandsFree(false);
+      handsFreeRef.current = false;
       setVoiceRecording(true);
-    } catch (err) { setVoiceError("Microphone unavailable: " + err.message); }
+      setTurnState("listening");
+      setVoiceError(null);
+    } catch (err) {
+      setVoiceError("Microphone unavailable: " + err.message);
+    }
+  };
+  const endHold = () => {
+    if (!voiceRecording) return;
+    setVoiceRecording(false);
+    captureRef.current?.endHold();
+  };
+  const sendTurn = () => {
+    captureRef.current?.sendTurn();
   };
 
-  const handleBargeIn = () => { socketRef.current?.emit("BARGE_IN"); stopAudio(); };
+  const handleBargeIn = () => {
+    bargedRef.current = true;
+    socketRef.current?.emit("BARGE_IN");
+    stopAudio();
+    captureRef.current?.setAiSpeaking(false);
+    resumeListening();
+  };
   const handleEndCall = () => {
     socketRef.current?.emit("STOP_SESSION");
+    captureRef.current?.stop();
     setVoiceRecording(false);
     setSessionActive(false);
+    sessionActiveRef.current = false;
+    setTurnState("idle");
     stopAudio();
     if (timerRef.current) clearInterval(timerRef.current);
   };
 
-  const handleSpokenText = () => {
+  const handleSpokenText = (e) => {
+    e?.preventDefault();
     if (!spokenText.trim()) return;
+    bargedRef.current = false;
+    captureRef.current?.disarm();
+    setTurnState("thinking");
     socketRef.current?.emit("AUDIO_IN", { textOverride: spokenText });
     setTranscript((prev) => [...prev, { role: "user", text: spokenText }]);
     setSpokenText("");
@@ -300,15 +506,17 @@ export default function TestLabPage() {
     setIsSending(true);
     const userMsg = { role: "user", content: chatInput };
     setMessages((prev) => [...prev, userMsg]);
+    setChatInput("");
     const start = performance.now();
     try {
       const res = await runTextTest({ agentId: getAgentId(selectedAgent), messages: [...messages, userMsg], variables, callerPhone: callerPhone.trim(), timezone: variables.timezone || "" });
-      const latency = Math.round(performance.now() - start);
-      setCurrentTurn({ reply: res.reply || "", latencyMs: latency, ttftMs: res.ttftMs || 0, toolCalls: res.toolCalls || [], systemPrompt: res.renderedSystemPrompt ?? res.systemPrompt ?? "" });
+      setCurrentTurn({ latencyMs: Math.round(performance.now() - start), ttftMs: res.ttftMs || 0, toolCalls: res.toolCalls || [], systemPrompt: res.renderedSystemPrompt ?? res.systemPrompt ?? "" });
       setMessages((prev) => [...prev, { role: "assistant", content: res.reply || "" }]);
     } catch (err) {
-      setCurrentTurn({ reply: "Error: " + err.message, latencyMs: 0, ttftMs: 0, toolCalls: [], systemPrompt: "" });
-    } finally { setIsSending(false); setChatInput(""); }
+      setMessages((prev) => [...prev, { role: "error", content: errMsg(err) }]);
+    } finally {
+      setIsSending(false);
+    }
   };
 
   const handleCallMyPhone = async () => {
@@ -317,292 +525,448 @@ export default function TestLabPage() {
     setPhoneCallResult(null);
     try {
       const res = await callMyPhoneToTest({ agentId: getAgentId(selectedAgent), toNumber: testPhone.trim(), timezone: testTz });
-      setPhoneCallResult({ ok: true, msg: `Test call queued (Call ID: ${res.callId || "created"})` });
+      setPhoneCallResult({ ok: true, msg: `Calling ${testPhone.trim()} now. Call ID ${res.callId || "created"}.` });
     } catch (err) {
-      const d = err?.response?.data;
-      setPhoneCallResult({ ok: false, msg: d?.error || err?.message || "Failed to place test call" });
-    } finally { setCallingPhone(false); }
+      setPhoneCallResult({ ok: false, msg: errMsg(err, "Failed to place test call") });
+    } finally {
+      setCallingPhone(false);
+    }
   };
 
-  const tabBtn = (label, value) => (
-    <button
-      onClick={() => setTab(value)}
-      style={css.tabBtn(tab === value)}
-    >
-      {label}
-    </button>
-  );
+  const totalMs = telemetry.totalMs || ((telemetry.sttMs || 0) + (telemetry.llmMs || telemetry.llmTtftMs || 0) + (telemetry.ttsMs || 0));
+  const stateLabel = {
+    idle: "Idle",
+    listening: "Listening...",
+    transcribing: "Transcribing...",
+    thinking: "Thinking...",
+    speaking: "Speaking...",
+  }[turnState] || "Idle";
 
-  return (
-    <div className="otovoice-root" style={css.root}>
-      {status?.testMode && (
-        <div style={css.banner}>
-          <strong>Test Mode Active —</strong> No subscription or wallet balance required. WebRTC test calls run the real STT → LLM → TTS pipeline, log as WebRTC Test in Call Logs, and are never billed.
-        </div>
-      )}
-      <div style={css.bar}>
-        <div style={css.barRow}>
-          <select
-            value={selectedAgent ? getAgentId(selectedAgent) : ""}
-            onChange={(e) => setSelectedAgent(agents.find((a) => getAgentId(a) === e.target.value) || null)}
-            style={css.select("160px")}
-          >
-            <option value="">Select Agent</option>
-            {agents.map((a) => (
-              <option key={getAgentId(a)} value={getAgentId(a)}>{a.name}</option>
-            ))}
-          </select>
-          {agents.length === 0 && (
-            <a
-              href="#"
-              onClick={(e) => { e.preventDefault(); navigate("/otovoice/agents/create"); }}
-              style={{ ...css.soft, color: "var(--ov-accent)", textDecoration: "underline", fontSize: "12px" }}
-            >
-              Create Agent
-            </a>
-          )}
-          <input
-            placeholder="caller_phone (memory/tz)"
-            value={callerPhone}
-            onChange={(e) => setCallerPhone(e.target.value)}
-            style={css.input}
+  if (agentsLoaded && agents.length === 0) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHero art="testLab" eyebrow="Test Lab" eyebrowIcon={FlaskConical} title="Talk to your AI agents before customers do" subtitle="Run live voice calls in your browser, chat over text, execute scenario suites or ring your own phone." />
+        <div className="ov-card">
+          <EmptyState
+            icon={Bot}
+            title="Create an agent to start testing"
+            text="You need at least one agent before you can run voice, text or phone tests."
+            action={
+              <button type="button" className="ov-btn-primary" onClick={() => navigate("/otovoice/agents")}>
+                <Plus /> Create agent
+              </button>
+            }
           />
-          {["first_name", "company", "date_time", "timezone"].map((key) => (
-            <input
-              key={key}
-              placeholder={key}
-              value={variables[key]}
-              onChange={(e) => setVariables({ ...variables, [key]: e.target.value })}
-              style={css.input}
-            />
-          ))}
-        </div>
-        <div style={css.tabs}>
-          {tabBtn("Browser Voice Test (WebRTC/WS)", "voice")}
-          {tabBtn("Prompt Text Chat", "text")}
-          {tabBtn("Scenario Suite", "scenarios")}
-          {tabBtn("Call My Phone (SIP)", "phone")}
         </div>
       </div>
+    );
+  }
 
-      <div style={{ padding: "16px" }}>
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHero
+        art="testLab"
+        eyebrow="Test Lab"
+        eyebrowIcon={FlaskConical}
+        title="Talk to your AI agents before customers do"
+        subtitle="Browser voice tests run the real speech, LLM and voice pipeline, show up in Call Logs and are always free. edge-tts stays the $0 default. For the warmest free test voice, use en-US-JennyNeural or en-US-AriaNeural at +4% rate."
+      />
+
+      <div className="ov-card" style={{ padding: 16 }}>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Agent" style={{ minWidth: 220, flex: "1 1 220px" }}>
+            <select className="ov-select" value={getAgentId(selectedAgent) || ""} onChange={(e) => setSelectedAgent(agents.find((a) => getAgentId(a) === e.target.value) || null)}>
+              {agents.map((a) => (
+                <option key={getAgentId(a)} value={getAgentId(a)}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Caller phone (memory & timezone)" style={{ minWidth: 200, flex: "1 1 200px" }}>
+            <input className="ov-input ov-mono" placeholder="+15551234567" value={callerPhone} onChange={(e) => setCallerPhone(e.target.value)} />
+          </Field>
+          <button type="button" className="ov-btn-secondary" onClick={() => setShowVars((v) => !v)}>
+            <SlidersHorizontal /> Variables
+            <ChevronDown style={{ transform: showVars ? "rotate(180deg)" : "none", transition: "transform .25s" }} />
+          </button>
+          <span className={voiceConnected ? "ov-badge-live" : "ov-badge-warn"} style={{ marginLeft: "auto", alignSelf: "center" }} title={voiceError || undefined}>
+            {voiceConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
+            {voiceConnected ? "Voice server connected" : "Connecting…"}
+          </span>
+        </div>
+        {showVars && (
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 ov-animate-in" style={{ marginTop: 14 }}>
+            {[
+              ["first_name", "First name", "Jane"],
+              ["agent_name", "Agent name", "Jenny"],
+              ["company_name", "Company name", "OTO Dial"],
+              ["company", "Company", "Acme Inc."],
+              ["service_type", "Service type", "a quick intro call"],
+              ["target_outcome", "Target outcome", "book a 15-minute appointment"],
+              ["calendar_link_or_tool", "Calendar link or tool", "the calendar"],
+              ["fallback_phone", "Fallback phone", "+15551234567"],
+              ["date_time", "Date / time", "Tomorrow 3pm"],
+            ].map(([key, label, ph]) => (
+              <Field key={key} label={label}>
+                <input className="ov-input" placeholder={ph} value={variables[key]} onChange={(e) => setVariables({ ...variables, [key]: e.target.value })} />
+              </Field>
+            ))}
+            <Field label="Timezone">
+              <select className="ov-select" value={variables.timezone} onChange={(e) => setVariables({ ...variables, timezone: e.target.value })}>
+                {TIMEZONES.map((tz) => (
+                  <option key={tz}>{tz}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
+      </div>
+
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+
+      <div key={tab} className="ov-animate-in">
         {tab === "voice" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {ringing && (
-              <div style={{
-                ...css.cardAlt,
-                backgroundColor: "var(--ov-warn-bg)",
-                color: "var(--ov-warn-text)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "12px",
-              }}>
-                <Phone size={48} style={{ color: "var(--ov-warn-text)" }} />
-                <div style={{ fontWeight: "600" }}>Incoming Test Call</div>
-                <div>{ringing.agentName || "Agent"} · {ringing.direction}</div>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button onClick={acceptCall} style={css.btn("var(--ov-accent)", "var(--ov-text)")}>Accept Call</button>
-                  <button onClick={declineCall} style={css.btnOutline("var(--ov-border)", "var(--ov-text)")}>Decline</button>
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-6">
+            <div className="flex flex-col gap-6 min-w-0">
+              <div className="ov-card relative overflow-hidden" style={{ padding: 28 }}>
+                <div style={{ position: "absolute", inset: 0, background: "radial-gradient(60% 80% at 50% 0%, var(--ov-aurora-1), transparent 70%)", pointerEvents: "none" }} />
+                <div className="relative flex flex-col items-center text-center gap-5">
+                  {ringing ? (
+                    <>
+                      <div className="flex items-center justify-center" style={{ width: 120, height: 120, borderRadius: "50%", background: "var(--ov-success-bg)", color: "var(--ov-success-text)", animation: "ov-float 1s ease-in-out infinite" }}>
+                        <PhoneIncoming size={48} />
+                      </div>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 20 }}>Incoming test call</div>
+                        <div className="ov-text-muted" style={{ fontSize: 13 }}>
+                          {ringing.agentName || selectedAgent?.name} · {ringing.direction}
+                        </div>
+                      </div>
+                      <div className="flex gap-3">
+                        <button type="button" className="ov-btn-primary ov-btn-lg" style={{ background: "linear-gradient(135deg,#10b981,#059669)" }} onClick={acceptCall}>
+                          <Phone /> Accept
+                        </button>
+                        <button type="button" className="ov-btn-danger ov-btn-lg" onClick={declineCall}>
+                          <PhoneOff /> Decline
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <VoiceOrb active={sessionActive} listening={voiceRecording} speaking={speaking} />
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 20, letterSpacing: "-0.02em" }}>
+                          {sessionActive ? stateLabel : starting ? "Connecting…" : `Call ${selectedAgent?.name || "your agent"}`}
+                        </div>
+                        {sessionActive && (
+                          <div className="ov-text-muted" style={{ fontSize: 13, marginTop: 6 }}>
+                            {heardText ? `Heard: “${heardText}”` : "Say something after the greeting, or hold to talk."}
+                          </div>
+                        )}
+                        <div className="flex items-center justify-center gap-2 flex-wrap" style={{ marginTop: 8 }}>
+                          {sessionActive ? (
+                            <>
+                              <span className="ov-badge-live">
+                                <Radio size={12} /> Live · {direction}
+                              </span>
+                              <span className="ov-badge-neutral ov-mono">
+                                <Timer size={12} /> {fmtClock(elapsed)}
+                              </span>
+                              {flowState && (
+                                <span className="ov-badge-info">
+                                  Step {flowState.stepIndex + 1}/{flowState.totalSteps}
+                                  {flowState.stepName ? ` · ${flowState.stepName}` : ""}
+                                </span>
+                              )}
+                              <span className="ov-badge-neutral">Free test</span>
+                            </>
+                          ) : (
+                            <span className="ov-text-muted" style={{ fontSize: 13 }}>
+                              Simulate an inbound or outbound call. Your browser mic is used for speech.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {sessionActive ? (
+                        <div className="flex flex-col items-center gap-4 w-full" style={{ maxWidth: 560 }}>
+                          <div className="flex items-center gap-3 flex-wrap justify-center">
+                            <button type="button" onClick={handleBargeIn} className="ov-icon-btn" style={{ width: 52, height: 52, borderRadius: 999 }} title="Interrupt (barge-in)" aria-label="Barge in">
+                              <Hand />
+                            </button>
+                            <button
+                              type="button"
+                              onPointerDown={beginHold}
+                              onPointerUp={endHold}
+                              onPointerLeave={endHold}
+                              aria-label="Hold to talk"
+                              style={{
+                                width: 72,
+                                height: 72,
+                                borderRadius: 999,
+                                border: 0,
+                                cursor: "pointer",
+                                color: "#fff",
+                                background: voiceRecording ? "linear-gradient(135deg,#ef4444,#dc2626)" : "var(--ov-brand-gradient)",
+                                boxShadow: voiceRecording ? "0 10px 30px -8px #ef4444" : "0 10px 30px -8px #3b82f6",
+                                transition: "all .25s",
+                              }}
+                              className="flex items-center justify-center"
+                            >
+                              {voiceRecording ? <MicOff size={28} /> : <Mic size={28} />}
+                            </button>
+                            <button type="button" onClick={handleEndCall} aria-label="Hang up" style={{ width: 52, height: 52, borderRadius: 999, border: 0, cursor: "pointer", color: "#fff", background: "#ef4444" }} className="flex items-center justify-center" title="Hang up">
+                              <PhoneOff size={20} />
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap justify-center gap-2">
+                            <button type="button" className={handsFree ? "ov-btn-primary ov-btn-sm" : "ov-btn-secondary ov-btn-sm"} onClick={() => setHandsFree(true)}>
+                              Hands-free
+                            </button>
+                            <button type="button" className={!handsFree ? "ov-btn-primary ov-btn-sm" : "ov-btn-secondary ov-btn-sm"} onClick={() => { setHandsFree(false); captureRef.current?.disarm(); }}>
+                              Hold to talk
+                            </button>
+                            <button type="button" className="ov-btn-secondary ov-btn-sm" onClick={sendTurn}>
+                              Send turn
+                            </button>
+                          </div>
+                          <div className="ov-text-muted" style={{ fontSize: 12 }}>
+                            {handsFree ? "Hands-free is on. The mic opens as soon as the agent finishes speaking." : "Hold the mic button while you speak, then release. Send turn also submits what was captured."}
+                          </div>
+                          <form onSubmit={handleSpokenText} className="flex gap-2 w-full">
+                            <input className="ov-input" value={spokenText} onChange={(e) => setSpokenText(e.target.value)} placeholder="Or type what the caller says…" />
+                            <button type="submit" className="ov-btn-secondary" disabled={!spokenText.trim()}>
+                              <Send /> Send
+                            </button>
+                          </form>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap justify-center gap-3">
+                          <button type="button" className="ov-btn-primary ov-btn-lg" disabled={!selectedAgent || !voiceConnected || starting} onClick={() => startSession("inbound")}>
+                            {starting ? <Loader2 className="ov-spin" /> : <PhoneIncoming />} Simulate inbound
+                          </button>
+                          <button type="button" className="ov-btn-secondary ov-btn-lg" disabled={!selectedAgent || !voiceConnected || starting} onClick={() => startSession("outbound")}>
+                            <PhoneOutgoing /> Simulate outbound
+                          </button>
+                        </div>
+                      )}
+                      {voiceError && <div className="ov-badge-danger">{voiceError}</div>}
+                      {!sessionActive && callId && (
+                        <button type="button" className="ov-btn-ghost ov-btn-sm" onClick={() => navigate("/otovoice/calls")}>
+                          View this call in Call Logs →
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
-            )}
-            <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "12px" }}>
-                {!sessionActive && !ringing && (
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button onClick={() => startSession("inbound")} style={css.btn("var(--ov-accent-bg)", "var(--ov-accent)")}>Simulate Inbound Call</button>
-                    <button onClick={() => startSession("outbound")} style={css.btn("var(--ov-surface-alt)", "var(--ov-text)")}>Simulate Outbound Call</button>
-                  </div>
-                )}
-                {sessionActive && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                      <span style={{ fontSize: "11px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--ov-text-soft)" }}>Live Session</span>
-                      <span style={{
-                        backgroundColor: "var(--ov-accent-soft)", color: "var(--ov-accent)",
-                        border: "1px solid var(--ov-accent)", padding: "2px 8px", borderRadius: "12px", fontSize: "11px", fontWeight: "600",
-                      }}>{direction}</span>
-                      <span style={css.muted}>Elapsed: {elapsed}s</span>
-                      <span style={{
-                        backgroundColor: "var(--ov-accent-bg)", color: "var(--ov-accent)",
-                        border: "1px solid var(--ov-accent)", padding: "2px 8px", borderRadius: "12px", fontSize: "11px", fontWeight: "600",
-                      }}>WebRTC Test · $0.00{flowState ? ` · Step ${flowState.stepIndex + 1}/${flowState.totalSteps}${flowState.stepName ? " (" + flowState.stepName + ")" : ""}` : ""}{kbHits.length > 0 ? ` · KB: ${kbHits.length} hit(s)` : ""}</span>
+
+              <Card title="Live transcript" subtitle={transcript.length ? `${transcript.length} turns` : "Conversation appears here in real time"} icon={MessageSquareText}>
+                <div className="flex flex-col gap-3 ov-scroll" style={{ maxHeight: 420, minHeight: 160, overflowY: "auto", paddingRight: 4 }}>
+                  {transcript.length === 0 ? (
+                    <div className="ov-text-muted flex items-center justify-center" style={{ fontSize: 13, minHeight: 140 }}>
+                      Start a call to see the transcript.
                     </div>
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                      <button
-                        onClick={toggleMic}
-                        style={css.btn(voiceRecording ? "var(--ov-danger-bg)" : "var(--ov-accent-bg)", voiceRecording ? "var(--ov-danger-text)" : "var(--ov-accent)")}
-                      >
-                        {voiceRecording ? <MicOff size={18} /> : <Mic size={18} />} {voiceRecording ? "Stop Mic" : "Record Mic"}
-                      </button>
-                      <input
-                        value={spokenText}
-                        onChange={(e) => setSpokenText(e.target.value)}
-                        placeholder="Scripted text..."
-                        style={css.input}
-                      />
-                      <button onClick={handleSpokenText} disabled={!spokenText.trim()} style={css.btn("var(--ov-surface-alt)", "var(--ov-text)", !spokenText.trim())}>Send over WS</button>
-                      <button onClick={handleBargeIn} style={css.btn("var(--ov-warn-bg)", "var(--ov-warn-text)")}>Barge-In</button>
-                      <button onClick={handleEndCall} style={css.btn("var(--ov-danger-bg)", "var(--ov-danger-text)")}>Hang Up</button>
-                    </div>
-                  </div>
-                )}
-                <div style={{ ...css.card, minHeight: "200px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px" }}>
-                  {transcript.map((t, i) => (
-                    <div key={i} style={css.transcriptItem(t.role)}>
-                      <strong style={{ fontSize: "10px", textTransform: "uppercase", opacity: 0.7, display: "block", marginBottom: "2px" }}>{t.role}</strong>
-                      {t.text}
-                    </div>
-                  ))}
-                  {transcript.length === 0 && <span style={css.muted}>No transcript yet</span>}
+                  ) : (
+                    transcript.map((t, i) => (
+                      <div key={i} className={`flex flex-col ${t.role === "user" ? "items-end" : "items-start"}`}>
+                        <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 600, margin: "0 6px 4px" }}>{t.role === "user" ? "Caller" : selectedAgent?.name || "Agent"}</span>
+                        <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
+                        {t.latency && (
+                          <span className="ov-text-muted ov-mono" style={{ fontSize: 11, margin: "4px 6px 0" }}>
+                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · totalMs {t.latency.totalMs}
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  )}
+                  <div ref={transcriptEndRef} />
                 </div>
-              </div>
-              <div style={{ width: "340px", display: "flex", flexDirection: "column", gap: "12px" }}>
-                <div style={css.card}>
-                  <div style={{ fontSize: "11px", fontWeight: "600", textTransform: "uppercase", marginBottom: "10px", color: "var(--ov-text-soft)" }}>Latency</div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                    <div style={css.meter}>
-                      <div style={css.muted}>STT ms</div>
-                      <div style={{ fontFamily: "monospace", fontWeight: "bold" }}>{telemetry.sttMs}</div>
-                    </div>
-                    <div style={css.meter}>
-                      <div style={css.muted}>LLM TTFT ms</div>
-                      <div style={{ fontFamily: "monospace", fontWeight: "bold" }}>{telemetry.llmTtftMs}</div>
-                    </div>
-                    <div style={css.meter}>
-                      <div style={css.muted}>TTS ms</div>
-                      <div style={{ fontFamily: "monospace", fontWeight: "bold" }}>{telemetry.ttsMs}</div>
-                    </div>
-                    <div style={css.meter}>
-                      <div style={css.muted}>Total ms</div>
-                      <div style={{ fontFamily: "monospace", fontWeight: "bold" }}>{turnStartRef.current ? Math.round(performance.now() - turnStartRef.current) : 0}</div>
-                    </div>
-                  </div>
+              </Card>
+            </div>
+
+            <div className="flex flex-col gap-6">
+              <Card title="Latency" subtitle="Last turn" icon={Activity} actions={totalMs > 0 && <span className={totalMs < 900 ? "ov-badge-live" : totalMs < 1600 ? "ov-badge-info" : "ov-badge-warn"}>{totalMs} ms</span>}>
+                <div className="grid grid-cols-2 gap-3">
+                  <Meter label="STT" value={telemetry.sttMs} color="#38bdf8" max={800} />
+                  <Meter label="LLM" value={telemetry.llmMs || telemetry.llmTtftMs} color="#a78bfa" max={1600} />
+                  <Meter label="TTS" value={telemetry.ttsMs} color="#34d399" max={800} />
+                  <Meter label="Total" value={totalMs} color="var(--ov-brand-gradient)" max={2500} />
                 </div>
-                <div style={css.card}>
-                  <div style={{ fontSize: "11px", fontWeight: "600", textTransform: "uppercase", marginBottom: "8px", color: "var(--ov-text-soft)" }}>Tool Call Events</div>
-                  <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "6px", maxHeight: "160px", overflowY: "auto" }}>
+              </Card>
+              <Card title="Tool calls" subtitle={`${telemetry.toolEvents.length} this session`} icon={Wrench}>
+                {telemetry.toolEvents.length === 0 ? (
+                  <p className="ov-text-muted" style={{ fontSize: 13 }}>No tools called yet.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2 ov-scroll" style={{ maxHeight: 220, overflowY: "auto" }}>
                     {telemetry.toolEvents.map((ev, i) => (
-                      <li key={i} style={{
-                        padding: "6px 8px", backgroundColor: "var(--ov-accent-bg)", color: "var(--ov-accent)",
-                        borderRadius: "6px", border: "1px solid var(--ov-accent)", fontSize: "12px",
-                      }}>
-                        {ev.name || "tool"}: {JSON.stringify(ev.args || {})}
+                      <li key={i} className="ov-card-alt ov-animate-in" style={{ padding: 10 }}>
+                        <div className="ov-mono" style={{ fontWeight: 700, fontSize: 12.5 }}>{ev.name || "tool"}</div>
+                        <div className="ov-mono ov-text-muted" style={{ fontSize: 11, wordBreak: "break-all", marginTop: 2 }}>{JSON.stringify(ev.args || {})}</div>
                       </li>
                     ))}
-                    {telemetry.toolEvents.length === 0 && <span style={css.muted}>None</span>}
                   </ul>
-                </div>
-              </div>
+                )}
+              </Card>
+              <Card title="Knowledge hits" subtitle="Retrieved for the last turn" icon={BookOpen}>
+                {kbHits.length === 0 ? (
+                  <p className="ov-text-muted" style={{ fontSize: 13 }}>No knowledge retrieved yet.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2">
+                    {kbHits.slice(0, 4).map((h, i) => (
+                      <li key={i} className="ov-card-alt" style={{ padding: 10, fontSize: 12.5 }}>
+                        <div style={{ fontWeight: 600 }} className="truncate">{h.sourceTitle || h.title || "Source"}</div>
+                        <div className="ov-text-muted" style={{ marginTop: 2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{h.content || h.text}</div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
             </div>
           </div>
         )}
 
         {tab === "text" && (
-          <div style={{ display: "flex", gap: "16px" }}>
-            <div style={{ flex: 1, minHeight: "400px", display: "flex", flexDirection: "column", gap: "10px" }}>
-              <div style={{ flex: 1, overflowY: "auto", ...css.card, display: "flex", flexDirection: "column", gap: "10px" }}>
-                {messages.map((m, i) => (
-                  <div key={i} style={css.transcriptItem(m.role)}>{m.content}</div>
-                ))}
-                {isSending && <div style={{ alignSelf: "flex-start", ...css.muted, fontStyle: "italic" }}>Assistant typing...</div>}
+          <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6">
+            <div className="ov-card flex flex-col" style={{ minHeight: 520 }}>
+              <div className="ov-card-head" style={{ paddingBottom: 14, borderBottom: "1px solid var(--ov-border)" }}>
+                <div className="flex items-center gap-3">
+                  <span className="ov-icon-tile">
+                    <Bot />
+                  </span>
+                  <div>
+                    <div className="ov-card-title">{selectedAgent?.name || "Agent"}</div>
+                    <div className="ov-card-sub">Prompt-level chat · no audio</div>
+                  </div>
+                </div>
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    className="ov-btn-ghost ov-btn-sm"
+                    onClick={() => {
+                      setMessages([]);
+                      setCurrentTurn(null);
+                    }}
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
-              <form onSubmit={handleTextSubmit} style={{ display: "flex", gap: "8px", borderTop: "1px solid var(--ov-border)", paddingTop: "10px" }}>
-                <input
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Type a message..."
-                  style={{ ...css.input, flex: 1 }}
-                  disabled={isSending}
-                />
-                <button
-                  type="submit"
-                  disabled={isSending || !selectedAgent}
-                  style={css.btn("var(--ov-accent-bg)", "var(--ov-accent)", isSending || !selectedAgent)}
-                >
-                  <Send size={18} /> Send
+              <div className="flex-1 flex flex-col gap-3 ov-scroll" style={{ padding: 20, overflowY: "auto", maxHeight: 560 }}>
+                {messages.length === 0 && (
+                  <div className="ov-empty" style={{ flex: 1 }}>
+                    <span className="ov-empty-icon">
+                      <Sparkles />
+                    </span>
+                    <div className="ov-empty-title">Start the conversation</div>
+                    <div className="ov-empty-text">Type as if you were the caller. The agent replies using its prompt, tools and knowledge.</div>
+                  </div>
+                )}
+                {messages.map((m, i) => (
+                  <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                    <div className={`ov-chat-bubble ${m.role === "user" ? "user" : "agent"}`} style={m.role === "error" ? { color: "var(--ov-danger-text)", borderColor: "var(--ov-danger-border)" } : undefined}>
+                      {m.content}
+                    </div>
+                  </div>
+                ))}
+                {isSending && (
+                  <div className="ov-chat-bubble agent" style={{ width: "fit-content" }}>
+                    <span className="ov-wave" style={{ height: 14 }}>
+                      {[0, 1, 2, 3, 4].map((i) => (
+                        <span key={i} />
+                      ))}
+                    </span>
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
+              <form onSubmit={handleTextSubmit} className="flex gap-2" style={{ padding: 16, borderTop: "1px solid var(--ov-border)" }}>
+                <input className="ov-input" value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Message as the caller…" disabled={isSending} autoFocus />
+                <button type="submit" className="ov-btn-primary" disabled={isSending || !selectedAgent || !chatInput.trim()}>
+                  {isSending ? <Loader2 className="ov-spin" /> : <Send />}
                 </button>
               </form>
-              {currentTurn && (
-                <div style={css.cardAlt} style={{ marginTop: "10px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", ...css.muted, marginBottom: "8px" }}>
-                    <Clock size={14} /> Latency: {currentTurn.latencyMs} ms &nbsp;·&nbsp; TTFT: {currentTurn.ttftMs} ms
+            </div>
+
+            <div className="flex flex-col gap-6">
+              <Card title="Turn inspector" subtitle="Details for the last reply" icon={Activity}>
+                {!currentTurn ? (
+                  <p className="ov-text-muted" style={{ fontSize: 13 }}>Send a message to inspect latency, tools and the rendered prompt.</p>
+                ) : (
+                  <div className="flex flex-col gap-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Meter label="Round trip" value={currentTurn.latencyMs} color="var(--ov-brand-gradient)" max={3000} />
+                      <Meter label="TTFT" value={currentTurn.ttftMs} color="#a78bfa" max={1200} />
+                    </div>
+                    <div>
+                      <div className="ov-label">Tool calls</div>
+                      {(currentTurn.toolCalls || []).length === 0 ? (
+                        <p className="ov-text-muted" style={{ fontSize: 12.5 }}>None</p>
+                      ) : (
+                        <ul className="flex flex-col gap-2">
+                          {currentTurn.toolCalls.map((tc, i) => (
+                            <li key={i} className="ov-card-alt" style={{ padding: 10 }}>
+                              <div className="ov-mono" style={{ fontWeight: 700, fontSize: 12.5 }}>{tc.name || tc.function?.name || "tool"}</div>
+                              <div className="ov-mono ov-text-muted" style={{ fontSize: 11, wordBreak: "break-all" }}>{JSON.stringify(tc.arguments || tc.function?.arguments || {})}</div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    <details>
+                      <summary className="ov-label" style={{ cursor: "pointer" }}>Rendered system prompt</summary>
+                      <pre className="ov-mono ov-scroll" style={{ fontSize: 11.5, maxHeight: 260, overflow: "auto", padding: 12, borderRadius: 10, background: "var(--ov-surface-alt)", border: "1px solid var(--ov-border)", whiteSpace: "pre-wrap", marginTop: 8, color: "var(--ov-text-soft)" }}>{currentTurn.systemPrompt || "—"}</pre>
+                    </details>
                   </div>
-                  <div style={{ fontSize: "11px", fontWeight: "600", textTransform: "uppercase", marginBottom: "6px", color: "var(--ov-text-soft)" }}>Rendered System Prompt</div>
-                  <pre style={{
-                    fontSize: "12px", overflow: "auto", maxHeight: "160px",
-                    backgroundColor: "var(--ov-input-bg)", border: "1px solid var(--ov-input-border)",
-                    borderRadius: "6px", padding: "8px", color: "var(--ov-text-soft)", margin: 0,
-                  }}>{currentTurn.systemPrompt || "—"}</pre>
-                  <div style={{ fontSize: "11px", fontWeight: "600", textTransform: "uppercase", marginTop: "10px", marginBottom: "6px", color: "var(--ov-text-soft)" }}>Tool Calls</div>
-                  <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "6px" }}>
-                    {(currentTurn.toolCalls || []).map((tc, i) => (
-                      <li key={i} style={{
-                        padding: "6px 8px", backgroundColor: "var(--ov-accent-bg)", color: "var(--ov-accent)",
-                        borderRadius: "6px", border: "1px solid var(--ov-accent)", fontSize: "12px",
-                      }}>
-                        <div style={{ fontWeight: "600" }}>{tc.name || "tool"}</div>
-                        <div style={{ fontSize: "11px", opacity: 0.9 }}>{JSON.stringify(tc.arguments || {})}</div>
-                      </li>
-                    ))}
-                    {(currentTurn.toolCalls || []).length === 0 && <span style={css.muted}>No tool calls</span>}
-                  </ul>
-                </div>
-              )}
+                )}
+              </Card>
             </div>
           </div>
         )}
 
-        {tab === "scenarios" && (
-          <ScenarioSuitePanel
-            selectedAgent={selectedAgent}
-            variables={variables}
-            callerPhone={callerPhone.trim()}
-            timezone={variables.timezone || ""}
-          />
-        )}
+        {tab === "scenarios" && <ScenarioSuitePanel selectedAgent={selectedAgent} variables={variables} callerPhone={callerPhone.trim()} timezone={variables.timezone || ""} />}
 
         {tab === "phone" && (
-          <div style={{
-            ...css.cardAlt,
-            backgroundColor: "var(--ov-surface-alt)",
-            display: "flex", flexDirection: "column", gap: "12px", padding: "18px",
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Phone size={20} style={{ color: "var(--ov-accent)" }} />
-              <span style={{ fontWeight: "600" }}>Call My Phone (SIP)</span>
-            </div>
-            <p style={{ margin: 0, fontSize: "13px", color: "var(--ov-text-soft)" }}>
-              Places a real SIP test call. {status?.testMode ? "Test Mode is active: wallet gate is bypassed." : "Requires AI wallet balance >= $0.50."}
-            </p>
-            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-              <input type="tel" placeholder="+15551234567" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} style={{ ...css.input, width: "200px" }} />
-              <select value={testTz} onChange={(e) => setTestTz(e.target.value)} style={css.select("150px")}>
-                <option value="America/New_York">America/New_York</option>
-                <option value="America/Chicago">America/Chicago</option>
-                <option value="America/Los_Angeles">America/Los_Angeles</option>
-                <option value="Asia/Karachi">Asia/Karachi</option>
-                <option value="UTC">UTC</option>
-              </select>
-              <button
-                disabled={callingPhone || !selectedAgent || !testPhone.trim()}
-                onClick={handleCallMyPhone}
-                style={css.btn("var(--ov-accent-bg)", "var(--ov-accent)", callingPhone || !selectedAgent || !testPhone.trim())}
-              >
-                {callingPhone ? <Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} /> : <Phone size={18} />} Call My Phone
-              </button>
-            </div>
-            {phoneCallResult && (
-              <div style={{
-                padding: "8px 12px", borderRadius: "6px", fontSize: "12px",
-                backgroundColor: phoneCallResult.ok ? "var(--ov-success-bg)" : "var(--ov-danger-bg)",
-                color: phoneCallResult.ok ? "var(--ov-success-text)" : "var(--ov-danger-text)",
-                border: "1px solid var(--ov-border)",
-              }}>
-                {phoneCallResult.msg}
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr] gap-6">
+            <Card title="Call my phone" subtitle="Your agent places a real call to your number" icon={PhoneCall}>
+              <div className="flex flex-col gap-4">
+                <Field label="Your phone number">
+                  <input type="tel" className="ov-input ov-mono" placeholder="+15551234567" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} style={{ fontSize: 16, padding: "12px 14px" }} />
+                </Field>
+                <Field label="Timezone">
+                  <select className="ov-select" value={testTz} onChange={(e) => setTestTz(e.target.value)}>
+                    {TIMEZONES.map((tz) => (
+                      <option key={tz}>{tz}</option>
+                    ))}
+                  </select>
+                </Field>
+                <button type="button" className="ov-btn-primary ov-btn-lg" disabled={callingPhone || !selectedAgent || !testPhone.trim()} onClick={handleCallMyPhone}>
+                  {callingPhone ? <Loader2 className="ov-spin" /> : <PhoneCall />} {callingPhone ? "Dialing…" : `Have ${selectedAgent?.name || "the agent"} call me`}
+                </button>
+                {phoneCallResult && (
+                  <div className={phoneCallResult.ok ? "ov-badge-live" : "ov-badge-danger"} style={{ padding: "10px 12px", borderRadius: 10, fontSize: 13, whiteSpace: "normal" }}>
+                    {phoneCallResult.msg}
+                  </div>
+                )}
               </div>
-            )}
+            </Card>
+            <div className="ov-card flex flex-col justify-center gap-4" style={{ padding: 24 }}>
+              <div className="flex items-center gap-3">
+                <span className="ov-icon-tile lg" style={testMode ? { color: "var(--ov-warn-text)", background: "var(--ov-warn-bg)" } : { color: "var(--ov-success-text)", background: "var(--ov-success-bg)" }}>
+                  {testMode ? <FlaskConical /> : <Radio />}
+                </span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>{testMode ? "Test mode: no wallet check" : "Live mode: billed per minute"}</div>
+                  <div className="ov-text-muted" style={{ fontSize: 13 }}>{testMode ? "Phone test calls skip the AI wallet balance requirement." : "Requires at least $0.50 in your AI wallet. Use the switch in the header to change modes."}</div>
+                </div>
+              </div>
+              <ul className="flex flex-col gap-2 ov-text-muted" style={{ fontSize: 13 }}>
+                <li>• Uses real SIP and telephony, just like production calls.</li>
+                <li>• Recorded, transcribed and analyzed in Call Logs.</li>
+                <li>• Answer on your phone and talk naturally.</li>
+              </ul>
+            </div>
           </div>
         )}
       </div>

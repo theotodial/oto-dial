@@ -31,12 +31,23 @@ function deleteMemory(key) {
   memoryCache.delete(key);
 }
 
+const REDIS_CONNECT_TIMEOUT_MS = Math.max(
+  1000,
+  Number(process.env.REDIS_CONNECT_TIMEOUT_MS || 3000) || 3000
+);
+
 export async function getRedisClient() {
   const redisUrl = String(process.env.REDIS_URL || "").trim();
   if (!redisUrl) return null;
 
   if (!redisClientPromise) {
-    const client = createClient({ url: redisUrl });
+    const client = createClient({
+      url: redisUrl,
+      socket: {
+        connectTimeout: REDIS_CONNECT_TIMEOUT_MS,
+        reconnectStrategy: false,
+      },
+    });
     client.on("error", (err) => {
       if (!redisUnavailableLogged) {
         redisUnavailableLogged = true;
@@ -44,20 +55,33 @@ export async function getRedisClient() {
       }
     });
 
-    redisClientPromise = client
-      .connect()
-      .then(() => {
+    // DNS/network failures can leave connect() pending; race a hard timeout so
+    // login/bootstrap paths that await cache deletes never hang for 55s+.
+    redisClientPromise = Promise.race([
+      client.connect().then(() => {
         console.log("[cache] Redis cache connected");
         return client;
-      })
-      .catch((err) => {
-        if (!redisUnavailableLogged) {
-          redisUnavailableLogged = true;
-          console.warn("[cache] Redis connect failed, using in-memory fallback:", err?.message || err);
-        }
-        redisClientPromise = null;
-        return null;
-      });
+      }),
+      new Promise((_, reject) => {
+        setTimeout(
+          () => reject(new Error(`Redis connect timeout after ${REDIS_CONNECT_TIMEOUT_MS}ms`)),
+          REDIS_CONNECT_TIMEOUT_MS
+        );
+      }),
+    ]).catch((err) => {
+      if (!redisUnavailableLogged) {
+        redisUnavailableLogged = true;
+        console.warn("[cache] Redis connect failed, using in-memory fallback:", err?.message || err);
+      }
+      try {
+        client.disconnect().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+      // Stick on a resolved null so callers do not re-enter a hanging connect loop.
+      redisClientPromise = Promise.resolve(null);
+      return null;
+    });
   }
 
   return redisClientPromise;

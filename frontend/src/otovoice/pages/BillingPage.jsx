@@ -1,240 +1,215 @@
 import { useEffect, useState } from "react";
-import { Wallet, ShieldCheck, AlertTriangle, Calculator, Clock, DollarSign } from "lucide-react";
+import { Wallet, ShieldCheck, AlertTriangle, Calculator, Clock, DollarSign, FlaskConical, Zap, Receipt, Repeat, CreditCard, Gauge } from "lucide-react";
 import { getWallet, updateWalletMode } from "../api";
+import { PageHero, StatCard, Card, EmptyState, SkeletonRows, useToasts, errMsg } from "../components/ui";
+import { useOtoVoice } from "../OtoVoiceLayout";
+
+const BILLING_MODES = [
+  { id: "payg", icon: CreditCard, title: "Pay as you go", text: "Top up your AI wallet and pay only for the minutes you use." },
+  { id: "subscription", icon: Repeat, title: "Subscription", text: "Monthly plan with included minutes for steady call volume." },
+];
 
 export default function BillingPage() {
+  const { testMode, testModeAllowed, setTestMode } = useOtoVoice();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [savingMode, setSavingMode] = useState(false);
   const [calcSeconds, setCalcSeconds] = useState(65);
-  const [toast, setToast] = useState("");
+  const [toast, toastNode] = useToasts();
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const res = await getWallet();
-      setData(res);
-    } catch (e) {
-      setToast(e?.response?.data?.error || "Failed to load wallet");
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    getWallet()
+      .then(setData)
+      .catch((e) => toast(errMsg(e, "Failed to load wallet"), "error"))
+      .finally(() => setLoading(false));
+  }, [toast]);
 
-  useEffect(() => { load(); }, []);
-
-  const wallet = data?.wallet || { balanceUsd: 0, billingMode: "payg", minBalanceForSipUsd: 0.5, ratePerMinuteUsd: 0.08, totalMinutesUsed: 0, totalSpentUsd: 0 };
-  const sipGuard = data?.sipGuard || { allowed: (wallet.balanceUsd || 0) >= 0.5, requiredUsd: 0.5 };
-  const usageLogs = Array.isArray(data?.recentUsage)
-    ? data.recentUsage
-    : Array.isArray(data?.usageLogs)
-      ? data.usageLogs
-      : [];
+  const wallet = { balanceUsd: 0, billingMode: "payg", minBalanceForSipUsd: 0.5, ratePerMinuteUsd: 0.08, totalMinutesUsed: 0, totalSpentUsd: 0, ...(data?.wallet || {}) };
+  const minBalance = Number(wallet.minBalanceForSipUsd || 0.5);
+  const balance = Number(wallet.balanceUsd || 0);
+  const eligible = balance >= minBalance;
+  const usageLogs = Array.isArray(data?.recentUsage) ? data.recentUsage : [];
+  const rate = Number(wallet.ratePerMinuteUsd || 0.08);
   const billedPreview = calcSeconds > 0 ? Math.ceil(Number(calcSeconds) / 60) : 0;
-  const costPreview = (billedPreview * (wallet.ratePerMinuteUsd || 0.08)).toFixed(2);
+  const costPreview = (billedPreview * rate).toFixed(2);
 
   const switchMode = async (mode) => {
+    if (mode === wallet.billingMode) return;
     setSavingMode(true);
     try {
       await updateWalletMode(mode);
-      setData((prev) => prev ? { ...prev, wallet: { ...prev.wallet, billingMode: mode } } : prev);
-      setToast(`Billing mode set to ${mode === "payg" ? "Pay-As-You-Go" : "Subscription"}`);
-    } catch {
-      setToast("Could not update billing mode");
+      setData((prev) => ({ ...(prev || {}), wallet: { ...(prev?.wallet || {}), billingMode: mode } }));
+      toast(`Billing mode set to ${mode === "payg" ? "Pay as you go" : "Subscription"}`);
+    } catch (e) {
+      toast(errMsg(e, "Could not update billing mode"), "error");
     } finally {
       setSavingMode(false);
     }
   };
 
-  if (loading) return (
-    <div className="p-8" style={{ color: 'var(--ov-text-soft)' }}>Loading OTO Voice wallet...</div>
-  );
-
-  const cardStyle = {
-    backgroundColor: 'var(--ov-surface)',
-    borderColor: 'var(--ov-border)',
-    color: 'var(--ov-text)'
-  };
-
   return (
-    <div className="space-y-6" style={{ backgroundColor: 'var(--ov-bg)', color: 'var(--ov-text)', minHeight: '100vh' }}>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>Billing & AI Wallet</h1>
-          <p className="text-sm" style={{ color: 'var(--ov-text-soft)' }}>Isolated prepaid wallet for OTO Voice AI agents (separate from human dialer credits).</p>
+    <div className="flex flex-col gap-6">
+      {toastNode}
+      <PageHero
+        art="billing"
+        eyebrow="AI Wallet"
+        eyebrowIcon={Wallet}
+        title="Simple, transparent AI calling costs"
+        subtitle="A prepaid wallet dedicated to OTO Voice, separate from your human dialer credits. Browser tests are always free."
+      >
+        <div className="flex flex-wrap items-center gap-6" style={{ marginTop: 18 }}>
+          <div>
+            <div style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "#7dd3fc", fontWeight: 700 }}>Balance</div>
+            <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.03em", color: "#fff" }}>${balance.toFixed(2)}</div>
+          </div>
+          <div style={{ width: 1, height: 40, background: "rgba(148,163,184,0.25)" }} />
+          <div>
+            <div style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "#c4b5fd", fontWeight: 700 }}>Rate</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: "#e2e8f0" }}>${rate.toFixed(2)}<span style={{ fontSize: 13, color: "#94a3b8" }}>/min</span></div>
+          </div>
         </div>
-        {toast && (
-          <span className="px-3 py-1.5 rounded-lg text-xs font-medium" style={{
-            backgroundColor: 'var(--ov-accent-soft)',
-            color: 'var(--ov-accent)',
-            border: '1px solid var(--ov-accent)'
-          }}>
-            {toast}
-          </span>
-        )}
-      </div>
+      </PageHero>
 
-      {data?.testMode && (
-        <div className="rounded-xl border p-4 flex items-start gap-3" style={{
-          backgroundColor: 'var(--ov-info-bg)',
-          color: 'var(--ov-info-text)',
-          borderColor: 'var(--ov-border)'
-        }}>
-          <div className="text-sm">
-            <div className="font-semibold" style={{ color: 'var(--ov-info-text)' }}>Test Mode Active</div>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--ov-info-text)', opacity: 0.9 }}>
-              No subscription or wallet balance required during development. WebRTC tests are always $0.00 free. Set OTOVOICE_TEST_MODE=false on the server when ready to enforce billing.
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 ov-stagger">
+        <div className="ov-card flex items-start gap-4" style={{ padding: 20, borderColor: testMode ? "var(--ov-warn-border)" : "var(--ov-success-border)" }}>
+          <span className="ov-icon-tile lg" style={{ color: testMode ? "var(--ov-warn-text)" : "var(--ov-success-text)", background: testMode ? "var(--ov-warn-bg)" : "var(--ov-success-bg)" }}>
+            {testMode ? <FlaskConical /> : <Zap />}
+          </span>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div style={{ fontWeight: 700, fontSize: 15 }}>{testMode ? "Test mode is on" : "Live mode is on"}</div>
+              <div className="ov-segmented">
+                <button type="button" aria-pressed={testMode} disabled={!testModeAllowed} onClick={() => !testMode && setTestMode(true)}>
+                  <FlaskConical /> Test
+                </button>
+                <button type="button" aria-pressed={!testMode} onClick={() => testMode && setTestMode(false)}>
+                  <Zap /> Live
+                </button>
+              </div>
+            </div>
+            <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 6, lineHeight: 1.55 }}>
+              {testMode
+                ? "Phone test calls skip the wallet check, so you can build and iterate freely. Switch to Live when you're ready for real billing."
+                : "Real phone calls are billed per full minute and need the minimum wallet balance."}
+              {!testModeAllowed && " Test mode has been disabled on this server."}
             </p>
           </div>
         </div>
-      )}
 
-      {/* Hard Balance Guard Banner */}
-      <div className="rounded-xl border p-4 flex items-start gap-3" style={sipGuard.allowed
-        ? { backgroundColor: 'var(--ov-success-bg)', color: 'var(--ov-success-text)', borderColor: 'var(--ov-border)' }
-        : { backgroundColor: 'var(--ov-warn-bg)', color: 'var(--ov-warn-text)', borderColor: 'var(--ov-border)' }}>
-        {sipGuard.allowed ? (
-          <ShieldCheck className="w-5 h-5 mt-0.5 shrink-0" style={{ color: 'var(--ov-success-text)' }} />
-        ) : (
-          <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" style={{ color: 'var(--ov-warn-text)' }} />
-        )}
-        <div className="text-sm">
-          <div className="font-semibold" style={{ color: 'var(--ov-text)' }}>
-            {sipGuard.allowed ? "SIP Calling Eligible (Balance >= $0.50)" : "Hard Balance Check: Below $0.50 Minimum for Real SIP Calls"}
-          </div>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--ov-text-muted)', opacity: 0.9 }}>
-            Real SIP outbound/inbound calls require at least $0.50 in your OTO Voice wallet. Prompt Text Chat and Browser Voice Test Lab are always $0 free.
-          </p>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="ov-card p-5" style={cardStyle}>
-          <div className="flex items-center justify-between text-xs mb-2" style={{ color: 'var(--ov-text-soft)' }}>
-            <span>Prepaid Balance</span>
-            <Wallet className="w-4 h-4" style={{ color: 'var(--ov-accent)' }} />
-          </div>
-          <div className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>${Number(wallet.balanceUsd || 0).toFixed(2)}</div>
-          <div className="text-xs mt-1" style={{ color: 'var(--ov-text-muted)' }}>Separate AI wallet</div>
-        </div>
-        <div className="ov-card p-5" style={cardStyle}>
-          <div className="flex items-center justify-between text-xs mb-2" style={{ color: 'var(--ov-text-soft)' }}>
-            <span>Billed AI Minutes</span>
-            <Clock className="w-4 h-4" style={{ color: 'var(--ov-accent-soft)' }} />
-          </div>
-          <div className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>{wallet.totalMinutesUsed || 0} min</div>
-          <div className="text-xs mt-1" style={{ color: 'var(--ov-text-muted)' }}>60/60 full-minute rounding</div>
-        </div>
-        <div className="ov-card p-5" style={cardStyle}>
-          <div className="flex items-center justify-between text-xs mb-2" style={{ color: 'var(--ov-text-soft)' }}>
-            <span>Total Spent</span>
-            <DollarSign className="w-4 h-4" style={{ color: 'var(--ov-success-text)' }} />
-          </div>
-          <div className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>${Number(wallet.totalSpentUsd || 0).toFixed(2)}</div>
-          <div className="text-xs mt-1" style={{ color: 'var(--ov-text-muted)' }}>Rate: ${Number(wallet.ratePerMinuteUsd || 0.08).toFixed(2)}/min</div>
-        </div>
-        <div className="ov-card p-5" style={cardStyle}>
-          <div className="text-xs mb-2" style={{ color: 'var(--ov-text-soft)' }}>Billing Mode</div>
-          <div className="flex gap-2 mt-1">
-            <button
-              type="button"
-              disabled={savingMode}
-              onClick={() => switchMode("payg")}
-              className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border"
-              style={{
-                backgroundColor: wallet.billingMode === "payg" ? 'var(--ov-accent)' : 'var(--ov-surface-alt)',
-                borderColor: wallet.billingMode === "payg" ? 'var(--ov-accent)' : 'var(--ov-border)',
-                color: wallet.billingMode === "payg" ? 'var(--ov-text)' : 'var(--ov-text-soft)'
-              }}
-            >
-              PAYG
-            </button>
-            <button
-              type="button"
-              disabled={savingMode}
-              onClick={() => switchMode("subscription")}
-              className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border"
-              style={{
-                backgroundColor: wallet.billingMode === "subscription" ? 'var(--ov-accent)' : 'var(--ov-surface-alt)',
-                borderColor: wallet.billingMode === "subscription" ? 'var(--ov-accent)' : 'var(--ov-border)',
-                color: wallet.billingMode === "subscription" ? 'var(--ov-text)' : 'var(--ov-text-soft)'
-              }}
-            >
-              Subscription
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* 60/60 Rounding Calculator */}
-      <div className="ov-card p-5" style={cardStyle}>
-        <div className="flex items-center gap-2 font-semibold mb-3" style={{ color: 'var(--ov-text)' }}>
-          <Calculator className="w-4 h-4" style={{ color: 'var(--ov-accent)' }} />
-          60/60 Minute Rounding Preview
-        </div>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <label className="flex items-center gap-2" style={{ color: 'var(--ov-text-soft)' }}>
-            Raw call seconds:
-            <input
-              type="number"
-              min="0"
-              value={calcSeconds}
-              onChange={(e) => setCalcSeconds(Math.max(0, Number(e.target.value) || 0))}
-              className="ov-input w-24"
-            />
-          </label>
-          <span style={{ color: 'var(--ov-text-muted)' }}>→</span>
-          <span className="px-3 py-1.5 rounded-lg font-medium" style={{
-            backgroundColor: 'var(--ov-accent-soft)',
-            color: 'var(--ov-accent)'
-          }}>
-            {billedPreview} billed min (${costPreview} USD)
+        <div className="ov-card flex items-start gap-4" style={{ padding: 20 }}>
+          <span className="ov-icon-tile lg" style={{ color: eligible ? "var(--ov-success-text)" : "var(--ov-warn-text)", background: eligible ? "var(--ov-success-bg)" : "var(--ov-warn-bg)" }}>
+            {eligible ? <ShieldCheck /> : <AlertTriangle />}
           </span>
+          <div className="flex-1 min-w-0">
+            <div style={{ fontWeight: 700, fontSize: 15 }}>{eligible ? "Ready for phone calls" : `Top up to $${minBalance.toFixed(2)} for live phone calls`}</div>
+            <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 6, lineHeight: 1.55 }}>
+              Live inbound and outbound calls need at least ${minBalance.toFixed(2)} in your wallet. Text chat and browser voice tests are always free.
+            </p>
+            <div className="ov-progress" style={{ marginTop: 12 }}>
+              <span style={{ width: `${Math.min(100, (balance / minBalance) * 100)}%` }} />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Usage Logs */}
-      <div className="ov-card overflow-hidden" style={cardStyle}>
-        <div className="px-5 py-3.5 border-b text-sm font-semibold" style={{
-          borderColor: 'var(--ov-border)',
-          color: 'var(--ov-text)'
-        }}>
-          Recent Usage Logs
-        </div>
-        {usageLogs.length === 0 ? (
-          <div className="p-6 text-sm" style={{ color: 'var(--ov-text-muted)' }}>
-            No billed AI call usage yet.
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 ov-stagger">
+        <StatCard loading={loading} label="Prepaid balance" value={balance} format={(v) => `$${v.toFixed(2)}`} icon={Wallet} hint="Dedicated AI wallet" glow="#38bdf8" />
+        <StatCard loading={loading} label="Billed minutes" value={Number(wallet.totalMinutesUsed || 0)} icon={Clock} hint="60/60 full-minute rounding" glow="#a78bfa" />
+        <StatCard loading={loading} label="Total spent" value={Number(wallet.totalSpentUsd || 0)} format={(v) => `$${v.toFixed(2)}`} icon={DollarSign} hint={`Rate $${rate.toFixed(2)}/min`} glow="#34d399" />
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <Card title="Billing plan" subtitle="How AI minutes are charged" icon={Gauge} className="xl:col-span-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {BILLING_MODES.map((m) => {
+              const Icon = m.icon;
+              const active = wallet.billingMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={savingMode}
+                  onClick={() => switchMode(m.id)}
+                  className="ov-card-alt ov-card-hover text-left"
+                  style={{ padding: 18, borderColor: active ? "var(--ov-accent)" : undefined, boxShadow: active ? "var(--ov-glow)" : undefined }}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="ov-icon-tile">
+                      <Icon />
+                    </span>
+                    <span
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 999,
+                        border: `2px solid ${active ? "var(--ov-accent)" : "var(--ov-border-strong)"}`,
+                        boxShadow: active ? "inset 0 0 0 3px var(--ov-surface-solid)" : undefined,
+                        background: active ? "var(--ov-accent)" : "transparent",
+                        transition: "all .2s",
+                      }}
+                    />
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: 15, marginTop: 12 }}>{m.title}</div>
+                  <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.5 }}>{m.text}</p>
+                </button>
+              );
+            })}
           </div>
+        </Card>
+
+        <Card title="Cost calculator" subtitle="60/60 rounding preview" icon={Calculator}>
+          <label className="ov-label">Call length (seconds)</label>
+          <input type="number" min="0" value={calcSeconds} onChange={(e) => setCalcSeconds(Math.max(0, Number(e.target.value) || 0))} className="ov-input" />
+          <input type="range" min="0" max="600" value={Math.min(600, calcSeconds)} onChange={(e) => setCalcSeconds(Number(e.target.value))} className="ov-range" style={{ marginTop: 12, '--ov-range-pct': `${(Math.min(600, calcSeconds) / 600) * 100}%` }} />
+          <div className="ov-card-alt flex items-center justify-between" style={{ padding: 14, marginTop: 12 }}>
+            <div>
+              <div className="ov-text-muted" style={{ fontSize: 12 }}>Billed</div>
+              <div style={{ fontWeight: 700, fontSize: 18 }}>{billedPreview} min</div>
+            </div>
+            <div className="text-right">
+              <div className="ov-text-muted" style={{ fontSize: 12 }}>Cost</div>
+              <div className="ov-gradient-text" style={{ fontWeight: 800, fontSize: 22 }}>${costPreview}</div>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <Card title="Usage history" subtitle="Recent billed AI calls" icon={Receipt}>
+        {loading ? (
+          <SkeletonRows rows={4} />
+        ) : usageLogs.length === 0 ? (
+          <EmptyState icon={Receipt} title="No billed usage yet" text="Billed phone calls will appear here with their exact rounded minutes and cost." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="ov-table w-full text-left text-xs" style={{ color: 'var(--ov-text-soft)' }}>
-              <thead style={{ color: 'var(--ov-text-muted)', backgroundColor: 'var(--ov-surface-alt)' }}>
+          <div className="ov-table-wrap">
+            <table className="ov-table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Call ID</th>
-                  <th className="px-4 py-2.5">Mode</th>
-                  <th className="px-4 py-2.5">Raw Sec</th>
-                  <th className="px-4 py-2.5">Billed Min</th>
-                  <th className="px-4 py-2.5">Amount</th>
+                  <th>Date</th>
+                  <th>Call</th>
+                  <th>Type</th>
+                  <th>Raw</th>
+                  <th>Billed</th>
+                  <th style={{ textAlign: "right" }}>Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y" style={{ borderColor: 'var(--ov-border)' }}>
-                {Array.isArray(usageLogs) ? usageLogs.map((u) => (
-                  <tr key={u._id} style={{ color: 'var(--ov-text-soft)' }}>
-                    <td className="px-4 py-2.5">{new Date(u.createdAt).toLocaleString()}</td>
-                    <td className="px-4 py-2.5 font-mono">{String(u.callId || "").slice(-8)}</td>
-                    <td className="px-4 py-2.5">{u.mode}</td>
-                    <td className="px-4 py-2.5">{u.rawSeconds}s</td>
-                    <td className="px-4 py-2.5">{u.billedMinutes} min</td>
-                    <td className="px-4 py-2.5">${Number(u.amountUsd || 0).toFixed(2)}</td>
+              <tbody>
+                {usageLogs.map((u) => (
+                  <tr key={u._id}>
+                    <td>{new Date(u.createdAt).toLocaleString()}</td>
+                    <td className="ov-mono ov-text-muted">…{String(u.callId || "").slice(-8)}</td>
+                    <td>
+                      <span className="ov-badge-neutral">{u.mode}</span>
+                    </td>
+                    <td className="ov-mono">{u.rawSeconds}s</td>
+                    <td className="ov-mono">{u.billedMinutes} min</td>
+                    <td className="ov-mono" style={{ textAlign: "right", fontWeight: 600 }}>${Number(u.amountUsd || 0).toFixed(2)}</td>
                   </tr>
-                )) : null}
+                ))}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

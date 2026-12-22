@@ -71,6 +71,92 @@ export function pcm16ToWav(pcmBuffer, sampleRate = 8000, channels = 1) {
   return Buffer.concat([header, pcmBuffer]);
 }
 
+function readWavPcm(wavBuffer) {
+  if (!Buffer.isBuffer(wavBuffer) || wavBuffer.length < 44) return null;
+  if (wavBuffer.subarray(0, 4).toString("ascii") !== "RIFF") return null;
+  if (wavBuffer.subarray(8, 12).toString("ascii") !== "WAVE") return null;
+  let offset = 12;
+  let sampleRate = 16000;
+  let channels = 1;
+  let bits = 16;
+  let dataStart = -1;
+  let dataBytes = 0;
+  while (offset + 8 <= wavBuffer.length) {
+    const id = wavBuffer.subarray(offset, offset + 4).toString("ascii");
+    const size = wavBuffer.readUInt32LE(offset + 4);
+    const body = offset + 8;
+    if (id === "fmt " && body + 16 <= wavBuffer.length) {
+      channels = wavBuffer.readUInt16LE(body + 2) || 1;
+      sampleRate = wavBuffer.readUInt32LE(body + 4) || 16000;
+      bits = wavBuffer.readUInt16LE(body + 14) || 16;
+    } else if (id === "data") {
+      dataStart = body;
+      dataBytes = Math.min(size, wavBuffer.length - body);
+      break;
+    }
+    offset = body + size + (size % 2);
+  }
+  if (dataStart < 0 || bits !== 16 || channels < 1) return null;
+  return {
+    sampleRate,
+    channels,
+    pcm: wavBuffer.subarray(dataStart, dataStart + dataBytes),
+  };
+}
+
+function frameRms(pcm, startSample, count) {
+  let sum = 0;
+  for (let i = 0; i < count; i++) {
+    const s = pcm.readInt16LE((startSample + i) * 2);
+    sum += s * s;
+  }
+  return Math.sqrt(sum / Math.max(1, count)) / 32768;
+}
+
+/** Drop leading and trailing silence from a 16-bit WAV so Whisper sees mostly speech. */
+export function trimWavSilence(wavBuffer, opts = {}) {
+  const parsed = readWavPcm(wavBuffer);
+  if (!parsed) return { wav: wavBuffer, trimmed: false, speechMs: 0, silent: false };
+  const { pcm, sampleRate, channels } = parsed;
+  const frame = Math.max(1, Math.round(sampleRate * 0.02));
+  const totalSamples = Math.floor(pcm.length / (2 * channels));
+  if (totalSamples < frame) return { wav: wavBuffer, trimmed: false, speechMs: 0, silent: true };
+
+  const threshold = opts.threshold ?? 0.012;
+  const padMs = opts.padMs ?? 200;
+  const padFrames = Math.max(1, Math.round(padMs / 20));
+  const frames = Math.floor(totalSamples / frame);
+  let first = -1;
+  let last = -1;
+  for (let f = 0; f < frames; f++) {
+    const rms = frameRms(pcm, f * frame * channels, frame);
+    if (rms >= threshold) {
+      if (first < 0) first = f;
+      last = f;
+    }
+  }
+  if (first < 0) {
+    return { wav: pcm16ToWav(Buffer.alloc(0), sampleRate, 1), trimmed: true, speechMs: 0, silent: true };
+  }
+  const startFrame = Math.max(0, first - padFrames);
+  const endFrame = Math.min(frames - 1, last + padFrames);
+  const startSample = startFrame * frame;
+  const endSample = Math.min(totalSamples, (endFrame + 1) * frame);
+  let mono = Buffer.alloc((endSample - startSample) * 2);
+  for (let i = startSample; i < endSample; i++) {
+    let mixed = 0;
+    for (let c = 0; c < channels; c++) mixed += pcm.readInt16LE((i * channels + c) * 2);
+    mono.writeInt16LE(Math.round(mixed / channels), (i - startSample) * 2);
+  }
+  const speechMs = Math.round(((endSample - startSample) / sampleRate) * 1000);
+  return {
+    wav: pcm16ToWav(mono, sampleRate, 1),
+    trimmed: startFrame > 0 || endFrame < frames - 1 || channels !== 1,
+    speechMs,
+    silent: speechMs < (opts.minSpeechMs ?? 180),
+  };
+}
+
 const fillerCache = new Map();
 
 export async function getCachedFillerAudio(voice, synthesizeFn) {

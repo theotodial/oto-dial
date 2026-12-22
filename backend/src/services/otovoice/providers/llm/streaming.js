@@ -25,7 +25,7 @@ export function extractCompletedSentences(buffer) {
       const next = buffer[i + 1];
       if (next === undefined || next === " " || next === "\n" || next === "\r" || next === "\t") {
         const sentence = buffer.slice(start, i + 1).trim();
-        if (sentence.length >= 12) {
+        if (sentence.length >= 8) {
           sentences.push(sentence);
           start = i + 1;
           while (start < buffer.length && /\s/.test(buffer[start])) {
@@ -42,15 +42,27 @@ export function extractCompletedSentences(buffer) {
   return { sentences, remainder: buffer.slice(start) };
 }
 
+function collectToolDelta(store, deltas) {
+  for (const delta of deltas || []) {
+    const idx = delta.index ?? 0;
+    if (!store[idx]) {
+      store[idx] = { id: delta.id || `call_${idx}`, type: "function", function: { name: "", arguments: "" } };
+    }
+    if (delta.id) store[idx].id = delta.id;
+    if (delta.function?.name) store[idx].function.name += delta.function.name;
+    if (delta.function?.arguments) store[idx].function.arguments += delta.function.arguments;
+  }
+}
+
 export async function generateReplyStream(messages, tools = [], opts = {}, onSentence = null) {
   const start = Date.now();
   let ttftMs = null;
   const provider = opts.provider || "groq_gpt_oss_20b";
-  const model = opts.model || "gpt-oss-20b";
+  const model = opts.model || "openai/gpt-oss-20b";
   const apiKey = opts.apiKey || process.env.GROQ_API_KEY;
-  const timeoutMs = opts.timeoutMs || 12000;
+  const timeoutMs = opts.timeoutMs || 25000;
 
-  if (provider !== "groq_gpt_oss_20b" || !apiKey || tools.length > 0) {
+  if (provider !== "groq_gpt_oss_20b" || !apiKey) {
     const result = await generateReply(messages, tools, opts);
     return {
       ...result,
@@ -68,6 +80,11 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
     let text = "";
     let buffer = "";
     let sentenceChain = Promise.resolve();
+    let streamEndedAt = null;
+    let spokenSentences = 0;
+    const maxSentences = opts.maxSentences ?? 2;
+    let sawToolCall = false;
+    const toolStore = [];
 
     const finish = (result) => {
       if (resolved) return;
@@ -76,15 +93,37 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
       resolve(result);
     };
 
+    const queueSentence = (sentence) => {
+      if (!sentence || !sentence.trim()) return;
+      const piece = sentence.trim();
+      if (!text.includes(piece)) text += (text ? " " : "") + piece;
+      if (sawToolCall || spokenSentences >= maxSentences) return;
+      spokenSentences += 1;
+      sentenceChain = sentenceChain.then(() => {
+        if (onSentence) return onSentence(piece);
+        return Promise.resolve();
+      });
+    };
+
     try {
       const controller = new AbortController();
-      const body = JSON.stringify({
+      if (opts.signal) {
+        if (opts.signal.aborted) controller.abort();
+        else opts.signal.addEventListener("abort", () => controller.abort(), { once: true });
+      }
+      const payload = {
         model,
         messages,
         stream: true,
-        temperature: opts.temperature ?? 0.7,
-        max_tokens: opts.maxTokens ?? 1024,
-      });
+        temperature: opts.temperature ?? 0.5,
+        max_tokens: opts.maxTokens ?? 160,
+        reasoning_effort: opts.reasoningEffort || "low",
+      };
+      if (tools && tools.length) {
+        payload.tools = tools;
+        payload.tool_choice = "auto";
+      }
+      const body = JSON.stringify(payload);
 
       const options = {
         hostname: "api.groq.com",
@@ -104,6 +143,25 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
 
       const req = https.request(options, (res) => {
         let lineBuf = "";
+        if (res.statusCode && res.statusCode >= 400) {
+          let errBody = "";
+          res.on("data", (chunk) => { errBody += chunk.toString(); });
+          res.on("end", () => {
+            finish({
+              text: RECOVERY_PHRASE,
+              toolCalls: [],
+              ttftMs,
+              totalMs: Date.now() - start,
+              streamed: false,
+              mock: true,
+              warning: `Groq stream HTTP ${res.statusCode}: ${errBody.slice(0, 180)}`,
+              provider,
+              model,
+              timedOut: false,
+            });
+          });
+          return;
+        }
 
         const flushLine = (line) => {
           const trimmed = line.trim();
@@ -113,18 +171,23 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
           try {
             const parsed = JSON.parse(data);
             const delta = parsed.choices?.[0]?.delta || {};
+            if (delta.tool_calls?.length) {
+              sawToolCall = true;
+              collectToolDelta(toolStore, delta.tool_calls);
+            }
             const content = delta.content || "";
             if (content) {
               if (ttftMs === null) ttftMs = Date.now() - start;
               buffer += content;
-              const { sentences, remainder } = extractCompletedSentences(buffer);
-              for (const s of sentences) {
-                text += s;
-                sentenceChain = sentenceChain.then(() => {
-                  if (onSentence) return onSentence(s);
-                  return Promise.resolve();
-                });
+              if (spokenSentences === 0) {
+                const clause = buffer.match(/^(.{8,}?[,;:])\s+/);
+                if (clause && clause[1].trim().split(/\s+/).length >= 3) {
+                  queueSentence(clause[1].trim());
+                  buffer = buffer.slice(clause[0].length);
+                }
               }
+              const { sentences, remainder } = extractCompletedSentences(buffer);
+              for (const s of sentences) queueSentence(s);
               buffer = remainder;
             }
           } catch {
@@ -143,18 +206,39 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
         res.on("end", () => {
           if (resolved) return;
           flushLine(lineBuf);
-          text += buffer;
+          if (buffer.trim()) queueSentence(buffer.trim());
           buffer = "";
-          finish({
-            text,
-            toolCalls: [],
-            ttftMs,
-            totalMs: Date.now() - start,
-            streamed: true,
-            mock: false,
-            provider,
-            model,
-            timedOut: false,
+          streamEndedAt = Date.now();
+          const toolCalls = toolStore.filter((tc) => tc?.function?.name);
+          sentenceChain.then(async () => {
+            let finalText = text.trim();
+            if (!finalText && toolCalls.length === 0 && !controller.signal.aborted) {
+              const fallback = await generateReply(messages, tools, opts);
+              finalText = String(fallback.text || "").trim();
+            }
+            finish({
+              text: finalText,
+              toolCalls,
+              ttftMs,
+              totalMs: (streamEndedAt || Date.now()) - start,
+              streamed: spokenSentences > 0 && toolCalls.length === 0,
+              mock: false,
+              provider,
+              model,
+              timedOut: false,
+            });
+          }).catch(() => {
+            finish({
+              text: text.trim() || RECOVERY_PHRASE,
+              toolCalls,
+              ttftMs,
+              totalMs: Date.now() - start,
+              streamed: false,
+              mock: false,
+              provider,
+              model,
+              timedOut: false,
+            });
           });
         });
       });
@@ -175,7 +259,7 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
 
       req.on("abort", () => {
         finish({
-          text: RECOVERY_PHRASE,
+          text: text.trim() || buffer.trim() || RECOVERY_PHRASE,
           toolCalls: [],
           timedOut: true,
           ttftMs,

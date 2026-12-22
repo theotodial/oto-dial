@@ -12,7 +12,7 @@ import {
   OtoVoiceUsageLog,
 } from '../models/otovoice/index.js';
 import { encryptSecret, decryptSecret, maskSecret } from '../services/otovoice/utils/crypto.js';
-import { canStartCall, roundUpToFullMinute, enforceMaxDuration, isTestModeEnabled } from '../services/otovoice/utils/billingGuard.js';
+import { canStartCall, roundUpToFullMinute, enforceMaxDuration, isTestModeEnabled, isTestModeAllowed } from '../services/otovoice/utils/billingGuard.js';
 import {
   generateReply,
   renderPromptTemplate,
@@ -33,7 +33,7 @@ import { dispatchCallWebhook } from '../services/otovoice/webhooks/dispatcher.js
 import { retrieveKnowledgeChunks, formatKnowledgeContext } from '../services/otovoice/knowledge/index.js';
 import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition } from '../services/otovoice/flow/engine.js';
 import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from '../services/otovoice/memory/contacts.js';
-import { stripMarkdownForSpeech } from '../services/otovoice/speech/shaping.js';
+import { humanizeForSpeech } from '../services/otovoice/speech/shaping.js';
 import { evaluatePostCallQA } from '../services/otovoice/qa/evaluator.js';
 
 const router = express.Router();
@@ -65,6 +65,21 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   data.maxDurationMinutes = body.maxDurationMinutes ?? body.maxCallDuration ?? undefined;
   data.amdEnabled = body.amdEnabled ?? body.amd ?? undefined;
   data.comfortNoise = body.comfortNoise ?? body.backgroundNoise ?? undefined;
+  if (body.comfortNoiseDb !== undefined) {
+    const db = Number(body.comfortNoiseDb);
+    if (!Number.isFinite(db) || db < -40 || db > -35) return { error: 'Comfort noise must be between -40 and -35 dB' };
+    data.comfortNoiseDb = Math.round(db);
+  }
+  if (body.speechRate !== undefined) {
+    const rate = Number(body.speechRate);
+    if (!Number.isFinite(rate) || rate < -10 || rate > 15) return { error: 'Speech rate must be between -10 and 15 percent' };
+    data.speechRate = Math.round(rate);
+  }
+  if (body.speechPitch !== undefined) {
+    const pitch = Number(body.speechPitch);
+    if (!Number.isFinite(pitch) || pitch < -8 || pitch > 8) return { error: 'Speech pitch must be between -8 and 8 Hz' };
+    data.speechPitch = Math.round(pitch);
+  }
   data.active = body.active ?? body.isActive ?? undefined;
   data.callType = body.callType ?? body.goal ?? undefined;
 
@@ -93,6 +108,11 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   }
 
   if (body.variables !== undefined) data.variables = body.variables;
+  if (body.variableDefaults !== undefined) {
+    data.variableDefaults = body.variableDefaults && typeof body.variableDefaults === 'object' && !Array.isArray(body.variableDefaults)
+      ? body.variableDefaults
+      : {};
+  }
   if (body.tools !== undefined) data.tools = body.tools;
   if (body.postCall !== undefined) data.postCall = body.postCall;
 
@@ -127,7 +147,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
     OtoVoiceCall.countDocuments({ userId }),
     OtoVoiceCall.aggregate([
       { $match: { userId } },
-      { $group: { _id: null, total: { $sum: '$durationSec' } } },
+      { $group: { _id: null, total: { $sum: '$rawDurationSeconds' } } },
     ]),
     OtoVoiceAgent.countDocuments({ userId, active: { $ne: false } }),
     OtoVoiceCall.find({ userId }).sort({ startedAt: -1 }).limit(10).lean(),
@@ -153,13 +173,17 @@ router.get('/overview', asyncHandler(async (req, res) => {
     minutesUsedMonth,
     providerStack,
     ready: providerStack.ready,
-    testMode: isTestModeEnabled(),
+    testMode: isTestModeEnabled(wallet),
+    testModeAllowed: isTestModeAllowed(),
   });
 }));
 
 router.get('/status', asyncHandler(async (req, res) => {
-  const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
-  res.json({ ...buildProviderStack(integration), testMode: isTestModeEnabled() });
+  const [integration, wallet] = await Promise.all([
+    OtoVoiceIntegration.findOne({ userId: req.userId }).lean(),
+    OtoVoiceWallet.findOne({ userId: req.userId }).select('testMode').lean(),
+  ]);
+  res.json({ ...buildProviderStack(integration), testMode: isTestModeEnabled(wallet), testModeAllowed: isTestModeAllowed() });
 }));
 
 // Static in-memory edge-tts catalog; allow private browser caching so it is not refetched constantly.
@@ -284,7 +308,7 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
   });
 
   const reply = agent.speechShaping?.enabled !== false
-    ? stripMarkdownForSpeech(trans.cleanReply)
+    ? humanizeForSpeech(trans.cleanReply, { maxSentences: agent.speechShaping?.maxSentences ?? 2 })
     : trans.cleanReply;
 
   res.json({
@@ -306,18 +330,44 @@ router.post('/test/chat', asyncHandler(async (req, res) => {
   });
 }));
 
+const CONNECTOR_FIELDS = {
+  googleCalendar: { plain: ['checkAvailability', 'bookSlot', 'reschedule'], secret: ['credentials', 'encryptedCredentials'] },
+  email: { plain: ['mode', 'fromAddress'], secret: ['credentials', 'encryptedCredentials'] },
+  sms10dlc: { plain: ['enabled'], secret: null },
+  webhook: { plain: ['url'], secret: ['secret', 'encryptedSecret'] },
+};
+const PROVIDER_FIELDS = {
+  liveLlm: ['provider', 'model', 'baseUrl'],
+  postCallLlm: ['provider', 'model', 'baseUrl'],
+  stt: ['provider'],
+  tts: ['provider', 'voice'],
+};
+
+// Never ship ciphertext to the browser: replace encrypted fields with a boolean + masked hint.
+function publicIntegration(integration = {}) {
+  const connectors = {};
+  for (const [name, spec] of Object.entries(CONNECTOR_FIELDS)) {
+    const src = integration.connectors?.[name] || {};
+    const out = { status: src.status || (name === 'sms10dlc' ? 'coming_soon' : 'not_configured') };
+    for (const f of spec.plain) if (src[f] !== undefined) out[f] = src[f];
+    if (spec.secret) out.hasSecret = Boolean(src[spec.secret[1]]);
+    connectors[name] = out;
+  }
+  const providers = {};
+  for (const [role, fields] of Object.entries(PROVIDER_FIELDS)) {
+    const src = integration.providers?.[role] || {};
+    const out = {};
+    for (const f of fields) if (src[f] !== undefined) out[f] = src[f];
+    out.hasApiKey = Boolean(src.encryptedApiKey);
+    providers[role] = out;
+  }
+  return { connectors, providers };
+}
+
 router.get('/integrations', asyncHandler(async (req, res) => {
   const integration = (await OtoVoiceIntegration.findOne({ userId: req.userId }).lean()) || {};
-
-  const masked = { ...integration };
-  for (const key of Object.keys(masked)) {
-    if (/key|secret|token/i.test(key)) {
-      masked[key] = maskSecret(String(masked[key] || ''));
-    }
-  }
-
   res.json({
-    ...masked,
+    ...publicIntegration(integration),
     hasGroqEnv: !!process.env.GROQ_API_KEY,
     hasNvidiaEnv: !!process.env.NVIDIA_NIM_API_KEY,
     hasEncryptionKey: !!process.env.OTOVOICE_ENCRYPTION_KEY,
@@ -325,29 +375,44 @@ router.get('/integrations', asyncHandler(async (req, res) => {
 }));
 
 router.put('/integrations', asyncHandler(async (req, res) => {
-  const userId = req.userId;
-  const updates = { ...req.body };
-  const secretFields = [
-    'groqApiKey',
-    'nvidiaApiKey',
-    'deepgramApiKey',
-    'elevenlabsApiKey',
-    'smtpPass',
-  ];
+  const body = req.body || {};
+  const $set = {};
+  const $unset = {};
 
-  for (const field of secretFields) {
-    if (updates[field] === undefined) continue;
-    if (updates[field] === '') continue;
-    updates[`${field}Enc`] = encryptSecret(updates[field]);
-    delete updates[field];
+  for (const [name, spec] of Object.entries(CONNECTOR_FIELDS)) {
+    const src = body.connectors?.[name];
+    if (!src || typeof src !== 'object') continue;
+    for (const f of spec.plain) if (src[f] !== undefined) $set[`connectors.${name}.${f}`] = src[f];
+    if (spec.secret) {
+      const [inField, storeField] = spec.secret;
+      if (typeof src[inField] === 'string' && src[inField].trim()) {
+        $set[`connectors.${name}.${storeField}`] = encryptSecret(src[inField].trim());
+        if (name !== 'googleCalendar') $set[`connectors.${name}.status`] = 'connected';
+      } else if (src.clearSecret === true) {
+        $unset[`connectors.${name}.${storeField}`] = '';
+        $set[`connectors.${name}.status`] = 'not_configured';
+      }
+    }
   }
 
-  const integration = await OtoVoiceIntegration.findOneAndUpdate(
-    { userId },
-    updates,
-    { new: true, upsert: true }
-  );
-  res.json(integration);
+  for (const [role, fields] of Object.entries(PROVIDER_FIELDS)) {
+    const src = body.providers?.[role];
+    if (!src || typeof src !== 'object') continue;
+    for (const f of fields) if (typeof src[f] === 'string') $set[`providers.${role}.${f}`] = src[f];
+    if (typeof src.apiKey === 'string' && src.apiKey.trim()) {
+      $set[`providers.${role}.encryptedApiKey`] = encryptSecret(src.apiKey.trim());
+    } else if (src.clearApiKey === true) {
+      $set[`providers.${role}.encryptedApiKey`] = '';
+    }
+  }
+
+  const update = {};
+  if (Object.keys($set).length) update.$set = $set;
+  if (Object.keys($unset).length) update.$unset = $unset;
+  const integration = Object.keys(update).length
+    ? await OtoVoiceIntegration.findOneAndUpdate({ userId: req.userId }, update, { new: true, upsert: true }).lean()
+    : (await OtoVoiceIntegration.findOne({ userId: req.userId }).lean()) || {};
+  res.json(publicIntegration(integration));
 }));
 
 router.get('/calls', asyncHandler(async (req, res) => {
@@ -421,8 +486,25 @@ router.get('/wallet', asyncHandler(async (req, res) => {
       minBalanceUsd: 0.50,
       roundUp: '60/60',
     },
-    testMode: isTestModeEnabled(),
+    testMode: isTestModeEnabled(wallet),
+    testModeAllowed: isTestModeAllowed(),
   });
+}));
+
+router.put('/wallet/test-mode', asyncHandler(async (req, res) => {
+  const { enabled } = req.body || {};
+  if (typeof enabled !== 'boolean') {
+    return res.status(400).json({ error: 'enabled must be a boolean' });
+  }
+  if (enabled && !isTestModeAllowed()) {
+    return res.status(403).json({ error: 'Test mode is disabled on this server', testMode: false, testModeAllowed: false });
+  }
+  const wallet = await OtoVoiceWallet.findOneAndUpdate(
+    { userId: req.userId },
+    { $set: { testMode: enabled }, $setOnInsert: { balanceUsd: 0, billingMode: 'payg' } },
+    { new: true, upsert: true }
+  ).lean();
+  res.json({ testMode: isTestModeEnabled(wallet), testModeAllowed: isTestModeAllowed() });
 }));
 
 router.put('/wallet/mode', asyncHandler(async (req, res) => {
@@ -439,16 +521,33 @@ router.put('/wallet/mode', asyncHandler(async (req, res) => {
 }));
 
 router.post('/voices/preview', asyncHandler(async (req, res) => {
-  const { voice, text } = req.body || {};
+  const { voice, text, rate, pitch, provider } = req.body || {};
   if (voice !== undefined && voice !== null && voice !== '' && !isKnownVoice(String(voice))) {
     return res.status(400).json({ error: 'Unknown voice' });
   }
-  const result = await synthesizeStream(String(text || 'Hi, this is your OTO Voice AI agent.').slice(0, 240), voice || 'en-US-AriaNeural');
+  const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
+  let apiKey = '';
+  if (integration?.providers?.tts?.encryptedApiKey) {
+    try { apiKey = decryptSecret(integration.providers.tts.encryptedApiKey); } catch { apiKey = ''; }
+  }
+  const chosen = voice || 'en-US-JennyNeural';
+  const result = await synthesizeStream(
+    String(text || 'Hi, this is your OTO Voice agent. I can help you book a time that works.').slice(0, 280),
+    chosen,
+    {
+      provider: provider || integration?.providers?.tts?.provider || 'edge_tts',
+      rate: rate ?? 4,
+      pitch: pitch ?? 0,
+      apiKey,
+    }
+  );
   res.json({
     audioBase64: result.audioBase64,
     mimeType: result.mimeType,
     useBrowserSpeech: result.useBrowserSpeech,
-    voice: result.voice ?? voice ?? 'en-US-AriaNeural',
+    voice: result.voice ?? chosen,
+    provider: result.provider,
+    spokenText: result.spokenText,
     mock: result.mock ?? true,
     warning: result.warning,
   });
@@ -483,7 +582,8 @@ router.get('/numbers', asyncHandler(async (req, res) => {
     };
   });
 
-  res.json({ numbers, testMode: isTestModeEnabled() });
+  const wallet = await OtoVoiceWallet.findOne({ userId }).select('testMode').lean();
+  res.json({ numbers, testMode: isTestModeEnabled(wallet) });
 }));
 
 router.put('/numbers/assign', asyncHandler(async (req, res) => {
@@ -536,13 +636,14 @@ router.post('/test/call-phone', asyncHandler(async (req, res) => {
     return res.status(400).json({ ok: false, error: 'agentId and toNumber are required' });
   }
   const isAdmin = req.user?.role === 'admin' || req.user?.isAdmin === true || process.env.OTOVOICE_ALLOW_DEMO_SKIP === 'true';
-  const skipWalletGate = isTestModeEnabled() || (Boolean(adminDemoSkip) && isAdmin);
+  const wallet = await OtoVoiceWallet.findOne({ userId: req.userId }).select('testMode').lean();
+  const skipWalletGate = isTestModeEnabled(wallet) || (Boolean(adminDemoSkip) && isAdmin);
   const result = await originateTestCall({
     userId: req.userId,
     agentId,
     toNumber,
     callerId,
-    timezone: timezone || 'America/New_York',
+    timezone: timezone || detectTimezoneFromPhone(toNumber) || 'America/New_York',
     skipWalletGate,
   });
   if (!result.ok && result.blocked) {

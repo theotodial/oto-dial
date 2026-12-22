@@ -7,6 +7,7 @@ const OtoVoiceWalletSchema = new Schema(
     workspaceId: { type: String, default: "" },
     balanceUsd: { type: Number, default: 0 },
     billingMode: { type: String, enum: ["payg", "subscription"], default: "payg" },
+    testMode: { type: Boolean, default: null },
     minBalanceForSipUsd: { type: Number, default: 0.50 },
     ratePerMinuteUsd: { type: Number, default: 0.08 },
     totalMinutesUsed: { type: Number, default: 0 },

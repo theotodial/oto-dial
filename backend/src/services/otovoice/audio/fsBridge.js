@@ -36,6 +36,10 @@ import {
 } from "./vad.js";
 import { getEsl } from "../../freeswitch/fsTelephonyService.js";
 import { createCallPlaybackQueue } from "./playback.js";
+import { createComfortNoiseController } from "./comfortNoise.js";
+import { humanizeForSpeech, pickBackchannel, shouldPlayBackchannel, buildSpeechShapingInstruction } from "../speech/shaping.js";
+import { prewarmCommonFillers } from "../speech/fillerCache.js";
+import { providerForVoice } from "../providers/tts/index.js";
 
 export function handleBargeIn(session, { ws, eslApi } = {}) {
   if (session.activeAbortController) {
@@ -301,11 +305,34 @@ export function attachOtoVoiceWsServer(httpServer) {
 
       const integration = await OtoVoiceIntegration.findOne({ userId });
       const systemPrompt = agent.systemPrompt || agent.promptTemplate || "You are a helpful AI phone assistant. Keep replies concise and natural for spoken phone conversation.";
-      conversation.push({ role: "system", content: systemPrompt });
+      const shapingBlock = agent.speechShaping?.enabled === false ? "" : `\n\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}`;
+      conversation.push({ role: "system", content: `${systemPrompt}${shapingBlock}\nThe caller timezone is already known. Do not ask for their timezone unless they mention a different city or refuse the proposed time.` });
 
-      const voice = agent.voice || agent.voiceId || "en-US-AriaNeural";
+      const voice = agent.voice || agent.voiceId || "en-US-JennyNeural";
+      const ttsProvider = providerForVoice(voice, integration?.providers?.tts?.provider || "edge_tts");
+      let ttsApiKey = "";
+      if (integration?.providers?.tts?.encryptedApiKey) {
+        try { ttsApiKey = decryptSecret(integration.providers.tts.encryptedApiKey); } catch { ttsApiKey = ""; }
+      }
+      const speechRate = agent.speechRate ?? 4;
+      const speechPitch = agent.speechPitch ?? 0;
+      const speak = (text) => (agent.speechShaping?.enabled === false ? text : humanizeForSpeech(text, { maxSentences: agent.speechShaping?.maxSentences ?? 2 }));
+      const ttsPlay = { voice, rate: speechRate, pitch: speechPitch, provider: ttsProvider, apiKey: ttsApiKey, humanize: agent.speechShaping?.enabled !== false };
 
-      console.log(`[OtoVoice WS] connected callId=${callId} uuid=${uuid} sampleRate=${sampleRate} playbackMethod=uuid_broadcast_wav voice=${voice}`);
+      console.log(`[OtoVoice WS] connected callId=${callId} uuid=${uuid} sampleRate=${sampleRate} playbackMethod=uuid_broadcast_wav voice=${voice} provider=${ttsProvider}`);
+
+      await playbackQueue.ready;
+      const comfort = createComfortNoiseController({
+        fsUuid: uuid,
+        eslApi,
+        hostDir: playbackQueue.resolvedHostDir,
+        fsDir: playbackQueue.resolvedFsDir,
+        sampleRate: 16000,
+      });
+      if (agent.comfortNoise !== false) {
+        comfort.start({ db: agent.comfortNoiseDb ?? -38 }).catch(() => {});
+      }
+      prewarmCommonFillers(voice, (text, v) => synthesizeStream(text, v, ttsPlay));
 
 
 
@@ -328,7 +355,7 @@ export function attachOtoVoiceWsServer(httpServer) {
           if (!Buffer.isBuffer(pcm16) || pcm16.length === 0) return;
           try {
             const wav = pcm16ToWav(resamplePcm16(pcm16, sampleRate, 16000), 16000, 1);
-            const sttRes = await transcribeStream(wav, { mimeType: "audio/wav" });
+            const sttRes = await transcribeStream(wav, { mimeType: "audio/wav", language: "en" });
             const userText = String(typeof sttRes === "string" ? sttRes : sttRes?.text || "").trim();
             if (!userText) return;
 
@@ -348,10 +375,11 @@ export function attachOtoVoiceWsServer(httpServer) {
             const reply = await generateReply(conversation, OTOVOICE_TOOLS, { signal: abort.signal });
 
             if (reply.toolCalls?.length) {
-              await playbackQueue.enqueueText(FILLER_PHRASE, {
-                voice,
+              const filler = pickBackchannel() || FILLER_PHRASE;
+              await playbackQueue.enqueueText(filler, {
+                ...ttsPlay,
                 signal: abort.signal,
-                cacheGreetingKey: `filler:${voice}`,
+                cacheGreetingKey: `filler:${voice}:${speechRate}:${filler}`,
                 label: "filler",
               });
               for (const tc of reply.toolCalls) {
@@ -360,7 +388,16 @@ export function attachOtoVoiceWsServer(httpServer) {
               }
             }
 
-            const replyText = String(reply.text || "").trim();
+            const replyText = speak(String(reply.text || "").trim());
+            if (!reply.toolCalls?.length && shouldPlayBackchannel({ replyText })) {
+              const reaction = pickBackchannel();
+              await playbackQueue.enqueueText(reaction, {
+                ...ttsPlay,
+                signal: abort.signal,
+                cacheGreetingKey: `backchannel:${voice}:${reaction}`,
+                label: "backchannel",
+              });
+            }
             if (replyText) {
               transcriptLog.push({ role: "assistant", text: replyText, ts: new Date() });
               conversation.push({ role: "assistant", content: replyText });
@@ -368,7 +405,7 @@ export function attachOtoVoiceWsServer(httpServer) {
 
             for (const sentence of splitIntoSentences(replyText)) {
               if (abort.signal.aborted) break;
-              await playbackQueue.enqueueText(sentence, { voice, signal: abort.signal, label: "reply" });
+              await playbackQueue.enqueueText(sentence, { ...ttsPlay, signal: abort.signal, label: "reply" });
             }
           } catch (err) {
             console.error(`[OtoVoice Playback] callId=${callId} uuid=${uuid} playbackMethod=uuid_broadcast_wav sampleRate=16000 bytesSent=0 playbackError=${err?.message || err}`);
@@ -388,13 +425,13 @@ export function attachOtoVoiceWsServer(httpServer) {
       // Play greeting immediately after VAD & WS handlers are attached (allows barge-in during greeting)
       (async () => {
         try {
-          const greeting = (agent.firstMessage || "").trim() || `Hello, this is ${agent.name || "your AI assistant"}. How can I help you today?`;
+          const greeting = speak((agent.firstMessage || "").trim() || `Hello, this is ${agent.name || "your AI assistant"}. How can I help you today?`);
           session.aiSpeaking = true;
           transcriptLog.push({ role: "assistant", text: greeting, ts: new Date() });
           conversation.push({ role: "assistant", content: greeting });
           await playbackQueue.enqueueText(greeting, {
-            voice,
-            cacheGreetingKey: `${agent._id}:${voice}:${greeting}`,
+            ...ttsPlay,
+            cacheGreetingKey: `${agent._id}:${voice}:${speechRate}:${speechPitch}:${greeting}`,
             label: "greeting",
           });
         } catch (err) {
@@ -406,6 +443,7 @@ export function attachOtoVoiceWsServer(httpServer) {
 
       ws.on("close", async () => {
         if (session.maxDurationTimer) clearTimeout(session.maxDurationTimer);
+        comfort.stop().catch(() => {});
         playbackQueue.cleanup();
         const rawDurationSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
         try {

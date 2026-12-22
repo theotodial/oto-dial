@@ -1,7 +1,8 @@
 import { TEMPLATES_PART_1 } from "./part1.js";
 import { TEMPLATES_PART_2 } from "./part2.js";
+import { PROFESSIONAL_OUTBOUND_TEMPLATE } from "./professionalOutbound.js";
 
-export const PRO_AGENT_TEMPLATES = [...TEMPLATES_PART_1, ...TEMPLATES_PART_2];
+export const PRO_AGENT_TEMPLATES = [PROFESSIONAL_OUTBOUND_TEMPLATE, ...TEMPLATES_PART_1, ...TEMPLATES_PART_2];
 
 export function getProTemplateById(id) {
   return PRO_AGENT_TEMPLATES.find((t) => t.id === String(id || "").trim()) || null;

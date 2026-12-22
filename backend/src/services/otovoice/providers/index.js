@@ -11,6 +11,12 @@ export function providerStatus(integration = null) {
   const postProvider = integration?.providers?.postCallLlm?.provider || "nvidia_nemotron_3_ultra";
   const sttProvider = integration?.providers?.stt?.provider || "groq_whisper_turbo";
   const ttsProvider = integration?.providers?.tts?.provider || "edge_tts";
+  if (ttsProvider === "google_chirp3_hd" && !process.env.GOOGLE_TTS_API_KEY && !integration?.providers?.tts?.encryptedApiKey) {
+    warnings.push("GOOGLE_TTS_API_KEY is not configured — Chirp 3 HD will fall back to Edge TTS.");
+  }
+  if (ttsProvider === "kokoro_local") {
+    warnings.push("Kokoro is optional. If the local Kokoro service is not running, calls fall back to Edge TTS.");
+  }
   const warnings = [];
   if (liveProvider === "groq_gpt_oss_20b" && !hasGroqEnv && !integration?.providers?.liveLlm?.encryptedApiKey) {
     warnings.push("GROQ_API_KEY is not configured — Live LLM & Whisper STT will run in sandbox/mock mode.");
@@ -38,11 +44,12 @@ function keyVarFor(provider) {
   if (provider.startsWith("nvidia")) return "NVIDIA_NIM_API_KEY";
   if (provider === "deepgram_byok") return "DEEPGRAM_API_KEY";
   if (provider === "elevenlabs_byok") return "ELEVENLABS_API_KEY";
+  if (provider === "google_chirp3_hd") return "GOOGLE_TTS_API_KEY";
   return null;
 }
 
 function keyNotRequired(provider) {
-  return provider === "edge_tts" || provider === "browser_tts";
+  return provider === "edge_tts" || provider === "browser_tts" || provider === "kokoro_local";
 }
 
 export function buildProviderStack(integration = null) {

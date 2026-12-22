@@ -79,6 +79,11 @@ export async function updateWalletMode(billingMode) {
   return res;
 }
 
+export async function setTestMode(enabled) {
+  const { data: res } = await axiosInstance.put(`${BASE}/wallet/test-mode`, { enabled });
+  return asObject(res);
+}
+
 export async function getGoogleCalendarAuthUrl() {
   const { data } = await axiosInstance.get(`${BASE}/connectors/google-calendar/auth-url`);
   return asObject(data);

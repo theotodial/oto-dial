@@ -1,58 +1,87 @@
-import { Activity } from 'lucide-react';
+import { Activity } from "lucide-react";
+
+const SEGMENTS = [
+  { key: "vadEndToSttMs", label: "VAD → STT", color: "#94a3b8" },
+  { key: "sttMs", label: "STT", color: "#38bdf8" },
+  { key: "llmTtftMs", label: "LLM first token", color: "#a78bfa" },
+  { key: "ttsFirstByteMs", alt: "ttsMs", label: "TTS first byte", color: "#34d399" },
+];
+
+const val = (o, s) => {
+  const v = Number(o?.[s.key] ?? (s.alt ? o?.[s.alt] : undefined));
+  return Number.isFinite(v) ? v : null;
+};
+
+const totalOf = (o) => {
+  const t = Number(o?.totalTurnLatencyMs ?? o?.totalMs);
+  if (Number.isFinite(t) && t > 0) return t;
+  return SEGMENTS.reduce((sum, s) => sum + (val(o, s) || 0), 0);
+};
+
+const grade = (ms) => (ms <= 0 ? null : ms < 900 ? { label: "Excellent", cls: "ov-badge-live" } : ms < 1600 ? { label: "Good", cls: "ov-badge-info" } : { label: "Slow", cls: "ov-badge-warn" });
 
 export default function CallLatencyBreakdownCard({ latency, turnLatencies = [] }) {
-  const metrics = [
-    { label: 'VAD→STT', value: latency?.vadEndToSttMs ?? '-' },
-    { label: 'STT', value: latency?.sttMs ?? '-' },
-    { label: 'LLM TTFT', value: latency?.llmTtftMs ?? '-' },
-    { label: 'TTS 1st Byte', value: latency?.ttsFirstByteMs ?? latency?.ttsMs ?? '-' },
-    { label: 'Total Turn', value: latency?.totalTurnLatencyMs ?? latency?.totalMs ?? '-' },
-  ];
+  const total = totalOf(latency);
+  const g = grade(total);
+  const turns = Array.isArray(turnLatencies) ? turnLatencies : [];
+  const maxTurn = Math.max(1, ...turns.map(totalOf));
 
   return (
-    <div className="ov-card" style={{ padding: 'var(--ov-space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--ov-space-3)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ov-space-2)' }}>
-        <Activity size={16} strokeWidth={2} />
-        <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--ov-text)' }}>Latency Breakdown (ms)</h3>
+    <div className="ov-card-alt" style={{ padding: 18 }}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2" style={{ fontWeight: 700, fontSize: 14 }}>
+          <Activity size={16} className="ov-accent" /> Latency breakdown
+        </div>
+        <div className="flex items-center gap-2">
+          {g && <span className={g.cls}>{g.label}</span>}
+          <span className="ov-mono" style={{ fontWeight: 700, fontSize: 15 }}>{total ? `${Math.round(total)} ms` : "—"}</span>
+        </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 'var(--ov-space-2)' }}>
-        {metrics.map((m) => (
-          <div key={m.label} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ov-space-1)' }}>
-            <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ov-text-muted)' }}>
-              {m.label}
-            </span>
-            <span style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--ov-text)' }}>{m.value}</span>
-          </div>
-        ))}
+      <div className="flex overflow-hidden" style={{ height: 10, borderRadius: 999, marginTop: 14, background: "var(--ov-surface-hover)" }}>
+        {total > 0 &&
+          SEGMENTS.map((s) => {
+            const v = val(latency, s);
+            if (!v) return null;
+            return <div key={s.key} title={`${s.label}: ${v} ms`} style={{ width: `${(v / total) * 100}%`, background: s.color, transition: "width .6s" }} />;
+          })}
       </div>
 
-      {turnLatencies.length > 0 && (
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-            <thead>
-              <tr style={{ textAlign: 'left', color: 'var(--ov-text-muted)', borderBottom: '1px solid var(--ov-border)' }}>
-                <th style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>Turn #</th>
-                <th style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>VAD→STT</th>
-                <th style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>STT</th>
-                <th style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>LLM TTFT</th>
-                <th style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>TTS 1st Byte</th>
-                <th style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>Total ms</th>
-              </tr>
-            </thead>
-            <tbody>
-              {turnLatencies.map((t, i) => (
-                <tr key={i} style={{ borderBottom: '1px solid var(--ov-border-muted)' }}>
-                  <td style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', color: 'var(--ov-text)' }}>{i + 1}</td>
-                  <td style={{ padding: 'var(--ov-space-1) var(--ov-space-2)' }}>{t.vadEndToSttMs ?? '-'}</td>
-                  <td style={{ padding: 'var(--ov-space-1) var(--ov-space-2)' }}>{t.sttMs ?? '-'}</td>
-                  <td style={{ padding: 'var(--ov-space-1) var(--ov-space-2)' }}>{t.llmTtftMs ?? '-'}</td>
-                  <td style={{ padding: 'var(--ov-space-1) var(--ov-space-2)' }}>{t.ttsFirstByteMs ?? t.ttsMs ?? '-'}</td>
-                  <td style={{ padding: 'var(--ov-space-1) var(--ov-space-2)', fontWeight: 600 }}>{t.totalTurnLatencyMs ?? t.totalMs ?? '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3" style={{ marginTop: 14 }}>
+        {SEGMENTS.map((s) => {
+          const v = val(latency, s);
+          return (
+            <div key={s.key}>
+              <div className="flex items-center gap-2 ov-text-muted" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 3, background: s.color }} />
+                {s.label}
+              </div>
+              <div className="ov-mono" style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>{v != null ? `${v} ms` : "—"}</div>
+            </div>
+          );
+        })}
+      </div>
+
+      {turns.length > 0 && (
+        <div className="flex flex-col gap-2" style={{ marginTop: 18 }}>
+          <div className="ov-text-muted" style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>Per turn</div>
+          {turns.map((t, i) => {
+            const tt = totalOf(t);
+            return (
+              <div key={i} className="flex items-center gap-3" style={{ fontSize: 12 }}>
+                <span className="ov-text-muted ov-mono" style={{ width: 28 }}>#{t.turn ?? i + 1}</span>
+                <div className="flex flex-1 overflow-hidden" style={{ height: 8, borderRadius: 999, background: "var(--ov-surface-hover)" }}>
+                  <div className="flex" style={{ width: `${(tt / maxTurn) * 100}%` }}>
+                    {SEGMENTS.map((s) => {
+                      const v = val(t, s);
+                      return v ? <div key={s.key} style={{ width: `${(v / (tt || 1)) * 100}%`, background: s.color }} /> : null;
+                    })}
+                  </div>
+                </div>
+                <span className="ov-mono" style={{ width: 64, textAlign: "right", fontWeight: 600 }}>{tt ? `${Math.round(tt)} ms` : "—"}</span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

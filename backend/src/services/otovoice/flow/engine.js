@@ -73,8 +73,13 @@ export function buildSystemPromptForTurn({
   timezone = "America/New_York",
 } = {}) {
   const dateCtx = buildCallDateContext(timezone);
+  const defaults = agent?.variableDefaults && typeof agent.variableDefaults === 'object' ? agent.variableDefaults : {};
   const renderedVars = {
+    ...defaults,
     ...variables,
+    company: variables.company || defaults.company_name || defaults.company || '',
+    company_name: variables.company_name || defaults.company_name || variables.company || defaults.company || '',
+    agent_name: variables.agent_name || defaults.agent_name || agent?.name || '',
     date_time: dateCtx.date_time,
     timezone: dateCtx.timezone,
     caller_memory: callerMemoryText,
@@ -93,22 +98,22 @@ export function buildSystemPromptForTurn({
   }
 
   let prompt = '';
+  const renderedSystem = renderAgentTemplate(agent?.systemPrompt || '', renderedVars).trim();
+  if (renderedSystem) prompt += renderedSystem + '\n';
 
   if (isFlow) {
     const step = currentStep || {};
     const nextStep = flowSteps[stepIndex + 1];
-    prompt += `You are a voice AI agent on a phone call. Follow the conversation flow step by step.\n`;
+    prompt += `\nYou are a voice AI agent on a phone call. Follow the conversation flow step by step.\n`;
     if (agent.persona) prompt += `Persona: ${agent.persona}\n`;
     prompt += `Current step: Step ${stepIndex + 1} of ${totalSteps}.\n`;
     prompt += `Step name: ${step.name || 'Unnamed'}\n`;
-    prompt += `Instruction: ${step.instruction || ''}\n`;
+    prompt += `Instruction: ${renderAgentTemplate(step.instruction || '', renderedVars)}\n`;
     if (step.transitionCondition) prompt += `Transition condition: ${step.transitionCondition}\n`;
-    if (step.fallbackPrompt) prompt += `Fallback: ${step.fallbackPrompt}\n`;
+    if (step.fallbackPrompt) prompt += `Fallback: ${renderAgentTemplate(step.fallbackPrompt || '', renderedVars)}\n`;
     if (nextStep) prompt += `Next step: ${nextStep.name || 'Unnamed'}\n`;
-    prompt += 'When the transition condition is met, include the exact tag [NEXT_STEP] at the end of your reply. It will be stripped before speaking.\n';
+    prompt += 'Ask one question at a time. When the transition condition is met, include the exact tag [NEXT_STEP] at the end of your reply. It will be stripped before speaking.\n';
     if (agent.greeting) prompt += `Opening greeting: ${agent.greeting}\n`;
-  } else {
-    prompt += renderAgentTemplate(agent?.systemPrompt || '', renderedVars) + '\n';
   }
 
   const guardrails = buildGuardrailsBlock(agent?.guardrails);
@@ -121,6 +126,7 @@ export function buildSystemPromptForTurn({
   if (knowledgeContext) prompt += `\nKnowledge base context:\n${knowledgeContext}\n`;
 
   prompt += `\n${dateCtx.systemContextLine}\n`;
+  prompt += `The caller timezone is already ${dateCtx.timezone}. Do not ask the caller for their timezone. Only ask if they mention a different city or time zone, or they refuse the proposed time.\n`;
 
   if (agent?.speechShaping?.enabled !== false) {
     prompt += `\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}\n`;

@@ -171,13 +171,18 @@ export async function synthesizeToWav(text, {
   sampleRate = DEFAULT_PLAYBACK_RATE,
   synthesizeFn = synthesizeStream,
   cacheGreetingKey = null,
+  rate,
+  pitch,
+  provider,
+  apiKey,
+  humanize,
 } = {}) {
   if (cacheGreetingKey && synthesisCache.has(cacheGreetingKey)) {
     const entry = synthesisCache.get(cacheGreetingKey);
     return { ...entry, cached: true, ttsMs: 0 };
   }
 
-  const res = await synthesizeFn(text, voice, { provider: "edge_tts" });
+  const res = await synthesizeFn(text, voice, { provider: provider || "edge_tts", rate, pitch, apiKey, humanize });
   const audioBase64 = res.audioBase64 || res.audio || "";
   const audioBuffer = Buffer.from(audioBase64, "base64");
 
@@ -400,6 +405,11 @@ export function createCallPlaybackQueue({
     signal,
     cacheGreetingKey,
     label = "reply",
+    rate,
+    pitch,
+    provider,
+    apiKey,
+    humanize,
   } = {}) => {
     await readyPromise;
 
@@ -411,6 +421,11 @@ export function createCallPlaybackQueue({
       sampleRate,
       synthesizeFn,
       cacheGreetingKey,
+      rate,
+      pitch,
+      provider,
+      apiKey,
+      humanize,
     });
 
     if (generation !== genAtEnqueue) throw new Error("cleared");
@@ -478,5 +493,6 @@ export function createCallPlaybackQueue({
     sampleRate,
     resolvedHostDir,
     resolvedFsDir,
+    ready: readyPromise,
   };
 }

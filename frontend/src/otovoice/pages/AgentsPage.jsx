@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  List, Plus, Trash2, Copy, Play, Settings, User, Phone, Mic, Volume2,
-  Mail, Calendar, Link, AlertCircle, CheckCircle, Info, ChevronDown,
+  Bot, Plus, Trash2, Copy, Play, Search, Volume2, ChevronDown, Loader2, Save, RotateCcw,
+  FileText, Workflow, AudioLines, Wrench, SlidersHorizontal, CalendarCheck, PhoneOutgoing,
+  PhoneIncoming, Mail, Webhook, Sparkles, Braces, Check,
 } from 'lucide-react';
 import {
   listAgents,
@@ -16,6 +17,7 @@ import {
 } from '../api';
 import { AgentModeAndFlowSection, AgentPhase3Accordion } from '../components/AgentPhase3Sections';
 import ProTemplatesGallery from '../components/ProTemplatesGallery';
+import { PageHero, Card, EmptyState, Field, Switch, Tabs, Modal, SkeletonRows, useToasts, errMsg } from '../components/ui';
 
 const LANGUAGES = [
   { code: 'en-US', label: 'English (US)' },
@@ -33,7 +35,16 @@ const CALL_TYPES = [
   { value: 'custom', label: 'Custom' },
 ];
 
-const VARIABLES = ['{{first_name}}', '{{company}}', '{{last_call_summary}}', '{{date_time}}', '{{timezone}}', '{{caller_memory}}'];
+const VARIABLES = ['{{first_name}}', '{{agent_name}}', '{{company_name}}', '{{company}}', '{{service_type}}', '{{target_outcome}}', '{{calendar_link_or_tool}}', '{{fallback_phone}}', '{{last_call_summary}}', '{{date_time}}', '{{timezone}}', '{{caller_memory}}'];
+
+const BUSINESS_VARS = [
+  ['company_name', 'Company name'],
+  ['agent_name', 'Agent name'],
+  ['service_type', 'Service type'],
+  ['target_outcome', 'Target outcome'],
+  ['calendar_link_or_tool', 'Calendar link or tool'],
+  ['fallback_phone', 'Fallback phone'],
+];
 
 const getAgentId = (a) => a?._id || a?.id;
 
@@ -42,14 +53,17 @@ const initialForm = () => ({
   description: '',
   callType: 'custom',
   language: 'en-US',
-  voice: '',
+  voice: 'en-US-JennyNeural',
+  speechRate: 4,
+  speechPitch: 0,
   firstMessage: '',
   systemPrompt: '',
   silenceThresholdMs: 500,
   bargeIn: true,
   maxDurationMinutes: 5,
   amdEnabled: false,
-  comfortNoise: false,
+  comfortNoise: true,
+  comfortNoiseDb: -38,
   active: true,
   mode: 'single_prompt',
   guardrails: { neverDo: [], alwaysDo: [] },
@@ -70,6 +84,14 @@ const initialForm = () => ({
   qaRubric: [],
   scenarios: [],
   postCall: { autoAnalyze: true, sendFollowUpEmail: false, webhookUrl: '' },
+  variableDefaults: {
+    company_name: '',
+    agent_name: '',
+    service_type: '',
+    target_outcome: '',
+    calendar_link_or_tool: '',
+    fallback_phone: '',
+  },
 });
 
 const PRESETS = {
@@ -93,30 +115,51 @@ const PRESETS = {
   },
 };
 
-function VoicePicker({ value, onChange, onPreview, voices, s, loading }) {
+const PRESET_META = {
+  appointment_setter: { icon: CalendarCheck, text: 'Books meetings and confirms details', glow: '#17A2B8' },
+  outbound: { icon: PhoneOutgoing, text: 'Qualifies leads and books follow-ups', glow: '#7C5CFF' },
+  inbound: { icon: PhoneIncoming, text: 'Greets callers and routes requests', glow: '#10b981' },
+};
+
+const AVATAR_GRADIENTS = [
+  'linear-gradient(135deg,#17A2B8,#7C5CFF)',
+  'linear-gradient(135deg,#7C5CFF,#ec4899)',
+  'linear-gradient(135deg,#10b981,#17A2B8)',
+  'linear-gradient(135deg,#f59e0b,#ef4444)',
+  'linear-gradient(135deg,#3b82f6,#7C5CFF)',
+];
+const avatarFor = (name = '') => AVATAR_GRADIENTS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_GRADIENTS.length];
+const callTypeLabel = (v) => CALL_TYPES.find((c) => c.value === v)?.label || v || 'Custom';
+
+const EDITOR_TABS = [
+  { id: 'basics', label: 'Basics', icon: FileText },
+  { id: 'prompt', label: 'Prompt & flow', icon: Workflow },
+  { id: 'voice', label: 'Voice & audio', icon: AudioLines },
+  { id: 'tools', label: 'Tools & post-call', icon: Wrench },
+  { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
+];
+
+function VoicePicker({ value, onChange, onPreview, voices, previewing }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const wrapperRef = useRef(null);
 
   const selectedVoice = voices.find((v) => v.id === value) || {};
   const label = selectedVoice.label || selectedVoice.name || selectedVoice.id || 'Select voice';
-  const subtitle = [selectedVoice.gender, selectedVoice.accent].filter(Boolean).join(' · ');
+  const subtitle = [selectedVoice.gender, selectedVoice.accent, selectedVoice.languageName || selectedVoice.language].filter(Boolean).join(' · ');
 
-  const filtered = voices.filter((v) => {
+  const groups = useMemo(() => {
     const q = search.toLowerCase();
-    if (!q) return true;
-    const haystack = [v.name, v.label, v.languageName, v.language, v.lang, v.gender, v.accent, v.id]
-      .map((x) => String(x ?? '').toLowerCase())
-      .join(' ');
-    return haystack.includes(q);
-  });
-
-  const groups = {};
-  filtered.forEach((v) => {
-    const g = v.languageName || v.language || v.lang || 'Other';
-    if (!groups[g]) groups[g] = [];
-    groups[g].push(v);
-  });
+    const out = {};
+    voices
+      .filter((v) => !q || [v.name, v.label, v.languageName, v.language, v.lang, v.gender, v.accent, v.id].map((x) => String(x ?? '').toLowerCase()).join(' ').includes(q))
+      .forEach((v) => {
+        const g = v.languageName || v.language || v.lang || 'Other';
+        (out[g] ||= []).push(v);
+      });
+    return out;
+  }, [voices, search]);
+  const empty = Object.keys(groups).length === 0;
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -131,84 +174,93 @@ function VoicePicker({ value, onChange, onPreview, voices, s, loading }) {
     };
   }, []);
 
-  const toggle = () => setOpen((o) => !o);
   const selectVoice = (v) => {
     onChange(v.id);
     setOpen(false);
   };
 
   return (
-    <div style={s.voicePickerWrap} ref={wrapperRef}>
-      <div
-        style={s.voicePickerControl}
-        role="button"
-        tabIndex={0}
-        aria-label={label}
-        aria-expanded={open}
-        onClick={(e) => { e.stopPropagation(); toggle(); }}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+    <div ref={wrapperRef} style={{ position: 'relative' }}>
+      <div className="ov-input flex items-center gap-3" style={{ cursor: 'pointer', paddingTop: 8, paddingBottom: 8 }} role="button" tabIndex={0} aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((o) => !o); } }}
       >
-        <div style={s.voicePickerLabel}>
-          <div style={s.voicePickerValue}>{label}</div>
-          {subtitle && <div style={s.voicePickerSubtitle}>{subtitle}</div>}
+        <span className="ov-icon-tile" style={{ width: 32, height: 32, borderRadius: 10 }}><AudioLines size={16} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate" style={{ fontWeight: 600, fontSize: 14 }}>{label}</div>
+          {subtitle && <div className="ov-text-muted truncate" style={{ fontSize: 12 }}>{subtitle}</div>}
         </div>
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onPreview(value || (voices[0]?.id)); }}
-          disabled={!value || loading}
-          className="ov-btn-secondary"
-          style={s.voicePreviewBtn}
-          title="Preview voice"
+        <button type="button" className="ov-icon-btn" title="Preview voice" disabled={!value}
+          onClick={(e) => { e.stopPropagation(); onPreview(value || voices[0]?.id); }}
         >
-          <Volume2 size={16} />
+          {previewing === value && value ? <span className="ov-wave" style={{ height: 14 }}>{[0, 1, 2].map((i) => <span key={i} />)}</span> : <Volume2 />}
         </button>
-        <ChevronDown size={16} style={{ color: 'var(--ov-text-soft)', flexShrink: 0 }} />
+        <ChevronDown size={16} className="ov-text-muted shrink-0" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
       </div>
       {open && (
-        <div style={s.voicePickerPanel}>
-          <input
-            className="ov-input"
-            style={s.voicePickerSearch}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search voices..."
-            onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}
-          />
+        <div className="ov-animate-in" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 50, maxHeight: 340, overflow: 'auto', background: 'var(--ov-surface-solid)', border: '1px solid var(--ov-border-strong)', borderRadius: 14, boxShadow: '0 20px 50px -12px rgba(0,0,0,.45)', animationDuration: '.2s' }}>
+          <div style={{ position: 'sticky', top: 0, padding: 10, background: 'var(--ov-surface-solid)', borderBottom: '1px solid var(--ov-border)', zIndex: 1 }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={15} className="ov-text-muted" style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }} />
+              <input autoFocus className="ov-input" style={{ paddingLeft: 34 }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search voices, accents, languages…" />
+            </div>
+          </div>
           {Object.entries(groups).map(([group, items]) => (
             <div key={group}>
-              <div style={s.voicePickerGroup}>{group}</div>
-              {items.map((v) => (
-                <div
-                  key={v.id}
-                  style={s.voicePickerItem}
-                  role="option"
-                  aria-selected={value === v.id}
-                  onClick={(e) => { e.stopPropagation(); selectVoice(v); }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectVoice(v); }
-                  }}
-                  tabIndex={0}
-                >
-                  <div style={s.voicePickerItemInfo}>
-                    <div style={s.voicePickerItemName}>{v.label || v.name || v.id}</div>
-                    <div style={s.voicePickerItemMeta}>{[v.gender, v.accent, v.languageName || v.language].filter(Boolean).join(' · ')}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onPreview(v.id); }}
-                    className="ov-btn-secondary"
-                    style={s.voicePickerItemPreview}
-                    title="Preview"
+              <div className="ov-text-muted" style={{ padding: '10px 14px 6px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{group}</div>
+              {items.map((v) => {
+                const sel = value === v.id;
+                return (
+                  <div key={v.id} role="option" aria-selected={sel} tabIndex={0}
+                    className="flex items-center gap-3 ov-hover:bg-muted"
+                    style={{ padding: '8px 14px', cursor: 'pointer', background: sel ? 'var(--ov-accent-bg)' : undefined }}
+                    onClick={() => selectVoice(v)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectVoice(v); } }}
                   >
-                    <Volume2 size={12} />
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate" style={{ fontSize: 13.5, fontWeight: sel ? 650 : 500 }}>{v.label || v.name || v.id}</div>
+                      <div className="ov-text-muted truncate" style={{ fontSize: 12 }}>{[v.gender, v.accent, v.languageName || v.language].filter(Boolean).join(' · ')}</div>
+                    </div>
+                    {sel && <Check size={15} className="ov-accent" />}
+                    <button type="button" className="ov-icon-btn" style={{ width: 28, height: 28 }} title="Preview" onClick={(e) => { e.stopPropagation(); onPreview(v.id); }}>
+                      <Volume2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           ))}
-          {filtered.length === 0 && <div style={s.voicePickerEmpty}>No voices found</div>}
+          {empty && <div className="ov-text-muted" style={{ padding: 18, fontSize: 13, textAlign: 'center' }}>No voices found</div>}
         </div>
       )}
+    </div>
+  );
+}
+
+function ToggleRow({ icon: Icon, title, text, checked, onChange }) {
+  return (
+    <div className="ov-card-alt flex items-center gap-3" style={{ padding: '12px 14px' }}>
+      {Icon && <span className="ov-icon-tile" style={{ width: 34, height: 34, borderRadius: 10 }}><Icon size={16} /></span>}
+      <div className="min-w-0 flex-1">
+        <div style={{ fontWeight: 600, fontSize: 14 }}>{title}</div>
+        {text && <div className="ov-text-muted" style={{ fontSize: 12.5 }}>{text}</div>}
+      </div>
+      <Switch checked={checked} onChange={onChange} label={title} />
+    </div>
+  );
+}
+
+function RangeField({ label, value, unit, min, max, onChange, error, help }) {
+  const pct = ((value - min) / (max - min)) * 100;
+  return (
+    <div>
+      <div className="flex items-center justify-between" style={{ marginBottom: 8 }}>
+        <span className="ov-label" style={{ margin: 0 }}>{label}</span>
+        <span className="ov-badge-info ov-mono">{value} {unit}</span>
+      </div>
+      <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="ov-range" style={{ '--ov-range-pct': `${pct}%` }} />
+      {help && <div className="ov-help">{help}</div>}
+      {error && <div style={{ color: 'var(--ov-danger-text)', fontSize: 12, marginTop: 4 }}>{error}</div>}
     </div>
   );
 }
@@ -220,69 +272,70 @@ export default function AgentsPage() {
   const [knowledgeBases, setKnowledgeBases] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [status, setStatus] = useState(null);
-  const [statusType, setStatusType] = useState('info');
+  const [listLoading, setListLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(initialForm());
   const [formErrors, setFormErrors] = useState({});
   const [previewing, setPreviewing] = useState(null);
-  const [previewError, setPreviewError] = useState(null);
+  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState('basics');
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [toast, toastNode] = useToasts();
   const audioRef = useRef(null);
+  const editorRef = useRef(null);
 
-  const showStatus = useCallback((msg, type = 'info') => {
-    setStatus(msg);
-    setStatusType(type);
-    setTimeout(() => setStatus(null), 5000);
-  }, []);
+  const loadAgents = useCallback(async () => {
+    try {
+      const res = await listAgents();
+      setAgents(Array.isArray(res) ? res : []);
+    } catch (e) {
+      toast(errMsg(e, 'Failed to load agents'), 'error');
+    } finally {
+      setListLoading(false);
+    }
+  }, [toast]);
 
   useEffect(() => {
     loadAgents();
-    loadVoices();
+    getVoices()
+      .then((res) => {
+        const vs = Array.isArray(res) ? res : [];
+        setVoices(vs);
+        if (vs.length > 0) {
+          setForm((prev) => (prev.voice ? prev : { ...prev, voice: vs.some((v) => v.id === 'en-US-JennyNeural') ? 'en-US-JennyNeural' : vs[0].id }));
+        }
+      })
+      .catch(() => toast('Failed to load voices', 'error'));
     listKnowledgeBases().then((res) => setKnowledgeBases(Array.isArray(res) ? res : [])).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadAgents = async () => {
-    try {
-      setLoading(true);
-      const res = await listAgents();
-      setAgents(Array.isArray(res) ? res : []);
-    } catch {
-      setError('Failed to load agents');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const defaultVoice = () => (voices.some((v) => v.id === 'en-US-AriaNeural') ? 'en-US-AriaNeural' : voices[0]?.id || '');
 
-  const loadVoices = async () => {
-    try {
-      const res = await getVoices();
-      const vs = Array.isArray(res) ? res : [];
-      setVoices(vs);
-      if (vs.length > 0) {
-        setForm((prev) => (prev.voice ? prev : { ...prev, voice: vs.some((v) => v.id === 'en-US-AriaNeural') ? 'en-US-AriaNeural' : vs[0].id }));
-      }
-    } catch {
-      setError('Failed to load voices');
-    }
-  };
+  const scrollToEditor = () => requestAnimationFrame(() => {
+    if (window.matchMedia('(max-width: 1279px)').matches) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   const selectAgent = (agent) => {
     setSelectedId(getAgentId(agent));
     setIsCreating(false);
+    setTab('basics');
     setForm({
       name: agent.name ?? '',
       description: agent.description ?? '',
       callType: agent.callType ?? 'custom',
       language: agent.language ?? 'en-US',
-      voice: agent.voice ?? '',
+      voice: agent.voice ?? 'en-US-JennyNeural',
+      speechRate: agent.speechRate ?? 4,
+      speechPitch: agent.speechPitch ?? 0,
       firstMessage: agent.firstMessage ?? '',
       systemPrompt: agent.systemPrompt ?? '',
       silenceThresholdMs: agent.silenceThresholdMs ?? 500,
       bargeIn: agent.bargeIn ?? true,
       maxDurationMinutes: agent.maxDurationMinutes ?? 5,
       amdEnabled: agent.amdEnabled ?? false,
-      comfortNoise: agent.comfortNoise ?? false,
+      comfortNoise: agent.comfortNoise ?? true,
+      comfortNoiseDb: agent.comfortNoiseDb ?? -38,
       active: agent.active ?? true,
       mode: agent.mode ?? 'single_prompt',
       guardrails: {
@@ -307,16 +360,27 @@ export default function AgentsPage() {
       qaRubric: Array.isArray(agent.qaRubric) ? agent.qaRubric : [],
       scenarios: Array.isArray(agent.scenarios) ? agent.scenarios : [],
       postCall: agent.postCall ?? { autoAnalyze: true, sendFollowUpEmail: false, webhookUrl: '' },
+      variableDefaults: {
+        company_name: '',
+        agent_name: '',
+        service_type: '',
+        target_outcome: '',
+        calendar_link_or_tool: '',
+        fallback_phone: '',
+        ...(agent.variableDefaults || {}),
+      },
     });
     setFormErrors({});
+    scrollToEditor();
   };
 
   const newAgent = () => {
     setSelectedId(null);
     setIsCreating(true);
-    setForm(initialForm());
+    setTab('basics');
+    setForm({ ...initialForm(), voice: defaultVoice() });
     setFormErrors({});
-    setStatus(null);
+    scrollToEditor();
   };
 
   const handleChange = (key, value) => {
@@ -338,62 +402,54 @@ export default function AgentsPage() {
   };
 
   const handleNestedChange = (section, key, value) => {
-    setForm((prev) => ({
-      ...prev,
-      [section]: { ...prev[section], [key]: value },
-    }));
+    setForm((prev) => ({ ...prev, [section]: { ...prev[section], [key]: value } }));
   };
 
   const insertVariable = (variable) => {
-    setForm((prev) => ({
-      ...prev,
-      systemPrompt: prev.systemPrompt ? `${prev.systemPrompt} ${variable}` : variable,
-    }));
+    setForm((prev) => ({ ...prev, systemPrompt: prev.systemPrompt ? `${prev.systemPrompt} ${variable}` : variable }));
   };
 
   const applyPreset = (type) => {
     const p = PRESETS[type];
-    if (!p) return;
-    setForm((prev) => ({ ...prev, ...p }));
+    if (p) setForm((prev) => ({ ...prev, ...p }));
   };
 
   const validate = () => {
     const errs = {};
     if (!form.name.trim()) errs.name = 'Name is required';
-    if (form.silenceThresholdMs < 100 || form.silenceThresholdMs > 3000) {
-      errs.silenceThresholdMs = 'Must be between 100 and 3000 ms';
-    }
-    if (form.maxDurationMinutes < 1 || form.maxDurationMinutes > 60) {
-      errs.maxDurationMinutes = 'Must be between 1 and 60 minutes';
-    }
+    if (form.silenceThresholdMs < 100 || form.silenceThresholdMs > 3000) errs.silenceThresholdMs = 'Must be between 100 and 3000 ms';
+    if (form.maxDurationMinutes < 1 || form.maxDurationMinutes > 60) errs.maxDurationMinutes = 'Must be between 1 and 60 minutes';
     setFormErrors(errs);
+    if (errs.name) setTab('basics');
+    else if (errs.silenceThresholdMs || errs.maxDurationMinutes) setTab('voice');
     return Object.keys(errs).length === 0;
   };
 
   const saveAgent = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!validate()) return;
     try {
-      setLoading(true);
+      setSaving(true);
       if (selectedId) {
         await updateAgent(selectedId, form);
-        showStatus('Agent updated', 'success');
+        toast('Agent saved');
       } else {
         const created = await createAgent(form);
-        await loadAgents();
         setSelectedId(getAgentId(created));
         setIsCreating(false);
-        showStatus('Agent created', 'success');
+        toast('Agent created');
       }
-    } catch {
-      setError('Failed to save agent');
+      await loadAgents();
+    } catch (err) {
+      toast(errMsg(err, 'Failed to save agent'), 'error');
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this agent?')) return;
+  const handleDelete = async () => {
+    const id = confirmDelete;
+    setConfirmDelete(null);
     try {
       await deleteAgent(id);
       await loadAgents();
@@ -401,8 +457,9 @@ export default function AgentsPage() {
         setSelectedId(null);
         setIsCreating(false);
       }
-    } catch {
-      setError('Failed to delete agent');
+      toast('Agent deleted');
+    } catch (err) {
+      toast(errMsg(err, 'Failed to delete agent'), 'error');
     }
   };
 
@@ -410,558 +467,434 @@ export default function AgentsPage() {
     try {
       const created = await duplicateAgent(id);
       await loadAgents();
-      setSelectedId(getAgentId(created));
-      setIsCreating(false);
-      showStatus('Agent duplicated', 'success');
-    } catch {
-      setError('Failed to duplicate agent');
+      if (created) selectAgent(created);
+      toast('Agent duplicated');
+    } catch (err) {
+      toast(errMsg(err, 'Failed to duplicate agent'), 'error');
     }
   };
 
   const stopPreview = useCallback(() => {
     if (audioRef.current) {
       try { audioRef.current.pause(); } catch {}
-      audioRef.current.src = '';
-      audioRef.current.load();
+      audioRef.current = null;
     }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setPreviewing(null);
-    setPreviewError(null);
   }, []);
+
+  useEffect(() => stopPreview, [stopPreview]);
 
   const handlePreview = useCallback(async (voiceId) => {
     const vid = voiceId || form.voice;
     if (!vid) return;
     stopPreview();
     setPreviewing(vid);
-    setPreviewError(null);
+    const text = form.firstMessage?.replace(/\{\{\w+\}\}/g, '').trim() || 'Hello, this is a voice preview.';
     try {
-      const res = await previewVoice({ voice: vid, text: form.firstMessage || 'Hello, this is a voice preview.' });
+      const res = await previewVoice({ voice: vid, text, rate: form.speechRate ?? 4, pitch: form.speechPitch ?? 0 });
       const b64 = res?.audioBase64 ?? res?.audio_base64;
-      if (b64) {
-        const audio = new Audio(`data:${(res.mimeType || 'audio/mpeg')};base64,${b64}`);
-        audioRef.current = audio;
-        audio.play().catch(() => {});
-      } else {
-        throw new Error('no audio');
-      }
+      if (!b64) throw new Error('no audio');
+      const audio = new Audio(`data:${res.mimeType || 'audio/mpeg'};base64,${b64}`);
+      audioRef.current = audio;
+      audio.onended = () => setPreviewing(null);
+      audio.play().catch(() => setPreviewing(null));
     } catch {
       if ('speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(form.firstMessage || 'Hello, this is a voice preview.');
+        const u = new SpeechSynthesisUtterance(text);
+        u.onend = () => setPreviewing(null);
         window.speechSynthesis.speak(u);
       } else {
-        setPreviewError('Preview unavailable');
+        toast('Voice preview unavailable', 'error');
         setPreviewing(null);
       }
     }
-  }, [form.voice, form.firstMessage, stopPreview]);
+  }, [form.voice, form.firstMessage, form.speechRate, form.speechPitch, stopPreview, toast]);
 
-  const s = {
-    container: { minHeight: '100vh', backgroundColor: 'var(--ov-bg)', color: 'var(--ov-text)', padding: '1rem', paddingBottom: '3rem' },
-    wrap: { maxWidth: '72rem', margin: '0 auto' },
-    row: { display: 'flex', flexDirection: 'column', gap: '1.5rem', md: { flexDirection: 'row' } },
-    panel: { flex: 1, backgroundColor: 'var(--ov-surface)', border: '1px solid var(--ov-border)', borderRadius: '0.75rem', padding: '1.5rem' },
-    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' },
-    title: { fontSize: '1.125rem', fontWeight: '600' },
-    list: { display: 'flex', flexDirection: 'column', gap: '0.5rem' },
-    rowItem: {
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--ov-border)',
-      backgroundColor: 'var(--ov-surface-alt)', cursor: 'pointer', transition: 'all 0.2s',
-    },
-    rowItemSelected: { backgroundColor: 'var(--ov-accent-soft)', borderColor: 'var(--ov-accent)' },
-    rowInfo: { display: 'flex', flexDirection: 'column', gap: '0.25rem' },
-    rowName: { fontWeight: '500' },
-    rowMeta: { fontSize: '0.75rem', color: 'var(--ov-text-muted)' },
-    actions: { display: 'flex', gap: '0.5rem' },
-    iconBtn: { padding: '0.375rem', borderRadius: '0.375rem', border: 'none', background: 'transparent', color: 'var(--ov-text-soft)', cursor: 'pointer' },
-    iconBtnDanger: { color: 'var(--ov-text-muted)' },
-    empty: { padding: '2rem', textAlign: 'center', color: 'var(--ov-text-muted)', fontSize: '0.875rem' },
-    editorHeader: { display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' },
-    form: { display: 'flex', flexDirection: 'column', gap: '1.5rem' },
-    grid2: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' },
-    field: { display: 'flex', flexDirection: 'column', gap: '0.5rem' },
-    label: { fontSize: '0.875rem', fontWeight: '500', color: 'var(--ov-text-soft)' },
-    input: {
-      width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-      border: '1px solid var(--ov-input-border)', backgroundColor: 'var(--ov-input-bg)',
-      color: 'var(--ov-text)', outline: 'none',
-    },
-    select: {
-      width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-      border: '1px solid var(--ov-input-border)', backgroundColor: 'var(--ov-input-bg)',
-      color: 'var(--ov-text)', outline: 'none',
-    },
-    textarea: {
-      width: '100%', minHeight: '12rem', padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-      border: '1px solid var(--ov-input-border)', backgroundColor: 'var(--ov-input-bg)',
-      color: 'var(--ov-text)', fontFamily: 'monospace', fontSize: '0.875rem', outline: 'none',
-    },
-    textareaWrap: { position: 'relative' },
-    chips: { position: 'absolute', right: '0.75rem', top: '0.75rem', display: 'flex', gap: '0.25rem' },
-    chip: {
-      fontSize: '0.7rem', padding: '0.15rem 0.5rem', borderRadius: '0.375rem',
-      border: '1px solid var(--ov-border)', backgroundColor: 'var(--ov-surface-hover)',
-      color: 'var(--ov-text)', cursor: 'pointer',
-    },
-    rangeLabel: { display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem', fontWeight: '500', color: 'var(--ov-text-soft)' },
-    toggle: { display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', color: 'var(--ov-text-soft)', cursor: 'pointer' },
-    section: { borderTop: '1px solid var(--ov-border)', paddingTop: '1rem' },
-    sectionTitle: { display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', fontWeight: '600', marginBottom: '1rem', color: 'var(--ov-text-soft)' },
-    presetButtons: { display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' },
-    presetBtn: {
-      padding: '0.4rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--ov-border)',
-      backgroundColor: 'var(--ov-surface-alt)', color: 'var(--ov-text)', fontSize: '0.8rem', cursor: 'pointer',
-    },
-    footer: { display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' },
-    errorText: { color: 'var(--ov-danger-text)', fontSize: '0.75rem', marginTop: '0.25rem' },
-    status: {
-      padding: '0.75rem 1rem', borderRadius: '0.5rem', marginBottom: '1rem', fontSize: '0.875rem',
-      backgroundColor: 'var(--ov-info-bg)', color: 'var(--ov-info-text)',
-    },
-    statusSuccess: { backgroundColor: 'var(--ov-success-bg)', color: 'var(--ov-success-text)' },
-    statusWarn: { backgroundColor: 'var(--ov-warn-bg)', color: 'var(--ov-warn-text)' },
-    statusDanger: { backgroundColor: 'var(--ov-danger-bg)', color: 'var(--ov-danger-text)' },
-    voicePickerWrap: { position: 'relative', width: '100%', display: 'flex', flexDirection: 'column' },
-    voicePickerControl: {
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%',
-      padding: '0.5rem 0.75rem', borderRadius: '0.5rem', border: '1px solid var(--ov-input-border)',
-      backgroundColor: 'var(--ov-input-bg)', color: 'var(--ov-text)', cursor: 'pointer', gap: '0.5rem',
-    },
-    voicePickerLabel: { display: 'flex', flexDirection: 'column', gap: '0.125rem', minWidth: 0 },
-    voicePickerValue: { fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-    voicePickerSubtitle: { fontSize: '0.75rem', color: 'var(--ov-text-muted)' },
-    voicePreviewBtn: {
-      padding: '0.35rem', borderRadius: '0.375rem', border: '1px solid var(--ov-border)',
-      background: 'transparent', color: 'var(--ov-text-soft)', cursor: 'pointer', flexShrink: 0,
-    },
-    voicePickerPanel: {
-      position: 'absolute', top: 'calc(100% + 0.25rem)', left: 0, right: 0, zIndex: 50,
-      maxHeight: '320px', overflow: 'auto', border: '1px solid var(--ov-border)',
-      borderRadius: '0.5rem', backgroundColor: 'var(--ov-surface)',
-      boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-    },
-    voicePickerSearch: {
-      width: '100%', padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-      border: '1px solid var(--ov-input-border)', backgroundColor: 'var(--ov-input-bg)',
-      color: 'var(--ov-text)', fontSize: '0.875rem', marginBottom: '0.5rem',
-    },
-    voicePickerGroup: {
-      padding: '0.5rem 0.75rem', fontSize: '0.7rem', fontWeight: '600',
-      color: 'var(--ov-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em',
-      backgroundColor: 'var(--ov-surface-alt)',
-    },
-    voicePickerItem: {
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '0.5rem 0.75rem', borderBottom: '1px solid var(--ov-border)', cursor: 'pointer', gap: '0.5rem',
-    },
-    voicePickerItemInfo: { minWidth: 0 },
-    voicePickerItemName: { fontSize: '0.875rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-    voicePickerItemMeta: { fontSize: '0.75rem', color: 'var(--ov-text-muted)' },
-    voicePickerItemPreview: {
-      padding: '0.25rem', borderRadius: '0.25rem', border: '1px solid var(--ov-border)',
-      background: 'transparent', color: 'var(--ov-text-soft)', cursor: 'pointer', flexShrink: 0,
-    },
-    voicePickerEmpty: { padding: '0.75rem', fontSize: '0.875rem', color: 'var(--ov-text-muted)', textAlign: 'center' },
-  };
-
+  const filtered = agents.filter((a) => {
+    const q = query.trim().toLowerCase();
+    return !q || [a.name, a.callType, a.language, a.description].some((x) => String(x ?? '').toLowerCase().includes(q));
+  });
+  const activeCount = agents.filter((a) => a.active !== false).length;
   const isOpen = isCreating || selectedId != null;
 
   return (
-    <div style={s.container}>
-      <div style={s.wrap}>
-        {error && (
-          <div style={{ ...s.status, ...s.statusDanger }}>{error}</div>
-        )}
-        <div style={{ marginBottom: '1.25rem' }}>
-          <ProTemplatesGallery
-            onCloned={async (created) => {
-              await loadAgents();
-              const cid = getAgentId(created?.agent || created);
-              if (cid) {
-                setSelectedId(cid);
-                setIsCreating(false);
-              }
-              showStatus('Pro Template cloned into your agents', 'success');
-            }}
-          />
+    <div className="flex flex-col gap-6">
+      {toastNode}
+      <PageHero
+        art="agents"
+        eyebrow="Voice agents"
+        eyebrowIcon={Bot}
+        title="Agents that sound human"
+        subtitle="Design the personality, voice, knowledge and tools for every AI agent that answers or places your calls."
+        actions={
+          <button type="button" className="ov-btn-primary ov-btn-lg" onClick={newAgent}>
+            <Plus /> New agent
+          </button>
+        }
+      >
+        <div className="flex flex-wrap gap-2" style={{ marginTop: 16 }}>
+          <span className="ov-badge-neutral"><Bot size={12} /> {agents.length} agents</span>
+          <span className="ov-badge-live"><span className="ov-dot ov-dot-pulse" /> {activeCount} active</span>
+          <span className="ov-badge-neutral"><AudioLines size={12} /> {voices.length} voices</span>
         </div>
-        <div style={s.row}>
-          <div style={s.panel} className="ov-card">
-            <div style={s.header}>
-              <h2 style={s.title} className="flex items-center gap-2">
-                <List size={20} /> Agents
-              </h2>
-              <button
-                onClick={newAgent}
-                className="ov-btn-primary"
-                style={{ fontSize: '0.875rem', padding: '0.5rem 1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              >
-                <Plus size={16} /> Create New
-              </button>
-            </div>
+      </PageHero>
 
-            {status && (
-              <div style={{ ...s.status, marginBottom: '1rem', [statusType === 'success' ? 'backgroundColor' : 'backgroundColor']: statusType === 'success' ? 'var(--ov-success-bg)' : statusType === 'warn' ? 'var(--ov-warn-bg)' : statusType === 'danger' ? 'var(--ov-danger-bg)' : 'var(--ov-info-bg)', color: statusType === 'success' ? 'var(--ov-success-text)' : statusType === 'warn' ? 'var(--ov-warn-text)' : statusType === 'danger' ? 'var(--ov-danger-text)' : 'var(--ov-info-text)' }}>
-                {status}
-              </div>
-            )}
+      <ProTemplatesGallery
+        onUseTemplate={(tpl) => {
+          setSelectedId(null);
+          setIsCreating(true);
+          setTab('basics');
+          setForm({
+            ...initialForm(),
+            name: tpl.name || '',
+            description: tpl.description || tpl.summary || '',
+            callType: tpl.callType || 'outbound',
+            language: tpl.language || 'en-US',
+            voice: tpl.voice || 'en-US-JennyNeural',
+            speechRate: tpl.speechRate ?? 4,
+            speechPitch: tpl.speechPitch ?? 0,
+            firstMessage: tpl.firstMessage || '',
+            systemPrompt: tpl.systemPrompt || '',
+            silenceThresholdMs: Math.min(3000, Math.max(100, tpl.silenceThresholdMs || 700)),
+            bargeIn: tpl.bargeIn !== false,
+            maxDurationMinutes: tpl.maxDurationMinutes || 8,
+            amdEnabled: Boolean(tpl.amdEnabled),
+            comfortNoise: tpl.comfortNoise !== false,
+            comfortNoiseDb: tpl.comfortNoiseDb ?? -38,
+            mode: tpl.mode || 'conversation_flow',
+            guardrails: {
+              neverDo: Array.isArray(tpl.guardrails?.neverDo) ? tpl.guardrails.neverDo : [],
+              alwaysDo: Array.isArray(tpl.guardrails?.alwaysDo) ? tpl.guardrails.alwaysDo : [],
+            },
+            flowSteps: Array.isArray(tpl.flowSteps) ? tpl.flowSteps : [],
+            tools: { calendar: true, email: true, transfer: false, dtmf: false, ...(tpl.tools || {}) },
+            speechShaping: { ...initialForm().speechShaping, ...(tpl.speechShaping || {}) },
+            voicemailAction: tpl.voicemailAction || 'hangup',
+            voicemailMessage: tpl.voicemailMessage || '',
+            qaRubric: Array.isArray(tpl.qaRubric) ? tpl.qaRubric : [],
+            variableDefaults: { ...initialForm().variableDefaults, ...(tpl.variableDefaults || {}) },
+          });
+          setFormErrors({});
+          toast('Template loaded. Edit any field, then save.');
+          scrollToEditor();
+        }}
+      />
 
-            <div style={s.list}>
-              {agents.length === 0 ? (
-                <div style={s.empty}>No agents found. Click "Create New" to add one.</div>
-              ) : (
-                agents.map((agent) => {
-                  const id = getAgentId(agent);
-                  const sel = id === selectedId;
-                  return (
-                    <div
-                      key={id}
-                      style={sel ? { ...s.rowItem, ...s.rowItemSelected } : s.rowItem}
-                      role="button"
-                      tabIndex={0}
-                      aria-pressed={sel}
-                      aria-label={`Select ${agent.name}`}
-                      onClick={() => selectAgent(agent)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectAgent(agent); }}
-                    >
-                      <div style={s.rowInfo}>
-                        <div style={s.rowName}>{agent.name}</div>
-                        <div style={s.rowMeta}>
-                          {agent.callType} &bull; {agent.language} &bull;
-                          <span
-                            style={{
-                              display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%',
-                              backgroundColor: agent.active ? 'var(--ov-accent)' : 'var(--ov-text-muted)',
-                              marginLeft: '0.5rem',
-                            }}
-                          />
-                          {agent.active ? 'Active' : 'Inactive'}
-                        </div>
-                      </div>
-                      <div style={s.actions}>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleDuplicate(id); }}
-                          style={s.iconBtn}
-                          title="Duplicate"
-                        >
-                          <Copy size={16} />
-                        </button>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleDelete(id); }}
-                          style={{ ...s.iconBtn, ...s.iconBtnDanger }}
-                          title="Delete"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+      <div className="grid grid-cols-1 xl:grid-cols-[340px_1fr] gap-6 items-start">
+        <Card
+          title="Your agents"
+          subtitle={`${agents.length} total`}
+          icon={Bot}
+          className="xl:sticky"
+          style={{ top: 0 }}
+          actions={<button type="button" className="ov-icon-btn" onClick={newAgent} title="New agent"><Plus /></button>}
+        >
+          <div style={{ position: 'relative', marginBottom: 12 }}>
+            <Search size={15} className="ov-text-muted" style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }} />
+            <input className="ov-input" style={{ paddingLeft: 34 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search agents…" />
           </div>
+          {listLoading ? (
+            <SkeletonRows rows={4} height={62} />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={Bot}
+              title={agents.length ? 'No matches' : 'No agents yet'}
+              text={agents.length ? 'Try a different search.' : 'Create your first agent or start from a Pro template.'}
+              action={!agents.length && <button type="button" className="ov-btn-primary ov-btn-sm" onClick={newAgent}><Plus /> Create agent</button>}
+            />
+          ) : (
+            <div className="flex flex-col gap-2 ov-stagger" style={{ maxHeight: 560, overflowY: 'auto', margin: '0 -4px', padding: '0 4px' }}>
+              {filtered.map((agent) => {
+                const id = getAgentId(agent);
+                const sel = id === selectedId;
+                return (
+                  <div
+                    key={id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={sel}
+                    onClick={() => selectAgent(agent)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectAgent(agent); } }}
+                    className="group flex items-center gap-3 ov-card-hover"
+                    style={{
+                      padding: 10,
+                      borderRadius: 14,
+                      cursor: 'pointer',
+                      border: `1px solid ${sel ? 'var(--ov-accent)' : 'var(--ov-border)'}`,
+                      background: sel ? 'var(--ov-accent-bg)' : 'var(--ov-surface-alt)',
+                      boxShadow: sel ? '0 0 0 3px color-mix(in srgb, var(--ov-accent) 18%, transparent)' : undefined,
+                      transition: 'all .2s',
+                    }}
+                  >
+                    <span style={{ width: 40, height: 40, borderRadius: 12, background: avatarFor(agent.name), color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0, position: 'relative' }}>
+                      {(agent.name || '?').trim().charAt(0).toUpperCase()}
+                      <span style={{ position: 'absolute', right: -2, bottom: -2, width: 11, height: 11, borderRadius: '50%', border: '2px solid var(--ov-surface-solid)', background: agent.active !== false ? '#10b981' : 'var(--ov-text-muted)' }} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate" style={{ fontWeight: 600, fontSize: 14 }}>{agent.name || 'Untitled agent'}</div>
+                      <div className="ov-text-muted truncate" style={{ fontSize: 12 }}>{callTypeLabel(agent.callType)} · {agent.language}</div>
+                    </div>
+                    <div className="flex items-center gap-1 opacity-60 group-hover:opacity-100" style={{ transition: 'opacity .2s' }}>
+                      <button type="button" className="ov-icon-btn" style={{ width: 30, height: 30 }} title="Duplicate" onClick={(e) => { e.stopPropagation(); handleDuplicate(id); }}>
+                        <Copy size={14} />
+                      </button>
+                      <button type="button" className="ov-icon-btn hover:ov-text-red" style={{ width: 30, height: 30 }} title="Delete" onClick={(e) => { e.stopPropagation(); setConfirmDelete(id); }}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
 
-          {isOpen && (
-            <div style={s.panel} className="ov-card">
-              <div style={s.editorHeader}>
-                <h2 style={s.title}>{isCreating ? 'Create New Agent' : 'Edit Agent'}</h2>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginLeft: 'auto' }}>
-                  <label style={s.toggle}>
-                    <input
-                      type="checkbox"
-                      checked={form.active}
-                      onChange={(e) => handleChange('active', e.target.checked)}
-                      className="rounded"
-                    />
-                    Active
+        <div ref={editorRef} style={{ scrollMarginTop: 16, minWidth: 0 }}>
+          {!isOpen ? (
+            <div className="ov-card">
+              <EmptyState
+                icon={Sparkles}
+                title="Select an agent to edit"
+                text="Pick an agent from the list, clone a Pro template, or start fresh with a new agent."
+                action={<button type="button" className="ov-btn-primary" onClick={newAgent}><Plus /> New agent</button>}
+              />
+            </div>
+          ) : (
+            <form onSubmit={saveAgent} noValidate className="ov-card ov-animate-in" key={selectedId || 'new'}>
+              <div className="ov-card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <span style={{ width: 46, height: 46, borderRadius: 14, background: avatarFor(form.name), color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 18, flexShrink: 0 }}>
+                    {(form.name || '?').trim().charAt(0).toUpperCase() || '?'}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="ov-card-title truncate">{form.name || (isCreating ? 'New agent' : 'Untitled agent')}</div>
+                    <div className="ov-card-sub">{isCreating ? 'Not saved yet' : `${callTypeLabel(form.callType)} · ${form.language}`}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="flex items-center gap-2" style={{ fontSize: 13, fontWeight: 600, marginRight: 4 }}>
+                    <Switch checked={form.active} onChange={(v) => handleChange('active', v)} label="Active" />
+                    <span className={form.active ? '' : 'ov-text-muted'}>{form.active ? 'Active' : 'Paused'}</span>
                   </label>
                   {!isCreating && (
-                    <button
-                      onClick={() => handleDuplicate(selectedId)}
-                      className="ov-btn-secondary"
-                      style={{ fontSize: '0.875rem', padding: '0.4rem 0.8rem' }}
-                    >
-                      <Copy size={16} /> Duplicate
+                    <button type="button" className="ov-btn-ghost ov-btn-sm" onClick={() => handleDuplicate(selectedId)}>
+                      <Copy /> Duplicate
                     </button>
                   )}
-                  <button
-                    onClick={() => navigate(`/otovoice/test-lab?agentId=${selectedId}`)}
-                    className="ov-btn-secondary"
-                    style={{ fontSize: '0.875rem', padding: '0.4rem 0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                  >
-                    <Play size={16} /> Test in Lab
+                  <button type="button" className="ov-btn-secondary ov-btn-sm" disabled={!selectedId} onClick={() => navigate(`/otovoice/test-lab?agentId=${selectedId}`)}>
+                    <Play /> Test in lab
+                  </button>
+                  <button type="submit" className="ov-btn-primary ov-btn-sm" disabled={saving}>
+                    {saving ? <Loader2 className="ov-spin" /> : <Save />} {isCreating ? 'Create' : 'Save'}
                   </button>
                 </div>
               </div>
 
-              {isCreating && (
-                <div style={s.presetButtons}>
-                  {Object.entries(PRESETS).map(([key, p]) => (
-                    <button
-                      key={key}
-                      onClick={() => applyPreset(key)}
-                      style={s.presetBtn}
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="ov-scroll-x" style={{ padding: '14px 20px 0' }}>
+                <Tabs tabs={EDITOR_TABS} value={tab} onChange={setTab} />
+              </div>
 
-              <form onSubmit={saveAgent} style={s.form} noValidate>
-                <div style={s.grid2}>
-                  <div style={s.field}>
-                    <label style={s.label}>Name <span style={{ color: 'var(--ov-danger-text)' }}>*</span></label>
-                    <input
-                      className="ov-input"
-                      style={s.input}
-                      value={form.name}
-                      onChange={(e) => handleChange('name', e.target.value)}
-                      placeholder="Agent name"
-                    />
-                    {formErrors.name && <div style={s.errorText}>{formErrors.name}</div>}
-                  </div>
-                  <div style={s.field}>
-                    <label style={s.label}>Call Type</label>
-                    <select className="ov-select" style={s.select} value={form.callType} onChange={(e) => handleChange('callType', e.target.value)}>
-                      {CALL_TYPES.map((ct) => (
-                        <option key={ct.value} value={ct.value}>{ct.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div style={s.field}>
-                    <label style={s.label}>Language</label>
-                    <select className="ov-select" style={s.select} value={form.language} onChange={(e) => handleChange('language', e.target.value)}>
-                      {LANGUAGES.map((l) => (
-                        <option key={l.code} value={l.code}>{l.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div style={s.field}>
-                    <label style={s.label}>Voice</label>
-                    <VoicePicker
-                      value={form.voice}
-                      onChange={(id) => handleChange('voice', id)}
-                      onPreview={handlePreview}
-                      voices={voices}
-                      s={s}
-                      loading={loading}
-                    />
-                    {previewing && <div style={{ fontSize: '0.75rem', color: 'var(--ov-accent)', marginTop: '0.25rem' }}>Playing {previewing}</div>}
-                    {previewError && <div style={s.errorText}>{previewError}</div>}
-                  </div>
-                  <div style={s.field}>
-                    <label style={s.label}>First Message</label>
-                    <input
-                      className="ov-input"
-                      style={s.input}
-                      value={form.firstMessage}
-                      onChange={(e) => handleChange('firstMessage', e.target.value)}
-                      placeholder="Hello, how can I help you?"
-                    />
-                  </div>
-                </div>
-
-                <div style={s.field}>
-                  <label style={s.label}>Description</label>
-                    <textarea
-                    className="ov-textarea"
-                    style={s.textarea}
-                    value={form.description}
-                    onChange={(e) => handleChange('description', e.target.value)}
-                    placeholder="Optional description"
-                  />
-                </div>
-
-                <AgentModeAndFlowSection form={form} onChange={handleChange} s={s} />
-
-                <div style={s.textareaWrap}>
-                  <div style={s.field}>
-                    <label style={s.label}>System Prompt</label>
-                    <textarea
-                      className="ov-textarea"
-                      style={s.textarea}
-                      value={form.systemPrompt}
-                      onChange={(e) => handleChange('systemPrompt', e.target.value)}
-                      placeholder="You are a helpful voice assistant..."
-                    />
-                    <div style={s.chips}>
-                      {VARIABLES.map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => insertVariable(v)}
-                          style={s.chip}
-                          title={`Insert ${v}`}
-                        >
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--ov-text-muted)', marginTop: '0.25rem' }}>
-                      Click variable chips to insert into the prompt.
-                    </p>
-                  </div>
-                </div>
-
-                <div style={s.section}>
-                  <div style={s.sectionTitle}>
-                    <Settings size={16} /> Turn-Taking & Audio
-                  </div>
-                  <div style={s.grid2}>
-                    <div style={s.field}>
-                      <div style={s.rangeLabel}>
-                        <span>Silence / Endpointing Threshold</span>
-                        <span>{form.silenceThresholdMs} ms</span>
+              <div className="ov-card-body">
+                {tab === 'basics' && (
+                  <div className="flex flex-col gap-5 ov-animate-in" key="basics">
+                    {isCreating && (
+                      <div>
+                        <span className="ov-label">Start from a preset</span>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          {Object.entries(PRESETS).map(([key, p]) => {
+                            const meta = PRESET_META[key];
+                            const Icon = meta.icon;
+                            const on = form.callType === p.callType && form.name === p.name;
+                            return (
+                              <button key={key} type="button" onClick={() => applyPreset(key)} className="ov-card-alt ov-card-hover flex items-start gap-3 text-left"
+                                style={{ padding: 14, cursor: 'pointer', color: 'inherit', borderColor: on ? meta.glow : undefined }}
+                              >
+                                <span className="ov-icon-tile" style={{ color: meta.glow, background: `color-mix(in srgb, ${meta.glow} 14%, transparent)` }}><Icon /></span>
+                                <span className="min-w-0">
+                                  <span className="block" style={{ fontWeight: 600, fontSize: 14 }}>{p.name}</span>
+                                  <span className="block ov-text-muted" style={{ fontSize: 12.5 }}>{meta.text}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <input
-                        type="range"
-                        min="100"
-                        max="3000"
-                        value={form.silenceThresholdMs}
-                        onChange={(e) => handleChange('silenceThresholdMs', Number(e.target.value))}
-                        style={{ width: '100%', accentColor: 'var(--ov-accent)' }}
-                      />
-                      {formErrors.silenceThresholdMs && <div style={s.errorText}>{formErrors.silenceThresholdMs}</div>}
+                    )}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <Field label={<>Name <span style={{ color: 'var(--ov-danger-text)' }}>*</span></>}>
+                        <input className="ov-input" value={form.name} onChange={(e) => handleChange('name', e.target.value)} placeholder="e.g. Ava – Front desk"
+                          style={formErrors.name ? { borderColor: 'var(--ov-danger-text)' } : undefined}
+                        />
+                        {formErrors.name && <span className="block" style={{ color: 'var(--ov-danger-text)', fontSize: 12, marginTop: 4 }}>{formErrors.name}</span>}
+                      </Field>
+                      <Field label="Call type">
+                        <select className="ov-select" value={form.callType} onChange={(e) => handleChange('callType', e.target.value)}>
+                          {CALL_TYPES.map((ct) => <option key={ct.value} value={ct.value}>{ct.label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Language">
+                        <select className="ov-select" value={form.language} onChange={(e) => handleChange('language', e.target.value)}>
+                          {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="First message" help="The first thing the agent says when the call connects.">
+                        <input className="ov-input" value={form.firstMessage} onChange={(e) => handleChange('firstMessage', e.target.value)} placeholder="Hello, how can I help you?" />
+                      </Field>
                     </div>
-                    <div style={s.field}>
-                      <div style={s.rangeLabel}>
-                        <span>Max Duration</span>
-                        <span>{form.maxDurationMinutes} min</span>
+                    <Field label="Description" help="Internal note — not spoken to callers.">
+                      <textarea className="ov-textarea" style={{ minHeight: 90 }} value={form.description} onChange={(e) => handleChange('description', e.target.value)} placeholder="What this agent is for…" />
+                    </Field>
+                  </div>
+                )}
+
+                {tab === 'prompt' && (
+                  <div className="flex flex-col gap-5 ov-animate-in" key="prompt">
+                    <AgentModeAndFlowSection form={form} onChange={handleChange} />
+                    <div>
+                      <div className="flex items-center justify-between flex-wrap gap-2" style={{ marginBottom: 8 }}>
+                        <span className="ov-label" style={{ margin: 0 }}>System prompt</span>
+                        <span className="ov-text-muted ov-mono" style={{ fontSize: 11.5 }}>{form.systemPrompt.length.toLocaleString()} chars</span>
                       </div>
-                      <input
-                        type="range"
-                        min="1"
-                        max="60"
-                        value={form.maxDurationMinutes}
-                        onChange={(e) => handleChange('maxDurationMinutes', Number(e.target.value))}
-                        style={{ width: '100%', accentColor: 'var(--ov-accent)' }}
-                      />
-                      {formErrors.maxDurationMinutes && <div style={s.errorText}>{formErrors.maxDurationMinutes}</div>}
-                    </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.bargeIn}
-                          onChange={(e) => handleChange('bargeIn', e.target.checked)}
-                          className="rounded"
-                        />
-                        Barge-in (allow interruption)
-                      </label>
-                    </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.amdEnabled}
-                          onChange={(e) => handleChange('amdEnabled', e.target.checked)}
-                          className="rounded"
-                        />
-                        AMD (Voicemail Detection)
-                      </label>
-                    </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.comfortNoise}
-                          onChange={(e) => handleChange('comfortNoise', e.target.checked)}
-                          className="rounded"
-                        />
-                        Comfort Noise
-                      </label>
+                      <textarea className="ov-textarea ov-mono" style={{ minHeight: 260, fontSize: 13 }} value={form.systemPrompt} onChange={(e) => handleChange('systemPrompt', e.target.value)} placeholder="You are a helpful voice assistant…" />
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {BUSINESS_VARS.map(([key, label]) => (
+                          <Field key={key} label={label}>
+                            <input
+                              className="ov-input"
+                              value={form.variableDefaults?.[key] || ''}
+                              onChange={(e) => handleChange('variableDefaults', { ...(form.variableDefaults || {}), [key]: e.target.value })}
+                            />
+                          </Field>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 10 }}>
+                        <span className="ov-text-muted flex items-center gap-1" style={{ fontSize: 12 }}><Braces size={13} /> Insert variable:</span>
+                        {VARIABLES.map((v) => (
+                          <button key={v} type="button" className="ov-badge-info ov-mono" style={{ cursor: 'pointer', border: 0 }} onClick={() => insertVariable(v)} title={`Insert ${v}`}>
+                            {v}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
-                <div style={s.section}>
-                  <div style={s.sectionTitle}>
-                    <Phone size={16} /> Tools & Post-Call
-                  </div>
-                  <div style={s.grid2}>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.tools.calendar}
-                          onChange={(e) => handleNestedChange('tools', 'calendar', e.target.checked)}
-                          className="rounded"
-                        />
-                        Calendar Tool
-                      </label>
+                {tab === 'voice' && (
+                  <div className="flex flex-col gap-5 ov-animate-in" key="voice">
+                    <Field label="Voice" help="Natural phone voices are listed first. Use Preview to hear the current rate and pitch.">
+                      <VoicePicker value={form.voice} onChange={(id) => handleChange('voice', id)} onPreview={handlePreview} voices={voices} previewing={previewing} />
+                    </Field>
+                    <div className="flex items-center gap-2">
+                      <button type="button" className="ov-btn-secondary" disabled={!form.voice || Boolean(previewing)} onClick={() => handlePreview(form.voice)}>
+                        <Volume2 /> {previewing ? 'Playing preview…' : 'Preview voice'}
+                      </button>
+                      {previewing && (
+                        <button type="button" className="ov-btn-ghost" onClick={stopPreview}>Stop</button>
+                      )}
                     </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.tools.email}
-                          onChange={(e) => handleNestedChange('tools', 'email', e.target.checked)}
-                          className="rounded"
-                        />
-                        Email Tool
-                      </label>
-                    </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.postCall.autoAnalyze}
-                          onChange={(e) => handleNestedChange('postCall', 'autoAnalyze', e.target.checked)}
-                          className="rounded"
-                        />
-                        Auto-Analyze After Call
-                      </label>
-                    </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.toggle}>
-                        <input
-                          type="checkbox"
-                          checked={form.postCall.sendFollowUpEmail}
-                          onChange={(e) => handleNestedChange('postCall', 'sendFollowUpEmail', e.target.checked)}
-                          className="rounded"
-                        />
-                        Send Follow-Up Email
-                      </label>
-                    </div>
-                    <div style={s.field} style={{ gridColumn: 'span 2' }}>
-                      <label style={s.label}>Webhook URL</label>
-                      <input
-                        className="ov-input"
-                        style={s.input}
-                        value={form.postCall.webhookUrl}
-                        onChange={(e) => handleNestedChange('postCall', 'webhookUrl', e.target.value)}
-                        placeholder="https://example.com/webhook"
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      <RangeField label="Speaking rate" value={form.speechRate ?? 4} unit="%" min={-10} max={15}
+                        onChange={(v) => handleChange('speechRate', v)}
+                        help="Slightly faster than default sounds more conversational. +2% to +5% is the usual range."
+                      />
+                      <RangeField label="Pitch" value={form.speechPitch ?? 0} unit="Hz" min={-8} max={8}
+                        onChange={(v) => handleChange('speechPitch', v)}
+                        help="Small shifts only. Leave at 0 unless the voice sounds too bright or too low."
                       />
                     </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      <RangeField label="Endpointing threshold" value={form.silenceThresholdMs} unit="ms" min={100} max={3000}
+                        onChange={(v) => handleChange('silenceThresholdMs', v)} error={formErrors.silenceThresholdMs}
+                        help="How long the caller must be silent before the agent replies."
+                      />
+                      <RangeField label="Max call duration" value={form.maxDurationMinutes} unit="min" min={1} max={60}
+                        onChange={(v) => handleChange('maxDurationMinutes', v)} error={formErrors.maxDurationMinutes}
+                        help="Calls are ended gracefully after this limit."
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <ToggleRow title="Barge-in" text="Caller can interrupt the agent" checked={form.bargeIn} onChange={(v) => handleChange('bargeIn', v)} />
+                      <ToggleRow title="Voicemail detection" text="Answering machine detection" checked={form.amdEnabled} onChange={(v) => handleChange('amdEnabled', v)} />
+                      <ToggleRow title="Comfort noise" text="Quiet room tone so pauses are not dead silence" checked={form.comfortNoise} onChange={(v) => handleChange('comfortNoise', v)} />
+                    </div>
+                    {form.comfortNoise && (
+                      <RangeField label="Comfort noise level" value={form.comfortNoiseDb ?? -38} unit="dB" min={-40} max={-35}
+                        onChange={(v) => handleChange('comfortNoiseDb', v)}
+                        help="Keep this very low. -38 dB is a soft office bed under the voice."
+                      />
+                    )}
                   </div>
-                </div>
+                )}
 
-                <AgentPhase3Accordion form={form} onChange={handleChange} knowledgeBases={knowledgeBases} s={s} />
+                {tab === 'tools' && (
+                  <div className="flex flex-col gap-5 ov-animate-in" key="tools">
+                    <div>
+                      <span className="ov-label">Live tools</span>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <ToggleRow icon={CalendarCheck} title="Calendar" text="Check availability and book slots" checked={form.tools.calendar} onChange={(v) => handleNestedChange('tools', 'calendar', v)} />
+                        <ToggleRow icon={Mail} title="Email" text="Send confirmations during the call" checked={form.tools.email} onChange={(v) => handleNestedChange('tools', 'email', v)} />
+                      </div>
+                    </div>
+                    <div>
+                      <span className="ov-label">After the call</span>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <ToggleRow icon={Sparkles} title="Auto-analyze" text="Summary, QA score and outcomes" checked={form.postCall.autoAnalyze} onChange={(v) => handleNestedChange('postCall', 'autoAnalyze', v)} />
+                        <ToggleRow icon={Mail} title="Follow-up email" text="Draft and send a recap email" checked={form.postCall.sendFollowUpEmail} onChange={(v) => handleNestedChange('postCall', 'sendFollowUpEmail', v)} />
+                      </div>
+                    </div>
+                    <Field label="Webhook URL" help="We POST the call outcome JSON here when the call ends.">
+                      <div style={{ position: 'relative' }}>
+                        <Webhook size={15} className="ov-text-muted" style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }} />
+                        <input className="ov-input ov-mono" style={{ paddingLeft: 34, fontSize: 13 }} value={form.postCall.webhookUrl} onChange={(e) => handleNestedChange('postCall', 'webhookUrl', e.target.value)} placeholder="https://example.com/webhook" />
+                      </div>
+                    </Field>
+                  </div>
+                )}
 
-                <div style={s.footer}>
-                  <button
-                    type="button"
-                    onClick={newAgent}
-                    className="ov-btn-ghost"
-                    style={{ fontSize: '0.875rem', padding: '0.5rem 1rem' }}
-                  >
-                    Reset
+                {tab === 'advanced' && (
+                  <div className="ov-animate-in" key="advanced">
+                    <AgentPhase3Accordion form={form} onChange={handleChange} knowledgeBases={knowledgeBases} />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 flex-wrap" style={{ padding: '14px 20px', borderTop: '1px solid var(--ov-border)' }}>
+                <span className="ov-text-muted" style={{ fontSize: 12.5 }}>Changes apply to new calls immediately after saving.</span>
+                <div className="flex items-center gap-2">
+                  <button type="button" className="ov-btn-ghost" onClick={() => {
+                    const current = agents.find((a) => getAgentId(a) === selectedId);
+                    if (current) selectAgent(current); else newAgent();
+                  }}>
+                    <RotateCcw /> Reset
                   </button>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="ov-btn-primary"
-                    style={{ fontSize: '0.875rem', padding: '0.5rem 1rem', opacity: loading ? 0.6 : 1 }}
-                  >
-                    {loading ? 'Saving...' : isCreating ? 'Create Agent' : 'Save Agent'}
+                  <button type="submit" className="ov-btn-primary" disabled={saving}>
+                    {saving ? <Loader2 className="ov-spin" /> : <Save />} {saving ? 'Saving…' : isCreating ? 'Create agent' : 'Save agent'}
                   </button>
                 </div>
-              </form>
-            </div>
+              </div>
+            </form>
           )}
         </div>
       </div>
+
+      <Modal
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        title="Delete agent?"
+        subtitle={agents.find((a) => getAgentId(a) === confirmDelete)?.name}
+        maxWidth={440}
+      >
+        <p className="ov-text-soft" style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 1.6 }}>
+          This permanently removes the agent and its configuration. Phone numbers and campaigns using it will need a new agent.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="ov-btn-ghost" onClick={() => setConfirmDelete(null)}>Cancel</button>
+          <button type="button" className="ov-btn-primary" style={{ background: 'linear-gradient(135deg,#ef4444,#dc2626)' }} onClick={handleDelete}>
+            <Trash2 /> Delete
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

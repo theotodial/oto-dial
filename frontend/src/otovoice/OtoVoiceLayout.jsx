@@ -1,50 +1,100 @@
-import { useState, useEffect } from "react";
-import { NavLink } from "react-router-dom";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
-  Users,
+  Bot,
   Mic,
-  Phone,
-  Settings,
-  CreditCard,
+  PhoneCall,
+  PlugZap,
+  Wallet,
   ArrowLeft,
-  ShieldAlert,
   Sun,
   Moon,
   Monitor,
   BookOpen,
   Megaphone,
+  FlaskConical,
+  Zap,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
 } from "lucide-react";
 import "./otovoice.css";
-import { getProviderStatus } from "./api";
+import logo from "../assets/otodial-logo.png";
+import { getProviderStatus, setTestMode as apiSetTestMode } from "./api";
 
-const navItems = [
-  { to: "/otovoice", label: "Overview", icon: LayoutDashboard },
-  { to: "/otovoice/agents", label: "Agents Builder", icon: Users },
-  { to: "/otovoice/knowledge", label: "Knowledge Base", icon: BookOpen },
-  { to: "/otovoice/campaigns", label: "Campaigns", icon: Megaphone },
-  { to: "/otovoice/test-lab", label: "Test Lab", icon: Mic },
-  { to: "/otovoice/connectors", label: "Connectors & AI", icon: Settings },
-  { to: "/otovoice/calls", label: "Call Logs", icon: Phone },
-  { to: "/otovoice/billing", label: "Billing & Credits", icon: CreditCard },
+const navGroups = [
+  {
+    label: "Workspace",
+    items: [
+      { to: "/otovoice", label: "Overview", icon: LayoutDashboard, end: true, title: "Overview", sub: "Your AI calling command center" },
+      { to: "/otovoice/agents", label: "Agents", icon: Bot, title: "Agents Builder", sub: "Design voice agents, prompts and flows" },
+      { to: "/otovoice/knowledge", label: "Knowledge Base", icon: BookOpen, title: "Knowledge Base", sub: "Ground answers in your own content" },
+      { to: "/otovoice/campaigns", label: "Campaigns", icon: Megaphone, title: "Campaigns", sub: "Outbound calling at scale" },
+    ],
+  },
+  {
+    label: "Operate",
+    items: [
+      { to: "/otovoice/test-lab", label: "Test Lab", icon: Mic, title: "Test Lab", sub: "Talk to your agents in real time" },
+      { to: "/otovoice/calls", label: "Call Logs", icon: PhoneCall, title: "Call Logs", sub: "Recordings, transcripts and QA" },
+    ],
+  },
+  {
+    label: "Settings",
+    items: [
+      { to: "/otovoice/connectors", label: "Connectors & AI", icon: PlugZap, title: "Connectors & AI", sub: "Providers, integrations and API keys" },
+      { to: "/otovoice/billing", label: "Billing", icon: Wallet, title: "Billing & Credits", sub: "Wallet, usage and pricing" },
+    ],
+  },
 ];
+
+const allItems = navGroups.flatMap((g) => g.items);
 
 const themeModes = [
   { id: "light", label: "Light", icon: Sun },
   { id: "dark", label: "Dark", icon: Moon },
-  { id: "system", label: "System", icon: Monitor },
+  { id: "system", label: "Auto", icon: Monitor },
 ];
 
-export default function OtoVoiceLayout({ children }) {
-  const [status, setStatus] = useState(null);
-  const [theme, setTheme] = useState(() => localStorage.getItem("otovoice_theme") || "dark");
-  const [resolvedTheme, setResolvedTheme] = useState(theme);
+const OtoVoiceContext = createContext({ status: null, testMode: true, testModeAllowed: true, setTestMode: async () => {}, refreshStatus: () => {} });
 
-  useEffect(() => {
-    getProviderStatus()
-      .then(setStatus)
-      .catch(() => setStatus(null));
+export function useOtoVoice() {
+  return useContext(OtoVoiceContext);
+}
+
+function ModeSwitch({ testMode, allowed, busy, onChange }) {
+  const mode = testMode ? "test" : "live";
+  return (
+    <div className="ov-mode-switch" data-mode={mode} role="group" aria-label="Calling mode" title={allowed ? "Test mode: calls are free and skip wallet checks. Live mode: real billing applies." : "Test mode is disabled on this server"}>
+      <span className="ov-mode-thumb" />
+      <button type="button" aria-pressed={testMode} disabled={busy || !allowed} onClick={() => !testMode && onChange(true)}>
+        <FlaskConical size={13} />
+        Test
+      </button>
+      <button type="button" aria-pressed={!testMode} disabled={busy} onClick={() => testMode && onChange(false)}>
+        <Zap size={13} />
+        Live
+      </button>
+    </div>
+  );
+}
+
+export default function OtoVoiceLayout({ children }) {
+  const location = useLocation();
+  const [status, setStatus] = useState(null);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [theme, setTheme] = useState(() => localStorage.getItem("otovoice_theme") || "dark");
+  const [resolvedTheme, setResolvedTheme] = useState(theme === "system" ? "dark" : theme);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("otovoice_sidebar") === "collapsed");
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const refreshStatus = useCallback(() => {
+    getProviderStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
+
+  useEffect(refreshStatus, [refreshStatus]);
+  useEffect(() => setMobileOpen(false), [location.pathname]);
 
   useEffect(() => {
     if (theme === "system") {
@@ -55,6 +105,7 @@ export default function OtoVoiceLayout({ children }) {
       return () => media.removeEventListener("change", update);
     }
     setResolvedTheme(theme);
+    return undefined;
   }, [theme]);
 
   const persistTheme = (next) => {
@@ -62,100 +113,145 @@ export default function OtoVoiceLayout({ children }) {
     setTheme(next);
   };
 
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      localStorage.setItem("otovoice_sidebar", c ? "expanded" : "collapsed");
+      return !c;
+    });
+  };
+
+  const testMode = status ? status.testMode !== false : true;
+  const testModeAllowed = status ? status.testModeAllowed !== false : true;
+
+  const setTestMode = useCallback(async (enabled) => {
+    setModeBusy(true);
+    setStatus((s) => ({ ...(s || {}), testMode: enabled }));
+    try {
+      const res = await apiSetTestMode(enabled);
+      setStatus((s) => ({ ...(s || {}), ...res }));
+    } catch (e) {
+      setStatus((s) => ({ ...(s || {}), testMode: !enabled, ...(e?.response?.data || {}) }));
+    } finally {
+      setModeBusy(false);
+    }
+  }, []);
+
+  const current = useMemo(() => {
+    const path = location.pathname.replace(/\/+$/, "") || "/otovoice";
+    return allItems.find((i) => (i.end ? path === i.to : path.startsWith(i.to))) || allItems[0];
+  }, [location.pathname]);
+
+  const ctx = useMemo(() => ({ status, testMode, testModeAllowed, setTestMode, refreshStatus }), [status, testMode, testModeAllowed, setTestMode, refreshStatus]);
+  const isCollapsed = collapsed && !mobileOpen;
+  const ready = status?.ready === true;
+
   return (
-    <div
-      className="otovoice-root flex h-screen"
-      data-theme={resolvedTheme}
-      style={{ backgroundColor: "var(--ov-bg)", color: "var(--ov-text)" }}
-    >
-      <aside className="w-64 border-r flex flex-col" style={{ backgroundColor: "var(--ov-sidebar)", borderColor: "var(--ov-border)" }}>
-        <div className="p-6 flex items-center gap-2">
-          <div className="w-8 h-8 rounded flex items-center justify-center" style={{ backgroundColor: "var(--ov-accent-bg)", color: "var(--ov-accent)" }}>
-            <ShieldAlert className="w-5 h-5" />
-          </div>
-          <span className="font-bold text-lg tracking-tight" style={{ color: "var(--ov-text)" }}>
-            OTO Voice
-          </span>
-        </div>
-        <nav className="flex-1 px-3 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.label}
-                to={item.to}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition ${isActive ? "border-r-2" : ""}`
-                }
-                style={({ isActive }) => ({
-                  borderColor: "var(--ov-accent)",
-                  backgroundColor: isActive ? "var(--ov-accent-bg)" : "var(--ov-surface)",
-                  color: isActive ? "var(--ov-accent)" : "var(--ov-text-muted)",
-                })}
-              >
-                <Icon className="w-5 h-5" style={{ color: "inherit" }} />
-                {item.label}
-              </NavLink>
-            );
-          })}
-        </nav>
-        <div className="p-3 border-t" style={{ borderColor: "var(--ov-border)", backgroundColor: "var(--ov-surface)" }}>
-          {themeModes.map((mode) => {
-            const Icon = mode.icon;
-            const active = theme === mode.id;
-            return (
-              <button
-                key={mode.id}
-                onClick={() => persistTheme(mode.id)}
-                className="ov-btn-ghost w-full flex items-center gap-2 px-3 py-2 rounded text-sm font-medium text-left transition"
-                style={{
-                  backgroundColor: active ? "var(--ov-accent-bg)" : "var(--ov-surface-alt)",
-                  color: active ? "var(--ov-accent)" : "var(--ov-text)",
-                  borderColor: "var(--ov-border)",
-                }}
-              >
-                <Icon className="w-4 h-4" />
-                {mode.label}
+    <OtoVoiceContext.Provider value={ctx}>
+      <div className="otovoice-root ov-shell" data-theme={resolvedTheme}>
+        {mobileOpen && <div className="ov-scrim" onClick={() => setMobileOpen(false)} />}
+
+        <aside className="ov-sidebar" data-collapsed={isCollapsed} data-open={mobileOpen}>
+          <div className="ov-sidebar-brand" style={isCollapsed ? { justifyContent: "center", padding: 0 } : undefined}>
+            <NavLink to="/otovoice" className="ov-logo" title="OTODIAL · AI Voice">
+              <img src={logo} alt="OTODIAL" />
+            </NavLink>
+            {!isCollapsed && (
+              <button type="button" className="ov-icon-btn ov-desktop-only" style={{ marginLeft: "auto", width: 30, height: 30, border: 0, background: "transparent" }} onClick={toggleCollapsed} aria-label="Collapse sidebar">
+                <PanelLeftClose />
               </button>
-            );
-          })}
-          <NavLink
-            to="/recents"
-            className="mt-3 flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition block"
-            style={{ color: "var(--ov-text-muted)" }}
-          >
-            <ArrowLeft className="w-5 h-5" />
-            Back to OTO DIAL
-          </NavLink>
-        </div>
-      </aside>
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b flex items-center justify-between px-6 shrink-0" style={{ borderColor: "var(--ov-border)", backgroundColor: "var(--ov-surface)" }}>
-          <div className="flex items-center gap-3">
-            <h1 className="font-semibold text-lg" style={{ color: "var(--ov-text)" }}>
-              OTO Voice · AI Calling Agents
-            </h1>
-            <div className="inline-flex items-center gap-1.5 text-xs" style={{ color: "var(--ov-text-soft)" }}>
-              <span
-                className="w-1.5 h-1.5 rounded-full"
-                style={{ backgroundColor: status?.ready === true ? "var(--ov-success-bg)" : "var(--ov-warn-bg)" }}
-              />
-              <span>{status?.ready === true ? "Ready" : "Setup Needed"}</span>
+            )}
+          </div>
+
+          <nav className="ov-nav">
+            {navGroups.map((group) => (
+              <div key={group.label}>
+                {isCollapsed ? <div style={{ height: 1, margin: "12px 8px", background: "var(--ov-border)" }} /> : <div className="ov-nav-section">{group.label}</div>}
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      title={isCollapsed ? item.label : undefined}
+                      className={({ isActive }) => `ov-nav-link ${isActive ? "active" : ""}`}
+                      style={isCollapsed ? { justifyContent: "center", padding: "11px 0" } : undefined}
+                    >
+                      <Icon />
+                      {!isCollapsed && <span>{item.label}</span>}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+
+          <div className="ov-sidebar-foot">
+            {isCollapsed ? (
+              <>
+                <button type="button" className="ov-icon-btn" style={{ margin: "0 auto" }} onClick={() => persistTheme(resolvedTheme === "dark" ? "light" : "dark")} aria-label="Toggle theme">
+                  {resolvedTheme === "dark" ? <Moon /> : <Sun />}
+                </button>
+                <button type="button" className="ov-icon-btn" style={{ margin: "0 auto" }} onClick={toggleCollapsed} aria-label="Expand sidebar">
+                  <PanelLeftOpen />
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="ov-segmented" style={{ width: "100%" }}>
+                  {themeModes.map((mode) => {
+                    const Icon = mode.icon;
+                    return (
+                      <button key={mode.id} type="button" aria-pressed={theme === mode.id} onClick={() => persistTheme(mode.id)}>
+                        <Icon />
+                        {mode.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <NavLink to="/recents" className="ov-nav-link" style={{ margin: 0 }}>
+                  <ArrowLeft />
+                  <span>Back to OTO DIAL</span>
+                </NavLink>
+              </>
+            )}
+          </div>
+        </aside>
+
+        <div className="flex-1 flex flex-col min-w-0">
+          <header className="ov-topbar">
+            <div className="flex items-center gap-3 min-w-0">
+              <button type="button" className="ov-icon-btn ov-mobile-only" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+                <Menu />
+              </button>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.02em", whiteSpace: "nowrap" }}>{current.title}</h1>
+                  <span className={ready ? "ov-badge-live" : "ov-badge-warn"} title={ready ? "All providers configured" : "Configure providers in Connectors & AI"}>
+                    <span className={`ov-dot ${ready ? "ov-dot-pulse" : ""}`} />
+                    {status === null ? "Checking…" : ready ? "Ready" : "Setup needed"}
+                  </span>
+                </div>
+                <div className="ov-text-muted ov-desktop-only" style={{ fontSize: 12.5, marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {current.sub}
+                </div>
+              </div>
             </div>
-            {status?.testMode && <span className="ov-badge-info" style={{ marginLeft: "0.5rem" }}>Test Mode · Free</span>}
-          </div>
-          <div className="flex items-center gap-4" style={{ color: "var(--ov-text-muted)" }}>
-            <span className="text-xs">Session: Live</span>
-            <div
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: "var(--ov-success-bg)", animation: "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite" }}
-            />
-          </div>
-        </header>
-        <main className="flex-1 overflow-y-auto p-6" style={{ backgroundColor: "var(--ov-bg)", color: "var(--ov-text)", minHeight: 0 }}>
-          {children}
-        </main>
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="ov-text-muted ov-desktop-only" style={{ fontSize: 12 }}>
+                {testMode ? "Calls are free" : "Billing active"}
+              </span>
+              <ModeSwitch testMode={testMode} allowed={testModeAllowed} busy={modeBusy} onChange={setTestMode} />
+            </div>
+          </header>
+
+          <main className="ov-main">
+            <div key={location.pathname} className="ov-main-inner ov-page">
+              {children}
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </OtoVoiceContext.Provider>
   );
 }

@@ -1,600 +1,367 @@
-import WebhooksAndApiKeysPanel from '../components/WebhooksAndApiKeysPanel';
-import { useState, useEffect, useCallback } from 'react';
-import {
-  ShieldAlert,
-  Calendar,
-  Mail,
-  Smartphone,
-  Link,
-  Brain,
-  Mic,
-  Volume2,
-  Save,
-  ChevronDown,
-  Eye,
-  EyeOff,
-  CheckCircle,
-  AlertCircle,
-} from 'lucide-react';
-import { asObject, getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl, getProviderStatus } from '../api';
+import { useState, useEffect, useMemo } from "react";
+import { CalendarDays, Mail, MessageSquareText, Webhook, Brain, Mic, Volume2, Save, Eye, EyeOff, PlugZap, Cpu, ShieldAlert, ExternalLink, KeyRound, Loader2, Sparkles, Code2 } from "lucide-react";
+import WebhooksAndApiKeysPanel from "../components/WebhooksAndApiKeysPanel";
+import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl } from "../api";
+import { PageHero, Card, SkeletonRows, Field, Switch, Tabs, useToasts, errMsg } from "../components/ui";
+import { useOtoVoice } from "../OtoVoiceLayout";
 
-const PROVIDERS = {
-  liveLLM: [
-    { label: 'Groq GPT-OSS 20B', value: 'groq_gpt_oss_20b' },
-    { label: 'NVIDIA Nemotron 3 Ultra', value: 'nvidia_nemotron_3_ultra' },
-    { label: 'Custom OpenAI Compatible', value: 'custom_openai_compatible' },
+const PROVIDER_OPTIONS = {
+  liveLlm: [
+    { label: "Groq · GPT-OSS 20B", value: "groq_gpt_oss_20b" },
+    { label: "NVIDIA · Nemotron 3 Ultra", value: "nvidia_nemotron_3_ultra" },
+    { label: "Custom OpenAI-compatible", value: "custom_openai_compatible" },
   ],
-  reasoningLLM: [
-    { label: 'NVIDIA Nemotron 3 Ultra', value: 'nvidia_nemotron_3_ultra' },
-    { label: 'Groq GPT-OSS 120B', value: 'groq_gpt_oss_120b' },
+  postCallLlm: [
+    { label: "NVIDIA · Nemotron 3 Ultra", value: "nvidia_nemotron_3_ultra" },
+    { label: "Groq · GPT-OSS 120B", value: "groq_gpt_oss_120b" },
   ],
   stt: [
-    { label: 'Groq Whisper Turbo', value: 'groq_whisper_turbo' },
-    { label: 'Local Faster Whisper', value: 'local_faster_whisper' },
-    { label: 'Deepgram BYOK', value: 'deepgram_byok' },
+    { label: "Groq · Whisper Turbo", value: "groq_whisper_turbo" },
+    { label: "Local · Faster Whisper", value: "local_faster_whisper" },
+    { label: "Deepgram (BYOK)", value: "deepgram_byok" },
   ],
   tts: [
-    { label: 'Edge TTS', value: 'edge_tts' },
-    { label: 'Kokoro Local', value: 'kokoro_local' },
-    { label: 'ElevenLabs BYOK', value: 'elevenlabs_byok' },
+    { label: "Microsoft Edge TTS · free default", value: "edge_tts" },
+    { label: "Kokoro-82M · local, optional", value: "kokoro_local" },
+    { label: "Google Chirp 3 HD · optional free tier", value: "google_chirp3_hd" },
+    { label: "ElevenLabs (BYOK)", value: "elevenlabs_byok" },
   ],
 };
 
-const initialConfig = () => ({
-  googleCalendar: {
-    connected: false,
-    oauthToken: '',
-    checkAvailability: true,
-    bookSlot: false,
-    reschedule: false,
+const ROLES = [
+  { role: "liveLlm", title: "Live conversation LLM", text: "Generates replies in real time during calls.", icon: Brain },
+  { role: "postCallLlm", title: "Post-call reasoning LLM", text: "Summaries, QA scoring and outcome extraction.", icon: Sparkles },
+  { role: "stt", title: "Speech-to-text", text: "Transcribes the caller as they speak.", icon: Mic },
+  { role: "tts", title: "Text-to-speech", text: "Gives your agent its voice.", icon: Volume2 },
+];
+
+const KEYLESS = new Set(["edge_tts", "kokoro_local", "local_faster_whisper"]);
+
+const emptyState = () => ({
+  connectors: {
+    googleCalendar: { status: "not_configured", checkAvailability: true, bookSlot: true, reschedule: false },
+    email: { status: "not_configured", mode: "smtp", fromAddress: "", credentials: "" },
+    sms10dlc: { status: "coming_soon", enabled: false },
+    webhook: { status: "not_configured", url: "", secret: "" },
   },
-  email: { mode: 'smtp', fromAddress: '', credentials: '', configured: false },
-  sms: { enabled: false, comingSoon: true },
-  webhook: { url: '', secret: '', configured: false },
-  ai: {
-    liveLLM: { provider: 'groq_gpt_oss_20b', apiKey: '', baseUrl: '', model: '' },
-    reasoningLLM: { provider: 'nvidia_nemotron_3_ultra', apiKey: '' },
-    stt: { provider: 'groq_whisper_turbo', apiKey: '' },
-    tts: { provider: 'edge_tts', apiKey: '' },
+  providers: {
+    liveLlm: { provider: "groq_gpt_oss_20b", model: "", baseUrl: "", apiKey: "" },
+    postCallLlm: { provider: "nvidia_nemotron_3_ultra", apiKey: "" },
+    stt: { provider: "groq_whisper_turbo", apiKey: "" },
+    tts: { provider: "edge_tts", apiKey: "" },
   },
 });
 
-const maskSecret = (value) => {
-  if (!value) return '';
-  return '••••••••' + value.slice(-4);
-};
+function mergeServer(server) {
+  const base = emptyState();
+  for (const k of Object.keys(base.connectors)) base.connectors[k] = { ...base.connectors[k], ...(server?.connectors?.[k] || {}) };
+  for (const k of Object.keys(base.providers)) base.providers[k] = { ...base.providers[k], ...(server?.providers?.[k] || {}), apiKey: "" };
+  return base;
+}
 
-const SecretInput = ({ value, onChange, placeholder = 'Encrypted value' }) => {
+function SecretInput({ value, onChange, placeholder, configured }) {
   const [show, setShow] = useState(false);
   return (
-    <div className="relative w-full">
-      {!show && value ? (
-        <div className="flex items-center gap-2">
-          <span className="flex-1 text-xs truncate" style={{ color: 'var(--ov-text-muted)' }}>
-            {maskSecret(value)}
-          </span>
-          <button
-            onClick={() => setShow(true)}
-            className="ov-btn-ghost"
-            style={{ color: 'var(--ov-text-muted)', fontSize: '0.75rem', padding: '0.125rem 0.5rem' }}
-          >
-            Reveal
-          </button>
-        </div>
-      ) : (
-        <input
-          type={show ? 'text' : 'password'}
-          value={show ? value : ''}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={show ? placeholder : ''}
-          className="ov-input"
-          style={{
-            color: 'var(--ov-text)',
-            backgroundColor: 'var(--ov-input-bg)',
-            borderColor: 'var(--ov-input-border)',
-          }}
-        />
-      )}
-      {value && (
-        <button
-          onClick={() => setShow(false)}
-          className="ov-btn-ghost"
-          style={{
-            position: 'absolute',
-            right: '0.75rem',
-            top: '50%',
-            transform: 'translateY(-50%)',
-            color: 'var(--ov-text-muted)',
-            padding: '0.125rem',
-          }}
-        >
-          {show ? <EyeOff size={14} /> : <Eye size={14} />}
-        </button>
-      )}
+    <div className="relative">
+      <KeyRound size={15} className="ov-text-muted" style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)" }} />
+      <input
+        type={show ? "text" : "password"}
+        className="ov-input ov-mono"
+        style={{ paddingLeft: 36, paddingRight: 40, fontSize: 12.5 }}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={configured ? "•••••••• saved · type to replace" : placeholder}
+        autoComplete="new-password"
+      />
+      <button type="button" onClick={() => setShow((s) => !s)} className="ov-text-muted" style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: 0, cursor: "pointer", padding: 4 }} aria-label={show ? "Hide" : "Show"}>
+        {show ? <EyeOff size={15} /> : <Eye size={15} />}
+      </button>
     </div>
   );
-};
+}
 
-const Badge = ({ status }) => {
-  const cls =
-    status === 'Connected'
-      ? 'ov-badge-live'
-      : status === 'Not Configured'
-        ? 'ov-badge-neutral'
-        : status === 'Coming Soon'
-          ? 'ov-badge-info'
-          : 'ov-badge-neutral';
-  return (
-    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${cls}`}>
-      {status}
-    </span>
-  );
-};
+function ConnStatus({ status, hasSecret }) {
+  const s = status === "connected" || hasSecret ? "connected" : status;
+  if (s === "connected") return <span className="ov-badge-live"><span className="ov-dot ov-dot-pulse" />Connected</span>;
+  if (s === "coming_soon") return <span className="ov-badge-info">Coming soon</span>;
+  return <span className="ov-badge-neutral">Not configured</span>;
+}
+
+const TABS = [
+  { id: "ai", label: "AI providers", icon: Cpu },
+  { id: "connectors", label: "Connectors", icon: PlugZap },
+  { id: "developer", label: "Webhooks & API", icon: Code2 },
+];
 
 export default function ConnectorsPage() {
-  const [config, setConfig] = useState(initialConfig());
+  const { status, refreshStatus } = useOtoVoice();
+  const [tab, setTab] = useState("ai");
+  const [state, setState] = useState(emptyState);
+  const [server, setServer] = useState(null);
+  const [env, setEnv] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [envMissing, setEnvMissing] = useState({ groq: false, encryption: false });
-  const [providers, setProviders] = useState([]);
-  const [toasts, setToasts] = useState([]);
-
-  const addToast = useCallback((msg, type = 'success') => {
-    const id = Date.now();
-    setToasts((t) => [...t, { id, msg, type }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3000);
-  }, []);
+  const [dirty, setDirty] = useState({});
+  const [toast, toastNode] = useToasts();
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await getIntegrations();
-        if (cancelled) return;
-        const data = res?.data ?? res ?? {};
-        const env = asObject(data.env ?? data);
-        setEnvMissing({
-          groq: typeof env.hasGroqEnv === 'boolean' ? !env.hasGroqEnv : !env.GROQ_API_KEY,
-          encryption: typeof env.hasEncryptionKey === 'boolean' ? !env.hasEncryptionKey : !env.OTOVOICE_ENCRYPTION_KEY,
-        });
-        setConfig((prev) => ({
-          ...prev,
-          ...(data.integrations ?? data),
-        }));
-      } catch (err) {
-        console.error(err);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    getIntegrations()
+      .then((res) => {
+        setServer(res);
+        setState(mergeServer(res));
+        setEnv({ groq: res.hasGroqEnv, nvidia: res.hasNvidiaEnv, encryption: res.hasEncryptionKey });
+      })
+      .catch((e) => toast(errMsg(e, "Failed to load connectors"), "error"))
+      .finally(() => setLoading(false));
+  }, [toast]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await getProviderStatus();
-        if (cancelled) return;
-        setProviders(data?.providers ?? []);
-      } catch (err) {
-        console.error(err);
-        setProviders([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const setField = useCallback((path, val) => {
-    setConfig((prev) => {
-      const [top, sub] = path.split('.');
-      if (!sub) return { ...prev, [top]: val };
-      return { ...prev, [top]: { ...prev[top], [sub]: val } };
-    });
-  }, []);
-
-  const gcalStatus = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('gcal') : null;
-
-  const handleConnectGoogleCalendar = async () => {
-    try {
-      const res = await getGoogleCalendarAuthUrl();
-      if (res?.ok && res?.url) {
-        window.location.href = res.url;
-      } else {
-        addToast('Set GOOGLE_CALENDAR_CLIENT_ID & GOOGLE_CALENDAR_CLIENT_SECRET in backend .env first.', 'error');
-      }
-    } catch {
-      addToast('Could not initiate Google Calendar OAuth', 'error');
+    const p = new URLSearchParams(window.location.search).get("gcal");
+    if (p === "connected") {
+      toast("Google Calendar connected");
+      setTab("connectors");
     }
+  }, [toast]);
+
+  const set = (section, key, field, value) => {
+    setState((prev) => ({ ...prev, [section]: { ...prev[section], [key]: { ...prev[section][key], [field]: value } } }));
+    setDirty((d) => ({ ...d, [`${section}.${key}.${field}`]: true }));
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  const providerStatus = useMemo(() => Object.fromEntries((status?.providers || []).map((p) => [p.role, p])), [status]);
+
+  const buildPayload = () => {
+    const payload = { connectors: {}, providers: {} };
+    for (const path of Object.keys(dirty)) {
+      const [section, key, field] = path.split(".");
+      payload[section][key] = payload[section][key] || {};
+      payload[section][key][field] = state[section][key][field];
+    }
+    return payload;
+  };
+
+  const handleSave = async () => {
     setSaving(true);
     try {
-      await updateIntegrations(config);
-      addToast('Configuration saved successfully', 'success');
-    } catch (err) {
-      addToast('Failed to save configuration', 'error');
+      const res = await updateIntegrations(buildPayload());
+      setServer(res);
+      setState(mergeServer(res));
+      setDirty({});
+      refreshStatus();
+      toast("Configuration saved");
+    } catch (e) {
+      toast(errMsg(e, "Failed to save configuration"), "error");
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--ov-bg)' }}>
-        <div className="flex flex-col items-center gap-2">
-          <div className="h-8 w-8 border-4 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--ov-accent)' }} />
-          <p className="text-sm" style={{ color: 'var(--ov-text-soft)' }}>Loading connectors…</p>
-        </div>
-      </div>
-    );
-  }
+  const handleConnectGoogle = async () => {
+    try {
+      const res = await getGoogleCalendarAuthUrl();
+      if (res?.ok && res?.url) window.location.href = res.url;
+      else toast("Set GOOGLE_CALENDAR_CLIENT_ID and GOOGLE_CALENDAR_CLIENT_SECRET on the server first.", "error");
+    } catch (e) {
+      toast(errMsg(e, "Could not start Google OAuth"), "error");
+    }
+  };
+
+  const dirtyCount = Object.keys(dirty).length;
+  const c = state.connectors;
+  const sc = server?.connectors || {};
 
   return (
-    <div className="min-h-screen p-4 md:p-6" style={{ backgroundColor: 'var(--ov-bg)', color: 'var(--ov-text)' }}>
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold" style={{ color: 'var(--ov-text)' }}>Connectors</h1>
-          <p className="text-sm" style={{ color: 'var(--ov-text-soft)' }}>Manage integrations, BYOK AI providers, and encrypted secrets.</p>
-        </div>
+    <div className="flex flex-col gap-6" style={{ paddingBottom: dirtyCount ? 80 : 0 }}>
+      {toastNode}
+      <PageHero art="connectors" eyebrow="Integrations" eyebrowIcon={PlugZap} title="Plug in your AI stack and business tools" subtitle="Swap LLM, speech and voice providers without redeploying, connect calendars and email, and push call data to your CRM. Secrets are encrypted at rest." />
 
-        {!((envMissing.groq || envMissing.encryption) === false) && (
-          <div className="mb-4 flex flex-wrap gap-2">
-            {envMissing.groq && (
-              <span className="ov-badge-warn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border">
-                <ShieldAlert size={14} /> Missing server env: GROQ_API_KEY
-              </span>
-            )}
-            {envMissing.encryption && (
-              <span className="ov-badge-warn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border">
-                <ShieldAlert size={14} /> Missing server env: OTOVOICE_ENCRYPTION_KEY
-              </span>
-            )}
-          </div>
-        )}
-
-        {gcalStatus === 'connected' && (
-          <div className="mb-4 px-4 py-2.5 rounded-lg text-sm font-medium border" style={{
-            backgroundColor: 'var(--ov-info-bg)',
-            color: 'var(--ov-info-text)',
-            borderColor: 'var(--ov-border)',
-          }}>
-            Google Calendar connected via OAuth! Live availability, booking, and rescheduling are now active.
-          </div>
-        )}
-        <div className="mb-4">
-          <button
-            type="button"
-            onClick={handleConnectGoogleCalendar}
-            className="ov-btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium"
-          >
-            Connect Google Calendar (OAuth)
-          </button>
-        </div>
-
-        <div className="mb-8">
-          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-            <ShieldAlert size={18} style={{ color: 'var(--ov-accent)' }} /> Provider Stack
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {(Array.isArray(providers) ? providers : []).map((p) => (
-              <div key={p.name || p.provider} className="ov-card">
-                <div className="flex justify-between items-start mb-2">
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>{p.name}</h3>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                      p.status === 'live'
-                        ? 'ov-badge-live'
-                        : p.status === 'missing_key'
-                          ? 'ov-badge-warn'
-                          : 'ov-badge-neutral'
-                    }`}
-                  >
-                    {p.status === 'live' ? 'live' : p.status === 'missing_key' ? 'Missing Key' : 'Mock'}
-                  </span>
-                </div>
-                <p className="text-xs mb-1" style={{ color: 'var(--ov-text-muted)' }}>Provider: {p.provider}</p>
-                <p className="text-xs" style={{ color: 'var(--ov-text-muted)' }}>
-                  {p.keyStatus === 'NOT_REQUIRED'
-                    ? 'No key required'
-                    : `${p.keyVar} ${p.keyStatus}`}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <section className="mb-8">
-          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-            <Calendar size={18} style={{ color: 'var(--ov-accent)' }} /> Section 1 — Connectors
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-
-            {/* Google Calendar */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Calendar className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>Google Calendar</h3>
-                </div>
-                <Badge status={config.googleCalendar.connected ? 'Connected' : 'Not Configured'} />
-              </div>
-              <p className="text-xs mb-3" style={{ color: 'var(--ov-text-muted)' }}>Encrypted OAuth JSON / token</p>
-              <SecretInput
-                value={config.googleCalendar.oauthToken}
-                onChange={(v) => setField('googleCalendar.oauthToken', v)}
-                placeholder="Paste OAuth JSON…"
-              />
-              <div className="mt-4 space-y-2">
-                <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: 'var(--ov-text-soft)' }}>
-                  <input
-                    type="checkbox"
-                    checked={config.googleCalendar.checkAvailability}
-                    onChange={(e) => setField('googleCalendar.checkAvailability', e.target.checked)}
-                    className="rounded" style={{ accentColor: 'var(--ov-accent)' }}
-                  />
-                  Check Availability
-                </label>
-                <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: 'var(--ov-text-soft)' }}>
-                  <input
-                    type="checkbox"
-                    checked={config.googleCalendar.bookSlot}
-                    onChange={(e) => setField('googleCalendar.bookSlot', e.target.checked)}
-                    className="rounded" style={{ accentColor: 'var(--ov-accent)' }}
-                  />
-                  Book Slot
-                </label>
-                <label className="flex items-center gap-2 text-sm cursor-pointer select-none" style={{ color: 'var(--ov-text-soft)' }}>
-                  <input
-                    type="checkbox"
-                    checked={config.googleCalendar.reschedule}
-                    onChange={(e) => setField('googleCalendar.reschedule', e.target.checked)}
-                    className="rounded" style={{ accentColor: 'var(--ov-accent)' }}
-                  />
-                  Reschedule
-                </label>
-              </div>
-            </div>
-
-            {/* Email Confirmations */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Mail className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>Email Confirmations</h3>
-                </div>
-                <Badge status={config.email.configured ? 'Connected' : 'Not Configured'} />
-              </div>
-              <div className="flex gap-2 mb-3">
-                <button
-                  onClick={() => setField('email.mode', 'smtp')}
-                  className={`ov-btn-secondary px-3 py-1.5 text-sm rounded-md border ${config.email.mode === 'smtp' ? 'ov-btn-primary' : 'ov-btn-ghost'}`}
-                >
-                  SMTP
-                </button>
-                <button
-                  onClick={() => setField('email.mode', 'gmail_oauth')}
-                  className={`ov-btn-secondary px-3 py-1.5 text-sm rounded-md border ${config.email.mode === 'gmail_oauth' ? 'ov-btn-primary' : 'ov-btn-ghost'}`}
-                >
-                  Gmail OAuth
-                </button>
-              </div>
-              <input
-                type="email"
-                value={config.email.fromAddress}
-                onChange={(e) => setField('email.fromAddress', e.target.value)}
-                placeholder="from@yourdomain.com"
-                className="ov-input w-full px-3 py-2 text-sm mb-3"
-              />
-              <SecretInput
-                value={config.email.credentials}
-                onChange={(v) => setField('email.credentials', v)}
-                placeholder="Encrypted SMTP / OAuth credentials…"
-              />
-            </div>
-
-            {/* SMS / 10DLC */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Smartphone className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>SMS / 10DLC Follow-up</h3>
-                </div>
-                <Badge status="Coming Soon" />
-              </div>
-              <div className="flex items-center justify-between text-sm" style={{ color: 'var(--ov-text-soft)' }}>
-                <span>Enable SMS follow-up</span>
-                <button disabled className="w-12 h-6 rounded-full" style={{ backgroundColor: 'var(--ov-surface-hover)', color: 'var(--ov-text-muted)', cursor: 'not-allowed', opacity: 0.5 }} />
-              </div>
-              <p className="mt-2 text-xs" style={{ color: 'var(--ov-text-muted)' }}>10DLC registration coming soon.</p>
-            </div>
-
-            {/* Custom Webhook / CRM */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Link className="h-5 w-5" style={{ color: 'var(--ov-accent)' }} />
-                  <h3 className="font-semibold" style={{ color: 'var(--ov-text)' }}>Custom Webhook / CRM</h3>
-                </div>
-                <Badge status={config.webhook.configured ? 'Connected' : 'Not Configured'} />
-              </div>
-              <input
-                type="url"
-                value={config.webhook.url}
-                onChange={(e) => setField('webhook.url', e.target.value)}
-                placeholder="https://hooks.example.com/crm"
-                className="ov-input w-full px-3 py-2 text-sm mb-3"
-              />
-              <SecretInput
-                value={config.webhook.secret}
-                onChange={(v) => setField('webhook.secret', v)}
-                placeholder="Encrypted webhook secret…"
-              />
-            </div>
-
-          </div>
-        </section>
-
-        <section className="mb-8">
-          <h2 className="text-lg font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-            <Brain size={18} style={{ color: 'var(--ov-accent)' }} /> Section 2 — Admin / BYOK AI Provider Switches
-          </h2>
-          <p className="text-sm mb-4" style={{ color: 'var(--ov-text-soft)' }}>Switch providers at runtime without redeploy. Secrets are encrypted and never revealed in plain text.</p>
-          <div className="space-y-4">
-
-            {/* Live Conversation LLM */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-                  <Mic size={16} style={{ color: 'var(--ov-accent)' }} /> Live Conversation LLM
-                </span>
-              </div>
-              <select
-                value={config.ai.liveLLM.provider}
-                onChange={(e) => setField('ai.liveLLM.provider', e.target.value)}
-                className="ov-select w-full px-3 py-2 text-sm mb-3"
-              >
-                {PROVIDERS.liveLLM.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              {config.ai.liveLLM.provider === 'custom_openai_compatible' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-                  <input
-                    type="url"
-                    value={config.ai.liveLLM.baseUrl}
-                    onChange={(e) => setField('ai.liveLLM.baseUrl', e.target.value)}
-                    placeholder="Base URL"
-                    className="ov-input px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="text"
-                    value={config.ai.liveLLM.model}
-                    onChange={(e) => setField('ai.liveLLM.model', e.target.value)}
-                    placeholder="Model ID"
-                    className="ov-input px-3 py-2 text-sm"
-                  />
-                </div>
+      {(env.groq === false || env.encryption === false) && (
+        <div className="ov-card flex items-start gap-3 ov-animate-in" style={{ padding: 16, borderColor: "var(--ov-warn-border)" }}>
+          <span className="ov-icon-tile" style={{ color: "var(--ov-warn-text)", background: "var(--ov-warn-bg)" }}>
+            <ShieldAlert />
+          </span>
+          <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+            <div style={{ fontWeight: 700 }}>Server configuration needed</div>
+            <div className="ov-text-muted">
+              {env.groq === false && (
+                <>
+                  <span className="ov-kbd">GROQ_API_KEY</span> is not set: live LLM and Whisper run in sandbox mode unless you add your own key below.{" "}
+                </>
               )}
-              <SecretInput
-                value={config.ai.liveLLM.apiKey}
-                onChange={(v) => setField('ai.liveLLM.apiKey', v)}
-                placeholder="API Key"
-              />
+              {env.encryption === false && (
+                <>
+                  <span className="ov-kbd">OTOVOICE_ENCRYPTION_KEY</span> is not set: a derived fallback key is being used.
+                </>
+              )}
             </div>
-
-            {/* Post-Call / Reasoning LLM */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-                  <Brain size={16} style={{ color: 'var(--ov-accent)' }} /> Post-Call / Reasoning LLM
-                </span>
-              </div>
-              <select
-                value={config.ai.reasoningLLM.provider}
-                onChange={(e) => setField('ai.reasoningLLM.provider', e.target.value)}
-                className="ov-select w-full px-3 py-2 text-sm mb-3"
-              >
-                {PROVIDERS.reasoningLLM.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <SecretInput
-                value={config.ai.reasoningLLM.apiKey}
-                onChange={(v) => setField('ai.reasoningLLM.apiKey', v)}
-                placeholder="API Key"
-              />
-            </div>
-
-            {/* STT */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-                  <Mic size={16} style={{ color: 'var(--ov-accent)' }} /> Speech-to-Text
-                </span>
-              </div>
-              <select
-                value={config.ai.stt.provider}
-                onChange={(e) => setField('ai.stt.provider', e.target.value)}
-                className="ov-select w-full px-3 py-2 text-sm mb-3"
-              >
-                {PROVIDERS.stt.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <SecretInput
-                value={config.ai.stt.apiKey}
-                onChange={(v) => setField('ai.stt.apiKey', v)}
-                placeholder="API Key"
-              />
-            </div>
-
-            {/* TTS */}
-            <div className="ov-card">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold flex items-center gap-2" style={{ color: 'var(--ov-text)' }}>
-                  <Volume2 size={16} style={{ color: 'var(--ov-accent)' }} /> Text-to-Speech
-                </span>
-              </div>
-              <select
-                value={config.ai.tts.provider}
-                onChange={(e) => setField('ai.tts.provider', e.target.value)}
-                className="ov-select w-full px-3 py-2 text-sm mb-3"
-              >
-                {PROVIDERS.tts.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <SecretInput
-                value={config.ai.tts.apiKey}
-                onChange={(v) => setField('ai.tts.apiKey', v)}
-                placeholder="API Key"
-              />
-            </div>
-
           </div>
-        </section>
+        </div>
+      )}
 
-        <form onSubmit={handleSave} className="mt-8">
-          <button
-            type="submit"
-            disabled={saving}
-            className="ov-btn-primary w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg font-semibold"
-          >
-            <Save size={18} /> {saving ? 'Saving…' : 'Save Configuration'}
-          </button>
-        </form>
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className="fixed top-5 right-5 px-4 py-3 rounded-lg shadow-lg text-sm font-medium flex items-center gap-2 z-50 border"
-            style={{
-              backgroundColor: t.type === 'success' ? 'var(--ov-success-bg)' : 'var(--ov-danger-bg)',
-              color: t.type === 'success' ? 'var(--ov-success-text)' : 'var(--ov-danger-text)',
-              borderColor: 'var(--ov-border)',
-            }}
-          >
-            {t.type === 'success' ? <CheckCircle size={16} /> : <AlertCircle size={16} />}
-            {t.msg}
+      <div key={tab} className="ov-animate-in">
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SkeletonRows rows={4} height={120} />
+            <SkeletonRows rows={4} height={120} />
           </div>
-        ))}
+        ) : tab === "ai" ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 ov-stagger">
+            {ROLES.map(({ role, title, text, icon: Icon }) => {
+              const p = state.providers[role];
+              const live = providerStatus[role];
+              const keyless = KEYLESS.has(p.provider);
+              const hasKey = server?.providers?.[role]?.hasApiKey;
+              const st = live?.status;
+              return (
+                <Card
+                  key={role}
+                  title={title}
+                  subtitle={text}
+                  icon={Icon}
+                  className="ov-card-hover"
+                  actions={
+                    <span className={st === "live" ? "ov-badge-live" : st === "mock" ? "ov-badge-info" : "ov-badge-warn"}>
+                      <span className={`ov-dot ${st === "live" ? "ov-dot-pulse" : ""}`} />
+                      {st === "live" ? (live.byok ? "Live · your key" : "Live") : st === "mock" ? "Sandbox" : "Needs key"}
+                    </span>
+                  }
+                >
+                  <div className="flex flex-col gap-3">
+                    <Field label="Provider">
+                      <select className="ov-select" value={p.provider} onChange={(e) => set("providers", role, "provider", e.target.value)}>
+                        {PROVIDER_OPTIONS[role].map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    {role === "liveLlm" && p.provider === "custom_openai_compatible" && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 ov-animate-in">
+                        <Field label="Base URL">
+                          <input className="ov-input" type="url" placeholder="https://api.example.com/v1" value={p.baseUrl || ""} onChange={(e) => set("providers", role, "baseUrl", e.target.value)} />
+                        </Field>
+                        <Field label="Model">
+                          <input className="ov-input" placeholder="model-id" value={p.model || ""} onChange={(e) => set("providers", role, "model", e.target.value)} />
+                        </Field>
+                      </div>
+                    )}
+                    {keyless ? (
+                      <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>
+                        {p.provider === "kokoro_local"
+                          ? "No API key. Kokoro only runs if the local service is already up. Otherwise calls fall back to Edge TTS."
+                          : "No API key required for this provider."}
+                      </div>
+                    ) : (
+                      <Field label="API key" help={live?.keyVar && !hasKey ? `Falls back to the server's ${live.keyVar} when empty.` : undefined}>
+                        <SecretInput value={p.apiKey} onChange={(v) => set("providers", role, "apiKey", v)} placeholder="Paste your API key" configured={hasKey} />
+                      </Field>
+                    )}
+                    {role === "tts" && p.provider === "google_chirp3_hd" && (
+                      <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>Uses GOOGLE_TTS_API_KEY on the server, or the key saved here. The free tier is about 1 million characters a month. Missing key falls back to Edge TTS.</div>
+                    )}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        ) : tab === "connectors" ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 ov-stagger">
+            <Card title="Google Calendar" subtitle="Check availability and book meetings during calls" icon={CalendarDays} className="ov-card-hover" actions={<ConnStatus status={sc.googleCalendar?.status} />}>
+              <div className="flex flex-col gap-3">
+                <button type="button" className="ov-btn-secondary" onClick={handleConnectGoogle}>
+                  <ExternalLink /> {sc.googleCalendar?.status === "connected" ? "Reconnect Google account" : "Connect with Google"}
+                </button>
+                {[
+                  ["checkAvailability", "Check availability", "Agent can look up free slots"],
+                  ["bookSlot", "Book appointments", "Agent can create calendar events"],
+                  ["reschedule", "Reschedule", "Agent can move existing events"],
+                ].map(([field, label, hint]) => (
+                  <div key={field} className="ov-card-alt flex items-center justify-between gap-3" style={{ padding: "10px 12px" }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{label}</div>
+                      <div className="ov-text-muted" style={{ fontSize: 12 }}>{hint}</div>
+                    </div>
+                    <Switch checked={c.googleCalendar[field]} onChange={(v) => set("connectors", "googleCalendar", field, v)} label={label} />
+                  </div>
+                ))}
+              </div>
+            </Card>
+
+            <Card title="Email confirmations" subtitle="Send follow-ups and booking confirmations" icon={Mail} className="ov-card-hover" actions={<ConnStatus status={sc.email?.status} hasSecret={sc.email?.hasSecret} />}>
+              <div className="flex flex-col gap-3">
+                <div className="ov-segmented" style={{ width: "100%" }}>
+                  {[
+                    ["smtp", "SMTP"],
+                    ["gmail_oauth", "Gmail OAuth"],
+                  ].map(([id, label]) => (
+                    <button key={id} type="button" aria-pressed={c.email.mode === id} onClick={() => set("connectors", "email", "mode", id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <Field label="From address">
+                  <input className="ov-input" type="email" placeholder="hello@yourdomain.com" value={c.email.fromAddress || ""} onChange={(e) => set("connectors", "email", "fromAddress", e.target.value)} />
+                </Field>
+                <Field label={c.email.mode === "smtp" ? "SMTP credentials" : "OAuth credentials"} help={c.email.mode === "smtp" ? "e.g. smtp://user:pass@smtp.host:587" : "Paste the OAuth client JSON."}>
+                  <SecretInput value={c.email.credentials || ""} onChange={(v) => set("connectors", "email", "credentials", v)} placeholder="Encrypted on save" configured={sc.email?.hasSecret} />
+                </Field>
+              </div>
+            </Card>
+
+            <Card title="CRM webhook" subtitle="Legacy per-call webhook endpoint" icon={Webhook} className="ov-card-hover" actions={<ConnStatus status={sc.webhook?.status} hasSecret={sc.webhook?.hasSecret} />}>
+              <div className="flex flex-col gap-3">
+                <Field label="Endpoint URL">
+                  <input className="ov-input" type="url" placeholder="https://hooks.example.com/crm" value={c.webhook.url || ""} onChange={(e) => set("connectors", "webhook", "url", e.target.value)} />
+                </Field>
+                <Field label="Secret">
+                  <SecretInput value={c.webhook.secret || ""} onChange={(v) => set("connectors", "webhook", "secret", v)} placeholder="Shared secret" configured={sc.webhook?.hasSecret} />
+                </Field>
+                <p className="ov-text-muted" style={{ fontSize: 12 }}>For signed events with delivery logs, use the Webhooks & API tab.</p>
+              </div>
+            </Card>
+
+            <Card title="SMS follow-up (10DLC)" subtitle="Text recaps and reminders after calls" icon={MessageSquareText} actions={<ConnStatus status="coming_soon" />}>
+              <div className="ov-card-alt flex items-center justify-between gap-3" style={{ padding: "12px 14px", opacity: 0.6 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>Enable SMS follow-up</div>
+                  <div className="ov-text-muted" style={{ fontSize: 12 }}>10DLC registration is coming soon.</div>
+                </div>
+                <Switch checked={false} disabled label="SMS follow-up" />
+              </div>
+            </Card>
+          </div>
+        ) : (
+          <WebhooksAndApiKeysPanel />
+        )}
       </div>
-          <div style={{ marginTop: '1.5rem' }}><WebhooksAndApiKeysPanel /></div>
+
+      {dirtyCount > 0 && tab !== "developer" && (
+        <div className="ov-animate-in" style={{ position: "sticky", bottom: 16, zIndex: 20 }}>
+          <div className="ov-card flex flex-wrap items-center justify-between gap-3" style={{ padding: "12px 16px", boxShadow: "var(--ov-shadow-lg)", borderColor: "var(--ov-accent)" }}>
+            <span style={{ fontSize: 13.5, fontWeight: 600 }}>
+              {dirtyCount} unsaved change{dirtyCount > 1 ? "s" : ""}
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="ov-btn-ghost"
+                onClick={() => {
+                  setState(mergeServer(server));
+                  setDirty({});
+                }}
+              >
+                Discard
+              </button>
+              <button type="button" className="ov-btn-primary" onClick={handleSave} disabled={saving}>
+                {saving ? <Loader2 className="ov-spin" /> : <Save />} Save changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

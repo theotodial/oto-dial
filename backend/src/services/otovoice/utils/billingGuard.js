@@ -6,8 +6,14 @@ export function roundUpToFullMinute(seconds) {
   return Math.ceil(s / 60);
 }
 
-export function isTestModeEnabled() {
+export function isTestModeAllowed() {
   return process.env.OTOVOICE_TEST_MODE !== "false";
+}
+
+// Users may opt out of test mode, but can never opt in when the server disallows it.
+export function isTestModeEnabled(wallet) {
+  if (!isTestModeAllowed()) return false;
+  return wallet?.testMode !== false;
 }
 
 export function canStartCall(walletBalance, opts = {}) {

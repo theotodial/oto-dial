@@ -1,52 +1,53 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Phone,
-  Users,
+  PhoneCall,
+  Bot,
   Clock,
   Wallet,
   Play,
   Plus,
+  Sparkles,
+  Hash,
+  ShoppingCart,
+  ArrowRight,
+  BookOpen,
+  Megaphone,
+  PlugZap,
+  Check,
+  Loader2,
+  Activity,
 } from "lucide-react";
-import {
-  getOverview,
-  getPhoneNumbers,
-  assignPhoneNumber,
-  listAgents,
-} from "../api";
-
-const KPI = ({ title, value, sub, Icon: CIcon }) => (
-  <div className="ov-card p-4">
-    <div className="flex justify-between items-start">
-      <div>
-        <p className="ov-text-muted text-xs">{title}</p>
-        <p className="text-2xl font-bold" style={{ color: "var(--ov-text)" }}>
-          {value}
-        </p>
-        <p className="ov-text-soft text-xs mt-1">{sub}</p>
-      </div>
-      <div
-        className="w-10 h-10 rounded flex items-center justify-center"
-        style={{ backgroundColor: "var(--ov-accent-bg)" }}
-      >
-        <CIcon
-          className="w-5 h-5"
-          style={{ color: "var(--ov-accent)" }}
-        />
-      </div>
-    </div>
-  </div>
-);
+import { getOverview, getPhoneNumbers, assignPhoneNumber, listAgents } from "../api";
+import { PageHero, StatCard, Card, EmptyState, SkeletonRows, StatusBadge } from "../components/ui";
+import { useOtoVoice } from "../OtoVoiceLayout";
 
 const formatDuration = (seconds) => {
-  const s = Number(seconds) || 0;
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${String(rem).padStart(2, "0")}`;
+  const s = Math.round(Number(seconds) || 0);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+
+const timeAgo = (d) => {
+  if (!d) return "—";
+  const diff = (Date.now() - new Date(d).getTime()) / 1000;
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return new Date(d).toLocaleDateString();
+};
+
+const MODE_LABEL = { webrtc_test: "Browser test", phone_outbound: "Outbound", phone_inbound: "Inbound" };
+
+const quickActions = [
+  { to: "/otovoice/agents", icon: Plus, title: "Create an agent", text: "Start from a pro template or a blank prompt." },
+  { to: "/otovoice/test-lab", icon: Play, title: "Talk to an agent", text: "Live voice test right in your browser." },
+  { to: "/otovoice/knowledge", icon: BookOpen, title: "Add knowledge", text: "Upload docs, FAQs and URLs for answers." },
+  { to: "/otovoice/campaigns", icon: Megaphone, title: "Launch a campaign", text: "Import leads and dial at scale." },
+];
 
 export default function OverviewPage() {
   const navigate = useNavigate();
+  const { testMode, status } = useOtoVoice();
   const [overview, setOverview] = useState(null);
   const [phoneNumbers, setPhoneNumbers] = useState([]);
   const [agents, setAgents] = useState([]);
@@ -57,287 +58,259 @@ export default function OverviewPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-
-    Promise.all([
-      getOverview().then((data) => {
-        if (!cancelled) setOverview(data);
-      }),
-      getPhoneNumbers().then((data) => {
-        if (!cancelled) {
-          const nums = Array.isArray(data?.numbers) ? data.numbers : [];
-          setPhoneNumbers(nums);
-          const dirs = {};
-          const ids = {};
-          nums.forEach((n) => {
-            dirs[n.phoneNumber] = n.direction || "both";
-            ids[n.phoneNumber] = n.agentId || "";
-          });
-          setLocalDirection(dirs);
-          setLocalAgentId(ids);
-        }
-      }),
-      listAgents().then((data) => {
-        if (!cancelled) {
-          const ags = Array.isArray(data)
-            ? data
-            : Array.isArray(data?.agents)
-            ? data.agents
-            : [];
-          setAgents(ags);
-        }
-      }),
-    ]).catch(() => {
-      // fallbacks already initialized as empty
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
+    Promise.allSettled([getOverview(), getPhoneNumbers(), listAgents()]).then(([ov, nums, ags]) => {
+      if (cancelled) return;
+      if (ov.status === "fulfilled") setOverview(ov.value);
+      if (nums.status === "fulfilled") {
+        const list = Array.isArray(nums.value?.numbers) ? nums.value.numbers : [];
+        setPhoneNumbers(list);
+        const dirs = {};
+        const ids = {};
+        list.forEach((n) => {
+          dirs[n.phoneNumber] = n.assignment?.direction || "both";
+          ids[n.phoneNumber] = n.assignment?.agentId || "";
+        });
+        setLocalDirection(dirs);
+        setLocalAgentId(ids);
+      }
+      if (ags.status === "fulfilled") setAgents(Array.isArray(ags.value) ? ags.value : []);
+      setLoading(false);
     });
-
     return () => {
       cancelled = true;
     };
   }, []);
 
   const handleSave = async (phoneNumber) => {
-    const agentId = localAgentId[phoneNumber] || null;
-    const direction = localDirection[phoneNumber] || "both";
-
     setSaveStatus((prev) => ({ ...prev, [phoneNumber]: "pending" }));
-
     try {
-      await assignPhoneNumber({
-        phoneNumber,
-        agentId,
-        direction,
-        enabled: true,
-      });
+      await assignPhoneNumber({ phoneNumber, agentId: localAgentId[phoneNumber] || null, direction: localDirection[phoneNumber] || "both", enabled: true });
       setSaveStatus((prev) => ({ ...prev, [phoneNumber]: "saved" }));
-      setTimeout(() => {
-        setSaveStatus((prev) => ({ ...prev, [phoneNumber]: null }));
-      }, 3000);
     } catch {
       setSaveStatus((prev) => ({ ...prev, [phoneNumber]: "error" }));
-      setTimeout(() => {
-        setSaveStatus((prev) => ({ ...prev, [phoneNumber]: null }));
-      }, 3000);
     }
+    setTimeout(() => setSaveStatus((prev) => ({ ...prev, [phoneNumber]: null })), 2500);
   };
 
   const calls = Array.isArray(overview?.recentCalls) ? overview.recentCalls : [];
-
-  if (loading) {
-    return (
-      <div className="p-6 flex items-center justify-center h-full" style={{ backgroundColor: "var(--ov-bg)" }}>
-        <div className="flex flex-col items-center gap-3 animate-pulse">
-          <div
-            className="w-12 h-12 rounded-full"
-            style={{ backgroundColor: "var(--ov-surface)" }}
-          />
-          <h2 className="text-sm ov-text-soft">Loading overview...</h2>
-        </div>
-      </div>
-    );
-  }
+  const providers = Array.isArray(status?.providers) ? status.providers : [];
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
   return (
-    <div className="space-y-6" style={{ backgroundColor: "var(--ov-bg)", minHeight: "100vh" }}>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KPI
-          title="Total AI Calls"
-          value={overview?.totalCalls ?? 0}
-          sub="vs last period"
-          Icon={Phone}
-        />
-        <KPI
-          title="Minutes Used"
-          value={`${overview?.minutesUsedMonth ?? 0} min`}
-          sub="Billed per full minute (60/60)"
-          Icon={Clock}
-        />
-        <KPI
-          title="Active Agents"
-          value={overview?.activeAgents ?? 0}
-          sub="Published"
-          Icon={Users}
-        />
-        <KPI
-          title="AI Wallet Balance"
-          value={`$${Number(overview?.wallet?.balanceUsd ?? 0).toFixed(2)}`}
-          sub={
-            overview?.testMode
-              ? "Test Mode active (no balance required)"
-              : "Separate from dialer credits"
-          }
-          Icon={Wallet}
-        />
-      </div>
-
-      <div className="ov-card p-5">
-        <h2 className="font-semibold mb-4" style={{ color: "var(--ov-text)" }}>
-          Quick Actions
-        </h2>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => navigate("/otovoice/agents")}
-            className="ov-btn-primary flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium"
-          >
-            <Plus className="w-4 h-4" /> Create Agent
-          </button>
-          <button
-            onClick={() => navigate("/otovoice/test-lab")}
-            className="ov-btn-secondary flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium"
-          >
-            <Play className="w-4 h-4" /> Test Agent
-          </button>
-        </div>
-      </div>
-
-      <div className="ov-card p-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-          <div>
-            <h2 className="font-semibold" style={{ color: "var(--ov-text)" }}>
-              Phone Numbers
-            </h2>
-            <p className="ov-text-soft text-sm">
-              Assign your purchased OTO DIAL numbers to AI agents
-            </p>
-          </div>
-          <button
-            onClick={() => navigate("/buy-number")}
-            className="ov-btn-primary"
-          >
-            Buy Number
-          </button>
-        </div>
-
-        {phoneNumbers.length === 0 ? (
-          <div className="p-8 text-center">
-            <p className="ov-text-muted">No phone numbers purchased yet.</p>
-            <button
-              onClick={() => navigate("/buy-number")}
-              className="ov-btn-primary mt-4"
-            >
-              Buy Number
+    <div className="flex flex-col gap-6">
+      <PageHero
+        art="overview"
+        eyebrow="AI Voice Agents"
+        eyebrowIcon={Sparkles}
+        title={`${greeting}. Your AI agents are standing by.`}
+        subtitle="Build human-sounding voice agents, test them live, and put them on your OTO DIAL numbers for inbound and outbound calls."
+        actions={
+          <>
+            <button type="button" className="ov-btn-primary ov-btn-lg" onClick={() => navigate("/otovoice/agents")}>
+              <Plus /> New agent
             </button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {phoneNumbers.map((num) => (
-              <div
-                key={num.phoneNumber}
-                className="ov-card-alt p-3 flex flex-col md:flex-row md:items-center gap-3"
-              >
-                <div className="flex flex-col gap-1">
-                  <span
-                    className="font-medium"
-                    style={{ color: "var(--ov-text)" }}
-                  >
-                    {num.phoneNumber}
+            <button type="button" className="ov-btn-secondary ov-btn-lg" onClick={() => navigate("/otovoice/test-lab")}>
+              <Play /> Open Test Lab
+            </button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 ov-stagger">
+        <StatCard loading={loading} label="Total AI calls" value={overview?.totalCalls ?? 0} icon={PhoneCall} hint="All time" glow="#38bdf8" />
+        <StatCard loading={loading} label="Minutes this month" value={overview?.minutesUsedMonth ?? 0} icon={Clock} hint="Billed per full minute (60/60)" glow="#a78bfa" />
+        <StatCard loading={loading} label="Active agents" value={overview?.activeAgents ?? 0} icon={Bot} hint="Published and callable" glow="#34d399" />
+        <StatCard
+          loading={loading}
+          label="AI wallet"
+          value={Number(overview?.wallet?.balanceUsd ?? 0)}
+          format={(v) => `$${v.toFixed(2)}`}
+          icon={Wallet}
+          hint={testMode ? "Test mode: no balance required" : "Separate from dialer credits"}
+          glow="#fbbf24"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div className="xl:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 ov-stagger">
+          {quickActions.map((a) => {
+            const Icon = a.icon;
+            return (
+              <button key={a.to} type="button" onClick={() => navigate(a.to)} className="ov-card ov-card-hover text-left group" style={{ padding: 20 }}>
+                <div className="flex items-start gap-4">
+                  <span className="ov-icon-tile lg">
+                    <Icon />
                   </span>
-                  {num.country && (
-                    <span className="ov-text-soft text-xs">
-                      {num.country}
-                    </span>
-                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span style={{ fontWeight: 700, fontSize: 15 }}>{a.title}</span>
+                      <ArrowRight size={16} className="ov-text-muted transition-transform group-hover:translate-x-1" />
+                    </div>
+                    <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.5 }}>{a.text}</p>
+                  </div>
                 </div>
-                <select
-                  className="ov-select"
-                  value={localDirection[num.phoneNumber] || "both"}
-                  onChange={(e) =>
-                    setLocalDirection((prev) => ({
-                      ...prev,
-                      [num.phoneNumber]: e.target.value,
-                    }))
-                  }
-                >
-                  <option value="both">Both</option>
-                  <option value="inbound">Inbound</option>
-                  <option value="outbound">Outbound</option>
-                </select>
-                <select
-                  className="ov-select"
-                  value={localAgentId[num.phoneNumber] || ""}
-                  onChange={(e) =>
-                    setLocalAgentId((prev) => ({
-                      ...prev,
-                      [num.phoneNumber]: e.target.value,
-                    }))
-                  }
-                >
-                  <option value="">Unassigned</option>
-                  {agents.map((a) => (
-                    <option key={a._id || a.id} value={a._id || a.id}>
-                      {a.name || a.username || "Agent"}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => handleSave(num.phoneNumber)}
-                  className="ov-btn-secondary text-xs px-3 py-1.5"
-                >
-                  Save
-                </button>
-                {saveStatus[num.phoneNumber] === "saved" && (
-                  <span className="ov-badge-info text-xs">Saved</span>
-                )}
-                {saveStatus[num.phoneNumber] === "error" && (
-                  <span className="ov-badge-danger text-xs">Error</span>
-                )}
-              </div>
-            ))}
+              </button>
+            );
+          })}
+        </div>
+
+        <Card
+          title="System status"
+          subtitle="Voice pipeline providers"
+          icon={Activity}
+          actions={
+            <button type="button" className="ov-btn-ghost ov-btn-sm" onClick={() => navigate("/otovoice/connectors")}>
+              <PlugZap /> Configure
+            </button>
+          }
+        >
+          {status === null ? (
+            <SkeletonRows rows={4} height={36} />
+          ) : providers.length === 0 ? (
+            <p className="ov-text-muted" style={{ fontSize: 13 }}>{status?.ready ? "All systems operational." : "Connect providers to go live."}</p>
+          ) : (
+            <ul className="flex flex-col gap-2 ov-stagger">
+              {providers.slice(0, 6).map((p, i) => {
+                const kind = p.status === "live" ? "live" : p.status === "mock" ? "info" : "warn";
+                return (
+                  <li key={p.role || i} className="ov-card-alt flex items-center justify-between gap-3" style={{ padding: "10px 12px" }}>
+                    <div className="min-w-0">
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name || p.role}</div>
+                      {p.provider && <div className="ov-text-muted ov-mono" style={{ fontSize: 11 }}>{p.provider}</div>}
+                    </div>
+                    <span className={`ov-badge-${kind}`}>
+                      <span className={`ov-dot ${kind === "live" ? "ov-dot-pulse" : ""}`} />
+                      {p.status === "live" ? (p.byok ? "BYOK" : "Live") : p.status === "mock" ? "Sandbox" : "Key missing"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Card
+        title="Phone numbers"
+        subtitle="Route your OTO DIAL numbers to AI agents"
+        icon={Hash}
+        actions={
+          <button type="button" className="ov-btn-secondary ov-btn-sm" onClick={() => navigate("/buy-number")}>
+            <ShoppingCart /> Buy number
+          </button>
+        }
+      >
+        {loading ? (
+          <SkeletonRows rows={2} height={56} />
+        ) : phoneNumbers.length === 0 ? (
+          <EmptyState
+            icon={Hash}
+            title="No phone numbers yet"
+            text="Buy a number on OTO DIAL and assign it to an agent to start taking AI-powered calls."
+            action={
+              <button type="button" className="ov-btn-primary" onClick={() => navigate("/buy-number")}>
+                <ShoppingCart /> Buy your first number
+              </button>
+            }
+          />
+        ) : (
+          <div className="flex flex-col gap-3 ov-stagger">
+            {phoneNumbers.map((num) => {
+              const st = saveStatus[num.phoneNumber];
+              return (
+                <div key={num.phoneNumber} className="ov-card-alt grid grid-cols-1 md:grid-cols-[1.2fr_1fr_1.4fr_auto] items-center gap-3" style={{ padding: 14 }}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="ov-icon-tile">
+                      <PhoneCall />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="ov-mono" style={{ fontWeight: 600, fontSize: 14 }}>{num.phoneNumber}</div>
+                      <div className="ov-text-muted" style={{ fontSize: 12 }}>
+                        {[num.friendlyName, num.region, num.country].filter(Boolean).join(" · ") || "OTO DIAL number"}
+                      </div>
+                    </div>
+                  </div>
+                  <select className="ov-select" value={localDirection[num.phoneNumber] || "both"} onChange={(e) => setLocalDirection((p) => ({ ...p, [num.phoneNumber]: e.target.value }))}>
+                    <option value="both">Inbound + outbound</option>
+                    <option value="inbound">Inbound only</option>
+                    <option value="outbound">Outbound only</option>
+                  </select>
+                  <select className="ov-select" value={localAgentId[num.phoneNumber] || ""} onChange={(e) => setLocalAgentId((p) => ({ ...p, [num.phoneNumber]: e.target.value }))}>
+                    <option value="">Unassigned</option>
+                    {agents.map((a) => (
+                      <option key={a._id || a.id} value={a._id || a.id}>
+                        {a.name || "Agent"}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" onClick={() => handleSave(num.phoneNumber)} disabled={st === "pending"} className={st === "saved" ? "ov-btn-secondary" : st === "error" ? "ov-btn-danger" : "ov-btn-primary"} style={{ minWidth: 96 }}>
+                    {st === "pending" ? <Loader2 className="ov-spin" /> : st === "saved" ? <Check /> : null}
+                    {st === "saved" ? "Saved" : st === "error" ? "Retry" : "Save"}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
-      </div>
+      </Card>
 
-      <div className="ov-card p-5">
-        <h2 className="font-semibold mb-4 flex items-center gap-2" style={{ color: "var(--ov-text)" }}>
-          <Phone className="w-5 h-5" /> Recent AI Calls
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="ov-table w-full text-sm">
-            <thead>
-              <tr>
-                <th className="text-left pb-2 ov-text-soft">Agent</th>
-                <th className="text-left pb-2 ov-text-soft">Mode</th>
-                <th className="text-left pb-2 ov-text-soft">Duration</th>
-                <th className="text-left pb-2 ov-text-soft">Outcome</th>
-                <th className="text-left pb-2 ov-text-soft">Started</th>
-              </tr>
-            </thead>
-            <tbody>
-              {calls.map((call, i) => (
-                <tr key={call.id || i}>
-                  <td className="py-3">{call.agentName ?? "—"}</td>
-                  <td className="py-3">
-                    {call.mode === "webrtc_test" ? (
-                      <span className="ov-badge-info text-xs">WebRTC Test</span>
-                    ) : (
-                      <span>{call.mode ?? "—"}</span>
-                    )}
-                  </td>
-                  <td className="py-3">{formatDuration(call.rawDurationSeconds)}</td>
-                  <td className="py-3">{call.outcome ?? "—"}</td>
-                  <td className="py-3">
-                    {call.startedAt
-                      ? new Date(call.startedAt).toLocaleString()
-                      : "—"}
-                  </td>
-                </tr>
-              ))}
-              {calls.length === 0 && (
+      <Card
+        title="Recent AI calls"
+        subtitle="Latest conversations handled by your agents"
+        icon={PhoneCall}
+        actions={
+          <button type="button" className="ov-btn-ghost ov-btn-sm" onClick={() => navigate("/otovoice/calls")}>
+            View all <ArrowRight />
+          </button>
+        }
+      >
+        {loading ? (
+          <SkeletonRows rows={4} />
+        ) : calls.length === 0 ? (
+          <EmptyState
+            icon={PhoneCall}
+            title="No calls yet"
+            text="Run your first conversation in the Test Lab. It takes less than a minute."
+            action={
+              <button type="button" className="ov-btn-primary" onClick={() => navigate("/otovoice/test-lab")}>
+                <Play /> Start a test call
+              </button>
+            }
+          />
+        ) : (
+          <div className="ov-table-wrap">
+            <table className="ov-table">
+              <thead>
                 <tr>
-                  <td
-                    colSpan="5"
-                    className="py-4 text-center ov-text-muted"
-                  >
-                    No AI calls yet. Test an agent in Test Lab.
-                  </td>
+                  <th>Agent</th>
+                  <th>Type</th>
+                  <th>Duration</th>
+                  <th>Outcome</th>
+                  <th>Status</th>
+                  <th>When</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              </thead>
+              <tbody>
+                {calls.map((call, i) => (
+                  <tr key={call._id || i} className="ov-row-click" onClick={() => navigate("/otovoice/calls")}>
+                    <td style={{ fontWeight: 600 }}>{call.agentName || "—"}</td>
+                    <td>
+                      <span className={call.mode === "webrtc_test" ? "ov-badge-info" : "ov-badge-neutral"}>{MODE_LABEL[call.mode] || call.mode || "—"}</span>
+                    </td>
+                    <td className="ov-mono">{formatDuration(call.rawDurationSeconds)}</td>
+                    <td style={{ textTransform: "capitalize" }}>{call.outcome || "—"}</td>
+                    <td>
+                      <StatusBadge status={call.status} />
+                    </td>
+                    <td className="ov-text-muted">{timeAgo(call.startedAt || call.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }
