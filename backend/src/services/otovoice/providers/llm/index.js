@@ -77,7 +77,7 @@ export async function generateReply(messages, tools = [], opts = {}) {
     }
 
     const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
-    const body = { model, messages, temperature: opts.temperature ?? 0.7, stream: false, max_tokens: opts.maxTokens ?? 120 };
+    const body = { model, messages, temperature: opts.temperature ?? 0.6, stream: false, max_tokens: opts.maxTokens ?? 120 };
     if (provider === 'groq_gpt_oss_20b') body.reasoning_effort = opts.reasoningEffort || 'low';
     if (tools && tools.length) {
       body.tools = tools;

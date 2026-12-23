@@ -54,7 +54,7 @@ function collectToolDelta(store, deltas) {
   }
 }
 
-export async function generateReplyStream(messages, tools = [], opts = {}, onSentence = null) {
+async function generateReplyStreamOnce(messages, tools = [], opts = {}, onSentence = null) {
   const start = Date.now();
   let ttftMs = null;
   const provider = opts.provider || "groq_gpt_oss_20b";
@@ -77,12 +77,13 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
   return new Promise((resolve) => {
     let resolved = false;
     let timeout;
+    let ttftWatch;
     let text = "";
     let buffer = "";
     let sentenceChain = Promise.resolve();
     let streamEndedAt = null;
     let spokenSentences = 0;
-    const maxSentences = opts.maxSentences ?? 2;
+    const maxSentences = opts.maxSentences ?? 1;
     let sawToolCall = false;
     const toolStore = [];
 
@@ -90,6 +91,7 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
       if (resolved) return;
       resolved = true;
       clearTimeout(timeout);
+      clearTimeout(ttftWatch);
       resolve(result);
     };
 
@@ -115,8 +117,8 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
         model,
         messages,
         stream: true,
-        temperature: opts.temperature ?? 0.5,
-        max_tokens: opts.maxTokens ?? 160,
+        temperature: opts.temperature ?? 0.6,
+        max_tokens: opts.maxTokens ?? 60,
         reasoning_effort: opts.reasoningEffort || "low",
       };
       if (tools && tools.length) {
@@ -284,6 +286,15 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
         }
       }, timeoutMs);
 
+      const ttftTimeoutMs = Number(opts.ttftTimeoutMs) || 0;
+      if (ttftTimeoutMs > 0) {
+        ttftWatch = setTimeout(() => {
+          if (ttftMs !== null || resolved) return;
+          try { controller.abort(); } catch {}
+          try { req.destroy(); } catch {}
+        }, ttftTimeoutMs);
+      }
+
       req.write(body);
       req.end();
     } catch {
@@ -300,4 +311,17 @@ export async function generateReplyStream(messages, tools = [], opts = {}, onSen
       });
     }
   });
+}
+
+export async function generateReplyStream(messages, tools = [], opts = {}, onSentence = null) {
+  const result = await generateReplyStreamOnce(messages, tools, opts, onSentence);
+  const ttftLimit = Number(opts.ttftTimeoutMs) || 0;
+  const noFirstToken = result.ttftMs == null;
+  const empty = !String(result.text || "").trim() || result.timedOut;
+  const canRetry = ttftLimit > 0 && !opts._retried && !opts.signal?.aborted && !(result.toolCalls || []).length;
+  if (canRetry && (noFirstToken || (result.ttftMs > ttftLimit && empty))) {
+    console.log(`[OtoVoice LLM] ttftRetry after ${result.ttftMs ?? "none"}ms`);
+    return generateReplyStreamOnce(messages, tools, { ...opts, _retried: true }, onSentence);
+  }
+  return result;
 }

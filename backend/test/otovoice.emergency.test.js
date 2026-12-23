@@ -15,6 +15,8 @@ import { parseCsvText, rowsToObjects, formatSheetContext, sheetCsvUrl } from "..
 import { buildSystemPromptForTurn } from "../src/services/otovoice/flow/engine.js";
 import { getProTemplateById } from "../src/services/otovoice/templates/proTemplates.js";
 import { COMMON_FILLERS, isStaticSpeakClip } from "../src/services/otovoice/speech/fillerCache.js";
+import { rollingHistory, historyTurnCount, isMidCallHello } from "../src/services/otovoice/audio/sessionStore.js";
+import { clipLiveReply } from "../src/services/otovoice/speech/shaping.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -83,6 +85,23 @@ describe("OTO Voice emergency conversation fixes", () => {
     assert.match(built.systemPrompt, /Google Sheets live data/);
     assert.match(built.systemPrompt, /Google Calendar live slots/);
     assert.match(built.systemPrompt, /Do not ask the caller for their timezone/);
+    assert.match(built.systemPrompt, /Never restart your greeting/);
+    assert.match(built.systemPrompt, /8 to 14 words/);
+  });
+
+  it("keeps rolling conversation history and treats mid-call hello as a continuation", () => {
+    const history = [
+      { role: "assistant", content: "Hi, thanks for calling." },
+      { role: "user", content: "I need after hours coverage." },
+      { role: "assistant", content: "Oh gotcha, what's your timeline?" },
+    ];
+    assert.equal(historyTurnCount(history), 1);
+    assert.equal(rollingHistory(history, 16).length, 3);
+    assert.equal(isMidCallHello("hello", history), true);
+    assert.equal(isMidCallHello("hello", [{ role: "assistant", content: "Hi" }]), false);
+    const clipped = clipLiveReply("Certainly! I'd be happy to assist you with that today. We can book a call and send a long confirmation email with every detail.");
+    assert.ok(clipped.split(/\s+/).length <= 14);
+    assert.ok(clipped.length <= 100);
   });
 
   it("ships the flagship receptionist template and caches idle clips", () => {
@@ -111,5 +130,15 @@ describe("OTO Voice emergency conversation fixes", () => {
     assert.match(lab, /ragOrToolMs/);
     assert.match(lab, /PLAYBACK_DONE/);
     assert.match(lab, /SPEECH_START/);
+    assert.match(lab, /RESUME_SESSION/);
+    assert.match(lab, /micStopToAudioStartMs/);
+    assert.match(lab, /Barge-in/);
+    const player = fs.readFileSync(path.join(root, "frontend/src/otovoice/voicePlayer.js"), "utf8");
+    const pipeline = fs.readFileSync(path.join(root, "backend/src/services/otovoice/audio/pipeline.js"), "utf8");
+    assert.match(player, /\[Playback\] chunkIndex=/);
+    assert.match(player, /decodeAudioData/);
+    assert.match(pipeline, /\[OtoVoice Memory\]/);
+    assert.match(pipeline, /maxTokens: 60/);
+    assert.match(pipeline, /RESUME_SESSION/);
   });
 });

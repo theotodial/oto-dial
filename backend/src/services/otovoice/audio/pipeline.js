@@ -11,7 +11,7 @@ import { OTOVOICE_TOOLS, executeTool } from "../tools/registry.js";
 import { retrieveKnowledgeChunks, formatKnowledgeContext } from "../knowledge/index.js";
 import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition, renderAgentTemplate } from "../flow/engine.js";
 import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from "../memory/contacts.js";
-import { humanizeForSpeech, pickFillerPhrase, pickBackchannel, shouldPlayBackchannel } from "../speech/shaping.js";
+import { humanizeForSpeech, pickFillerPhrase, pickBackchannel, shouldPlayBackchannel, clipLiveReply } from "../speech/shaping.js";
 import { normalizeSpokenEmails } from "../speech/emailNormalizer.js";
 import { providerForVoice } from "../providers/tts/index.js";
 import { evaluatePostCallQA } from "../qa/evaluator.js";
@@ -29,6 +29,7 @@ import {
   resolveSheetConfig,
 } from "../connectors/googleSheets.js";
 import { checkCalendarAvailability } from "../connectors/googleCalendar.js";
+import { rememberLiveSession, getLiveSession, forgetLiveSession, rollingHistory, historyTurnCount, isMidCallHello } from "./sessionStore.js";
 
 /**
  * Phase 2 FreeSWITCH mod_audio_stream event / PCM contract.
@@ -156,10 +157,10 @@ export function registerOtoVoiceNamespace(io) {
         reason: "reply",
       };
     };
-    const speakText = (text) => {
+    const speakText = (text, opts = {}) => {
       if (session.agent?.speechShaping?.enabled === false) return text;
-      const maxSentences = Math.min(2, session.agent?.speechShaping?.maxSentences ?? 2);
-      return humanizeForSpeech(text, { maxSentences });
+      if (opts.greeting) return humanizeForSpeech(text, { maxSentences: 2 });
+      return clipLiveReply(text);
     };
     const decryptMaybe = (value) => {
       if (!value) return "";
@@ -175,8 +176,10 @@ export function registerOtoVoiceNamespace(io) {
       model: session.integration?.providers?.liveLlm?.model || "openai/gpt-oss-20b",
       apiKey: decryptMaybe(session.integration?.providers?.liveLlm?.encryptedApiKey) || process.env.GROQ_API_KEY || "",
       timeoutMs: 25000,
-      maxTokens: 100,
-      maxSentences: 2,
+      temperature: 0.6,
+      maxTokens: 60,
+      maxSentences: 1,
+      ttftTimeoutMs: 1500,
       reasoningEffort: "low",
       signal: session.activeAbortController?.signal,
     });
@@ -310,7 +313,7 @@ export function registerOtoVoiceNamespace(io) {
         last_call_summary: session.lastCallSummary,
         agent_name: session.variables.agent_name || session.agent?.variableDefaults?.agent_name || session.agent?.name || "",
         company_name: session.variables.company_name || session.agent?.variableDefaults?.company_name || session.variables.company || "",
-      }));
+      }), { greeting: true });
 
       const greetingAbort = new AbortController();
       session.activeAbortController = greetingAbort;
@@ -452,6 +455,9 @@ export function registerOtoVoiceNamespace(io) {
         session.awaitingPlayback = false;
         session.sheetContext = "";
         session.sheetRecords = null;
+        session.userId = String(userId);
+        session.transferred = false;
+        rememberLiveSession(session, userId);
 
         if (session.direction === "outbound") {
           session.starting = false;
@@ -689,10 +695,18 @@ export function registerOtoVoiceNamespace(io) {
       let streamedAudioEmitted = false;
       const voiceId = session.agent.voice || "aura-2-thalia-en";
       const voiceOpts = ttsOpts();
+      const rolling = rollingHistory(session.history, 16);
       const llmMessages = [
         { role: "system", content: renderedSystemPrompt },
-        ...session.history.map((h) => ({ role: h.role, content: h.content })),
+        ...rolling,
       ];
+      if (isMidCallHello(userText, session.history.slice(0, -1))) {
+        llmMessages.push({
+          role: "system",
+          content: "The caller just said hello mid-conversation. Acknowledge naturally and continue the current topic. Never restart your greeting.",
+        });
+      }
+      console.log(`[OtoVoice Memory] sessionId=${session.sessionId} historyTurns=${historyTurnCount(session.history)} historyMessages=${rolling.length}`);
       const llmResult = await generateReplyStream(
         llmMessages,
         availableTools,
@@ -836,7 +850,7 @@ export function registerOtoVoiceNamespace(io) {
         const follow = await generateReply(
           [
             ...llmMessages,
-            { role: "assistant", content: `Tool results: ${toolSummary}. Answer the caller in one or two short sentences.` },
+            { role: "assistant", content: `Tool results: ${toolSummary}. Answer the caller in one short sentence.` },
           ],
           [],
           llmOpts(),
@@ -845,6 +859,10 @@ export function registerOtoVoiceNamespace(io) {
         llmMs += follow.totalMs || 0;
       }
       if (!String(replyText).trim()) replyText = "Sorry, I missed that. Could you say it again?";
+      if (isMidCallHello(userText, session.history.slice(0, -1)) && /how may i help|how can i help you today|thanks for calling/i.test(replyText)) {
+        replyText = "Yeah, I'm right here! So where were we?";
+      }
+      replyText = clipLiveReply(replyText) || replyText;
 
       session.history.push({ role: "assistant", content: replyText, ts: new Date() });
       session.transcriptEntries.push({ role: "assistant", text: replyText, ts: new Date() });
@@ -931,8 +949,13 @@ export function registerOtoVoiceNamespace(io) {
     });
 
     async function finalizeSession() {
-      if (session.finalized || !session.startedAt) return;
+      if (session.transferred || session.finalized || !session.startedAt) return;
       session.finalized = true;
+      if (session.disconnectTimer) {
+        clearTimeout(session.disconnectTimer);
+        session.disconnectTimer = null;
+      }
+      forgetLiveSession(session.sessionId);
 
       clearSilenceTimer();
       clearPlaybackWatchdog();
@@ -1047,6 +1070,31 @@ export function registerOtoVoiceNamespace(io) {
       });
     }
 
+    socket.on("RESUME_SESSION", ({ sessionId } = {}, ack) => {
+      const saved = getLiveSession(sessionId, socket.userId);
+      if (!saved || saved.finalized || !saved.agent) {
+        ack?.({ ok: false, error: "session_not_found" });
+        return;
+      }
+      saved.transferred = true;
+      if (saved.disconnectTimer) {
+        clearTimeout(saved.disconnectTimer);
+        saved.disconnectTimer = null;
+      }
+      for (const key of Object.keys(saved)) session[key] = saved[key];
+      session.transferred = false;
+      session.userId = String(socket.userId);
+      rememberLiveSession(session, socket.userId);
+      socket.emit("SESSION_RESUMED", {
+        sessionId: session.sessionId,
+        historyTurns: historyTurnCount(session.history),
+        transcript: session.transcriptEntries || [],
+        ts: Date.now(),
+      });
+      if (!session.awaitingPlayback && !session.inFlight && !session.speaking) resetSilenceTimer();
+      ack?.({ ok: true, sessionId: session.sessionId, historyTurns: historyTurnCount(session.history), resumed: true });
+    });
+
     socket.on("STOP_SESSION", async () => {
       clearSilenceTimer();
       await finalizeSession();
@@ -1054,7 +1102,14 @@ export function registerOtoVoiceNamespace(io) {
 
     socket.on("disconnect", () => {
       clearSilenceTimer();
-      finalizeSession();
+      if (!session.startedAt || session.finalized || session.transferred) {
+        if (!session.startedAt) forgetLiveSession(session.sessionId);
+        return;
+      }
+      rememberLiveSession(session, socket.userId);
+      session.disconnectTimer = setTimeout(() => {
+        if (!session.transferred && !session.finalized) finalizeSession();
+      }, 30000);
     });
   });
 

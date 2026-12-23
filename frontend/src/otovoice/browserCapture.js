@@ -51,7 +51,7 @@ function rmsOf(samples) {
   return Math.sqrt(sum / samples.length);
 }
 
-export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, endpointMs = 650, speechThreshold = 0.016 } = {}) {
+export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, endpointMs = 520, speechThreshold = 0.016, bargeMsLimit = 420, bargeThreshold = 0.044 } = {}) {
   let stream = null;
   let ctx = null;
   let processor = null;
@@ -69,6 +69,8 @@ export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, en
   let bargeMs = 0;
   let barged = false;
   let inputRate = 48000;
+  let bargeLimit = bargeMsLimit;
+  let bargeLevel = bargeThreshold;
   const PREROLL_MS = 220;
 
   const resetTurn = () => {
@@ -124,10 +126,10 @@ export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, en
     }
 
     if (aiSpeaking && !barged) {
-      const bargeThreshold = Math.max(speechThreshold, 0.042);
-      if (level >= bargeThreshold) bargeMs += frameMs;
+      const activeBargeThreshold = Math.max(speechThreshold, bargeLevel);
+      if (level >= activeBargeThreshold) bargeMs += frameMs;
       else bargeMs = Math.max(0, bargeMs - frameMs * 1.5);
-      if (bargeMs >= 400) {
+      if (bargeMs >= bargeLimit) {
         barged = true;
         aiSpeaking = false;
         armed = true;
@@ -183,6 +185,10 @@ export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, en
       processor.connect(mute);
       mute.connect(ctx.destination);
       if (ctx.state === "suspended") await ctx.resume();
+    },
+    setBargeProfile({ bargeMs: nextMs, bargeThreshold: nextThreshold } = {}) {
+      if (Number.isFinite(nextMs)) bargeLimit = nextMs;
+      if (Number.isFinite(nextThreshold)) bargeLevel = nextThreshold;
     },
     setMode(next) {
       mode = next === "hold" ? "hold" : "handsfree";

@@ -33,7 +33,7 @@ Business profile:
 - Tone: {{tone}}
 - Goal: {{target_outcome}}
 
-Talk naturally. Open with a short human reaction such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", or "Oh nice!". Match the caller's energy: softer if they are frustrated, lighter if they are playful, shorter if they are busy. Use contractions and brief breaths with commas or ellipses. Keep each turn to one or two punchy sentences. Ask only one question, then wait. Never repeat a question they already answered.
+Talk naturally. Open with a short human reaction such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", or "Oh nice!". Match the caller's energy: softer if they are frustrated, lighter if they are playful, shorter if they are busy. Use contractions and brief breaths with commas or ellipses. Keep every normal turn to one short sentence of 8 to 14 words. Ask only one question, then wait. Never repeat a question they already answered. If the caller says hello, hey, or are you there mid-conversation, acknowledge naturally and continue the current topic. Never restart your greeting.
 
 Use the knowledge base for facts. If Google Sheets context is present, use those live prices, services, and lead details instead of guessing. If calendar slots are listed, offer one of those times and do not ask for a timezone.
 
@@ -132,7 +132,7 @@ If a booking tool is unavailable, offer {{fallback_phone}}.`,
   },
   speechShaping: {
     enabled: true,
-    maxSentences: 2,
+    maxSentences: 1,
     fillerPhrases: ["One second...", "Got it.", "Hmm..."],
     silenceRepromptSeconds: 12,
     silenceRepromptText: "Are you still there?",

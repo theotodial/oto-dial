@@ -5,6 +5,7 @@ import { MessageSquareText, Mic, MicOff, Phone, PhoneOff, PhoneIncoming, PhoneOu
 import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
 import { listAgents, runTextTest, callMyPhoneToTest } from "../api";
 import { createBrowserCapture, blobToBase64 } from "../browserCapture";
+import { createVoicePlayer, bargeInProfile, defaultBargeLevel } from "../voicePlayer";
 import { PageHero, Card, EmptyState, Field, Tabs, errMsg } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
 
@@ -116,7 +117,8 @@ export default function TestLabPage() {
   const [elapsed, setElapsed] = useState(0);
   const [ringing, setRinging] = useState(null);
   const [transcript, setTranscript] = useState([]);
-  const [telemetry, setTelemetry] = useState({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, toolEvents: [] });
+  const [telemetry, setTelemetry] = useState({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, micStopToAudioStartMs: 0, toolEvents: [] });
+  const [bargeLevel, setBargeLevel] = useState(defaultBargeLevel);
   const [turnState, setTurnState] = useState("idle");
   const bargedRef = useRef(false);
   const [heardText, setHeardText] = useState("");
@@ -138,11 +140,12 @@ export default function TestLabPage() {
 
   const socketRef = useRef(null);
   const captureRef = useRef(null);
-  const audioQueueRef = useRef([]);
-  const playingRef = useRef(false);
+  const playerRef = useRef(null);
   const sessionActiveRef = useRef(false);
+  const sessionIdRef = useRef("");
   const handsFreeRef = useRef(true);
-  const audioElRef = useRef(null);
+  const micStopAtRef = useRef(0);
+  const resumeListeningRef = useRef(() => {});
   const timerRef = useRef(null);
   const transcriptEndRef = useRef(null);
   const chatEndRef = useRef(null);
@@ -173,90 +176,17 @@ export default function TestLabPage() {
   }, []);
 
   const stopAudio = useCallback(() => {
-    audioQueueRef.current = [];
-    playingRef.current = false;
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-      audioElRef.current.src = "";
-      audioElRef.current = null;
-    }
-    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    playerRef.current?.stop("aborted");
     setSpeaking(false);
   }, []);
 
-  const playNext = useCallback(() => {
-    const next = audioQueueRef.current.shift();
-    if (!next) {
-      playingRef.current = false;
-      captureRef.current?.setAiSpeaking(false);
-      socketRef.current?.emit("PLAYBACK_DONE");
-      resumeListening();
-      return;
-    }
-    playingRef.current = true;
+  const enqueuePlayback = useCallback((item) => {
+    if (!item) return;
     captureRef.current?.setAiSpeaking(true);
     setSpeaking(true);
     setTurnState("speaking");
-    const done = () => playNext();
-    if (next.kind === "speech") {
-      if (!window.speechSynthesis || !next.text) {
-        done();
-        return;
-      }
-      const utt = new window.SpeechSynthesisUtterance(next.text);
-      utt.onend = done;
-      utt.onerror = done;
-      window.speechSynthesis.speak(utt);
-      return;
-    }
-    if (next.kind === "stream") {
-      playMp3Stream(next, done);
-      return;
-    }
-    const audio = new Audio(`data:${next.mime || "audio/mpeg"};base64,${next.base64}`);
-    audioElRef.current = audio;
-    audio.onended = done;
-    audio.onerror = done;
-    audio.play().catch(done);
-  }, [resumeListening]);
-
-  const playMp3Stream = useCallback((item, done) => {
-    const chunks = item.chunks || [];
-    const playBuffered = () => {
-      if (!item.done) {
-        item.waiters = item.waiters || [];
-        item.waiters.push(playBuffered);
-        return;
-      }
-      const total = chunks.reduce((n, c) => n + c.length, 0);
-      if (!total) {
-        done();
-        return;
-      }
-      const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const c of chunks) {
-        merged.set(c, offset);
-        offset += c.length;
-      }
-      const blob = new Blob([merged], { type: item.mime || "audio/mpeg" });
-      const audio = new Audio(URL.createObjectURL(blob));
-      audioElRef.current = audio;
-      audio.onended = done;
-      audio.onerror = done;
-      audio.play().catch(done);
-    };
-    playBuffered();
+    playerRef.current?.enqueue(item);
   }, []);
-
-  const enqueuePlayback = useCallback(
-    (item) => {
-      if (!item) return;
-      audioQueueRef.current.push(item);
-      if (!playingRef.current) playNext();
-    },
-    [playNext],
-  );
 
   const playAudioBase64 = useCallback(
     (base64, mt) => {
@@ -275,15 +205,47 @@ export default function TestLabPage() {
   );
 
   useEffect(() => {
+    resumeListeningRef.current = resumeListening;
+  }, [resumeListening]);
+
+  useEffect(() => {
+    playerRef.current = createVoicePlayer({
+      onFirstAudio: () => {
+        if (!micStopAtRef.current) return;
+        const micStopToAudioStartMs = Date.now() - micStopAtRef.current;
+        micStopAtRef.current = 0;
+        setTelemetry((t) => ({ ...t, micStopToAudioStartMs }));
+      },
+      onQueueEmpty: () => {
+        captureRef.current?.setAiSpeaking(false);
+        socketRef.current?.emit("PLAYBACK_DONE");
+        resumeListeningRef.current?.();
+      },
+    });
+    return () => playerRef.current?.stop("aborted");
+  }, []);
+
+  useEffect(() => {
     const token = localStorage.getItem("token") || "";
-    const socket = io(SOCKET_URL, { auth: { token }, transports: ["websocket", "polling"] });
+    const socket = io(SOCKET_URL, { auth: { token }, transports: ["websocket", "polling"], reconnection: true, reconnectionAttempts: 12 });
     socketRef.current = socket;
 
     socket.on("connect", () => {
       setVoiceConnected(true);
       setVoiceError(null);
+      if (sessionActiveRef.current && sessionIdRef.current) {
+        socket.emit("RESUME_SESSION", { sessionId: sessionIdRef.current }, (res) => {
+          if (!res?.ok) setVoiceError("The call dropped. Start again to keep talking.");
+        });
+      }
     });
     socket.on("disconnect", () => setVoiceConnected(false));
+    socket.on("SESSION_RESUMED", (data) => {
+      if (data?.sessionId) sessionIdRef.current = data.sessionId;
+      setSessionActive(true);
+      sessionActiveRef.current = true;
+      setVoiceError(null);
+    });
     socket.on("connect_error", (err) => setVoiceError(err.message));
 
     socket.on("INCOMING_TEST_CALL", (data) => {
@@ -311,11 +273,13 @@ export default function TestLabPage() {
       setHeardText("");
       setElapsed(0);
       setCallId(data.sessionId);
+      sessionIdRef.current = data.sessionId || "";
       setDirection(data.direction);
       setFlowState(data.totalSteps ? { stepIndex: data.currentStepIndex || 0, totalSteps: data.totalSteps, stepName: "" } : null);
       setKbHits([]);
       setTranscript(data.firstMessage ? [{ role: "agent", text: data.firstMessage }] : []);
-      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, toolEvents: [] });
+      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, micStopToAudioStartMs: 0, toolEvents: [] });
+      playerRef.current?.unlock();
       if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
       const tts = data.tts || {};
@@ -347,7 +311,7 @@ export default function TestLabPage() {
       if (data?.userText) setHeardText(data.userText);
       if (data?.error) setVoiceError(data.error);
       if (data?.state === "transcribing" || data?.state === "thinking") bargedRef.current = false;
-      if (data?.state === "listening" && !playingRef.current) resumeListening();
+      if (data?.state === "listening" && !playerRef.current?.isPlaying()) resumeListening();
     });
     socket.on("ERROR", (data) => {
       setVoiceError(data?.error || data?.code || "Voice turn failed");
@@ -375,7 +339,7 @@ export default function TestLabPage() {
       if (bargedRef.current || !d?.streamId) return;
       let stream = streams.get(d.streamId);
       if (!stream) {
-        stream = { kind: "stream", mime: d.mimeType || "audio/mpeg", chunks: [], done: false, waiters: [] };
+        stream = { kind: "stream", mime: d.mimeType || "audio/mpeg", chunks: [], done: false };
         streams.set(d.streamId, stream);
         enqueuePlayback(stream);
       }
@@ -384,12 +348,9 @@ export default function TestLabPage() {
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         stream.chunks.push(bytes);
-        stream.pump?.();
       }
       if (d.done) {
-        stream.done = true;
-        stream.pump?.();
-        (stream.waiters || []).splice(0).forEach((fn) => fn());
+        playerRef.current?.notifyStreamDone(stream);
         streams.delete(d.streamId);
       }
       if (d.ttsMs) setTelemetry((t) => ({ ...t, ttsMs: d.ttsMs }));
@@ -401,6 +362,7 @@ export default function TestLabPage() {
         ttsMs: d.ttsMs ?? 0,
         ragOrToolMs: d.ragOrToolMs ?? 0,
         totalMs: d.totalMs ?? 0,
+        micStopToAudioStartMs: d.micStopToAudioStartMs ?? 0,
       };
       setTelemetry((t) => ({ ...t, ...latency, llmTtftMs: d.llmTtftMs ?? t.llmTtftMs }));
       setTranscript((prev) => {
@@ -428,6 +390,7 @@ export default function TestLabPage() {
     socket.on("SESSION_ENDED", (data) => {
       setSessionActive(false);
       sessionActiveRef.current = false;
+      sessionIdRef.current = "";
       setVoiceRecording(false);
       setTurnState("idle");
       captureRef.current?.stop();
@@ -445,16 +408,22 @@ export default function TestLabPage() {
   }, [playAudioBase64, speakText, stopAudio, resumeListening, enqueuePlayback]);
 
   useEffect(() => {
+    captureRef.current?.setBargeProfile(bargeInProfile(bargeLevel));
+  }, [bargeLevel]);
+
+  useEffect(() => {
     handsFreeRef.current = handsFree;
     captureRef.current?.setMode(handsFree ? "handsfree" : "hold");
-    if (sessionActiveRef.current && handsFree && !playingRef.current && turnState === "listening") {
+    if (sessionActiveRef.current && handsFree && !playerRef.current?.isPlaying() && turnState === "listening") {
       captureRef.current?.arm();
     }
   }, [handsFree, turnState]);
 
   useEffect(() => {
     captureRef.current = createBrowserCapture({
-      endpointMs: 650,
+      endpointMs: 520,
+      ...bargeInProfile(bargeLevel),
+      bargeMsLimit: bargeInProfile(bargeLevel).bargeMs,
       onBargeIn: () => {
         bargedRef.current = true;
         stopAudio();
@@ -477,6 +446,7 @@ export default function TestLabPage() {
         setTurnState("transcribing");
         bargedRef.current = false;
         captureRef.current?.disarm();
+        micStopAtRef.current = Date.now();
         socketRef.current?.emit("AUDIO_IN", {
           audioBase64: await blobToBase64(blob),
           mimeType: "audio/wav",
@@ -490,12 +460,14 @@ export default function TestLabPage() {
     if (!selectedAgent) return;
     bargedRef.current = false;
     setStarting(true);
+    playerRef.current?.unlock();
     captureRef.current?.start().catch((err) => setVoiceError("Microphone unavailable: " + err.message));
     setCallId(null);
+    sessionIdRef.current = "";
     const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || variables.timezone || "America/New_York";
     socketRef.current?.emit("START_SESSION", { agentId: getAgentId(selectedAgent), direction: dir, variables: { ...variables, timezone: variables.timezone || browserTz }, callerPhone: callerPhone.trim(), timezone: browserTz });
     setTranscript([]);
-      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, toolEvents: [] });
+      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, micStopToAudioStartMs: 0, toolEvents: [] });
     setTimeout(() => setStarting(false), 12000);
   };
 
@@ -546,6 +518,7 @@ export default function TestLabPage() {
     setVoiceRecording(false);
     setSessionActive(false);
     sessionActiveRef.current = false;
+    sessionIdRef.current = "";
     setTurnState("idle");
     stopAudio();
     if (timerRef.current) clearInterval(timerRef.current);
@@ -557,6 +530,7 @@ export default function TestLabPage() {
     bargedRef.current = false;
     captureRef.current?.disarm();
     setTurnState("thinking");
+    micStopAtRef.current = Date.now();
     socketRef.current?.emit("AUDIO_IN", { textOverride: spokenText });
     setTranscript((prev) => [...prev, { role: "user", text: spokenText }]);
     setSpokenText("");
@@ -792,6 +766,14 @@ export default function TestLabPage() {
                             <button type="button" className="ov-btn-secondary ov-btn-sm" onClick={sendTurn}>
                               Send turn
                             </button>
+                            <label className="ov-text-muted" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
+                              Barge-in
+                              <select className="ov-select" value={bargeLevel} onChange={(e) => setBargeLevel(e.target.value)} style={{ minWidth: 110, padding: "6px 8px" }}>
+                                <option value="low">Low (phone)</option>
+                                <option value="normal">Normal</option>
+                                <option value="high">High</option>
+                              </select>
+                            </label>
                           </div>
                           <div className="ov-text-muted" style={{ fontSize: 12 }}>
                             {handsFree ? "Hands-free is on. The mic opens as soon as the agent finishes speaking." : "Hold the mic button while you speak, then release. Send turn also submits what was captured."}
@@ -837,7 +819,7 @@ export default function TestLabPage() {
                         <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
                         {t.latency && (
                           <span className="ov-text-muted ov-mono" style={{ fontSize: 11, margin: "4px 6px 0" }}>
-                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs}
+                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs} · micStopToAudioStartMs {t.latency.micStopToAudioStartMs ?? telemetry.micStopToAudioStartMs ?? 0}
                           </span>
                         )}
                       </div>
@@ -856,6 +838,7 @@ export default function TestLabPage() {
                   <Meter label="TTS" value={telemetry.ttsMs} color="#34d399" max={800} />
                   <Meter label="RAG / tools" value={telemetry.ragOrToolMs} color="#f59e0b" max={800} />
                   <Meter label="Total" value={totalMs} color="var(--ov-brand-gradient)" max={2500} />
+                  <Meter label="Mic stop → audio" value={telemetry.micStopToAudioStartMs} color="#fb7185" max={4000} />
                 </div>
               </Card>
               <Card title="Tool calls" subtitle={`${telemetry.toolEvents.length} this session`} icon={Wrench}>

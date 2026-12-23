@@ -37,7 +37,8 @@ import {
 import { getEsl } from "../../freeswitch/fsTelephonyService.js";
 import { createCallPlaybackQueue } from "./playback.js";
 import { createComfortNoiseController } from "./comfortNoise.js";
-import { humanizeForSpeech, pickBackchannel, shouldPlayBackchannel, buildSpeechShapingInstruction } from "../speech/shaping.js";
+import { humanizeForSpeech, pickBackchannel, shouldPlayBackchannel, buildSpeechShapingInstruction, clipLiveReply } from "../speech/shaping.js";
+import { rollingHistory, historyTurnCount, isMidCallHello } from "./sessionStore.js";
 import { prewarmCommonFillers } from "../speech/fillerCache.js";
 import { providerForVoice } from "../providers/tts/index.js";
 
@@ -305,8 +306,8 @@ export function attachOtoVoiceWsServer(httpServer) {
 
       const integration = await OtoVoiceIntegration.findOne({ userId });
       const systemPrompt = agent.systemPrompt || agent.promptTemplate || "You are a helpful AI phone assistant. Keep replies concise and natural for spoken phone conversation.";
-      const shapingBlock = agent.speechShaping?.enabled === false ? "" : `\n\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}`;
-      conversation.push({ role: "system", content: `${systemPrompt}${shapingBlock}\nSpeak like a warm human. Use short reactions such as "Oh gotcha," or "Totally hear you." Match the caller's energy. The caller timezone is already known. Do not ask for their timezone unless they mention a different city or refuse the proposed time.` });
+      const shapingBlock = agent.speechShaping?.enabled === false ? "" : `\n\n${buildSpeechShapingInstruction({ maxSentences: 1 })}`;
+      conversation.push({ role: "system", content: `${systemPrompt}${shapingBlock}\nSpeak like a warm human. Keep every normal turn to one short sentence. If the caller says hello, hey, or are you there mid-conversation, acknowledge naturally and continue the current topic. Never restart your greeting. Use short reactions such as "Oh gotcha," or "Totally hear you." Match the caller's energy. The caller timezone is already known. Do not ask for their timezone unless they mention a different city or refuse the proposed time.` });
 
       const voice = agent.voice || agent.voiceId || "aura-2-thalia-en";
       const ttsProvider = providerForVoice(voice, integration?.providers?.tts?.provider || "deepgram");
@@ -316,7 +317,11 @@ export function attachOtoVoiceWsServer(httpServer) {
       }
       const speechRate = agent.speechRate ?? 4;
       const speechPitch = agent.speechPitch ?? 0;
-      const speak = (text) => (agent.speechShaping?.enabled === false ? text : humanizeForSpeech(text, { maxSentences: agent.speechShaping?.maxSentences ?? 2 }));
+      const speak = (text, opts = {}) => {
+        if (agent.speechShaping?.enabled === false) return text;
+        if (opts.greeting) return humanizeForSpeech(text, { maxSentences: 2 });
+        return clipLiveReply(text);
+      };
       const ttsPlay = { voice, rate: speechRate, pitch: speechPitch, provider: ttsProvider, apiKey: ttsApiKey, humanize: agent.speechShaping?.enabled !== false, encoding: "linear16", sampleRate: 16000, output: "phone" };
 
       console.log(`[OtoVoice WS] connected callId=${callId} uuid=${uuid} sampleRate=${sampleRate} playbackMethod=uuid_broadcast_wav voice=${voice} provider=${ttsProvider}`);
@@ -384,7 +389,19 @@ export function attachOtoVoiceWsServer(httpServer) {
             const abort = new AbortController();
             session.activeAbortController = abort;
 
-            const reply = await generateReply(conversation, OTOVOICE_TOOLS, { signal: abort.signal, maxTokens: 100 });
+            const rolling = rollingHistory(conversation.filter((m) => m.role !== "system"), 16);
+            const liveMessages = [
+              conversation[0],
+              ...rolling,
+            ];
+            if (isMidCallHello(userText, conversation.filter((m) => m.role === "user").slice(0, -1).map((m) => ({ role: "user", content: m.content })))) {
+              liveMessages.push({
+                role: "system",
+                content: "The caller just said hello mid-conversation. Acknowledge naturally and continue the current topic. Never restart your greeting.",
+              });
+            }
+            console.log(`[OtoVoice Memory] sessionId=${callId} historyTurns=${historyTurnCount(conversation)} historyMessages=${rolling.length}`);
+            const reply = await generateReply(liveMessages, OTOVOICE_TOOLS, { signal: abort.signal, maxTokens: 60, temperature: 0.6 });
 
             if (reply.toolCalls?.length) {
               const filler = pickBackchannel() || FILLER_PHRASE;
@@ -437,7 +454,7 @@ export function attachOtoVoiceWsServer(httpServer) {
       // Play greeting immediately after VAD & WS handlers are attached (allows barge-in during greeting)
       (async () => {
         try {
-          const greeting = speak((agent.firstMessage || "").trim() || `Hello, this is ${agent.name || "your AI assistant"}. How can I help you today?`);
+          const greeting = speak((agent.firstMessage || "").trim() || `Hello, this is ${agent.name || "your AI assistant"}. How can I help you today?`, { greeting: true });
           session.aiSpeaking = true;
           transcriptLog.push({ role: "assistant", text: greeting, ts: new Date() });
           conversation.push({ role: "assistant", content: greeting });

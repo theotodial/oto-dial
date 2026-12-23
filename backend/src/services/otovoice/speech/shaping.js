@@ -10,8 +10,9 @@ SPEECH SHAPING RULES (natural spoken phone delivery):
 - Use natural contractions such as I'm, we're, don't, and that's.
 - Start with a short human reaction such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", or "Oh nice!".
 - Match the caller's energy: empathetic if they are frustrated, light and friendly if they are relaxed, concise if they are busy.
-- Keep every response to at most ${maxSentences} short sentences and about 24 words, unless you are confirming a booking day, time, or email.
+- Keep every normal turn to one short sentence of 8 to 14 words, about 80 characters, unless you are confirming a booking day, time, or email.
 - Never repeat a question the caller already answered.
+- If the caller says hello, hey, or are you there mid-conversation, acknowledge naturally and continue the current topic. Never restart your greeting.
 - The caller timezone is already known. Do not ask for it unless they mention a different city or refuse the proposed time.
 - If the caller gives an email, read it back once in a simple spoken form and ask if that is right. Do not ask for the email again unless they correct you.
 - NEVER output markdown, asterisks, bullet lists, numbered lists, or code blocks.
@@ -237,6 +238,23 @@ export function humanizeForSpeech(text, opts = {}) {
     if (parts.length > maxSentences) s = parts.slice(0, maxSentences).join(" ");
   }
   return s;
+}
+
+export function isBookingConfirmation(text) {
+  const s = String(text || "");
+  return /\b(confirm|email|appointment|booked|tuesday|wednesday|thursday|friday|monday|saturday|sunday)\b/i.test(s)
+    && /\b(\d|am|pm|dot com|@|gmail|outlook)\b/i.test(s);
+}
+
+export function clipLiveReply(text, opts = {}) {
+  const confirm = opts.allowConfirmation !== false && isBookingConfirmation(text);
+  let spoken = humanizeForSpeech(text, { maxSentences: confirm ? 2 : 1 });
+  if (!spoken || confirm) return spoken;
+  const words = spoken.split(/\s+/).filter(Boolean);
+  if (words.length > 14) spoken = words.slice(0, 14).join(" ");
+  if (spoken.length > 100) spoken = spoken.slice(0, 97).replace(/\s+\S*$/, "");
+  if (spoken && !/[.!?]$/.test(spoken)) spoken += ".";
+  return spoken;
 }
 
 const FILLER_PAUSE = /\b(sure|got it|yeah|right|okay|ok|alright|mhm|well|so|absolutely|of course),/gi;
