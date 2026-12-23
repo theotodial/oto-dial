@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { CalendarDays, Mail, MessageSquareText, Webhook, Brain, Mic, Volume2, Save, Eye, EyeOff, PlugZap, Cpu, ShieldAlert, ExternalLink, KeyRound, Loader2, Sparkles, Code2 } from "lucide-react";
+import { CalendarDays, Mail, MessageSquareText, Webhook, Brain, Mic, Volume2, Save, Eye, EyeOff, PlugZap, Cpu, ShieldAlert, ExternalLink, KeyRound, Loader2, Sparkles, Code2, FileSpreadsheet } from "lucide-react";
 import WebhooksAndApiKeysPanel from "../components/WebhooksAndApiKeysPanel";
 import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl } from "../api";
 import { PageHero, Card, SkeletonRows, Field, Switch, Tabs, useToasts, errMsg } from "../components/ui";
@@ -44,6 +44,7 @@ const emptyState = () => ({
     email: { status: "not_configured", mode: "smtp", fromAddress: "", credentials: "" },
     sms10dlc: { status: "coming_soon", enabled: false },
     webhook: { status: "not_configured", url: "", secret: "" },
+    googleSheets: { status: "not_configured", spreadsheetId: "", csvUrl: "", range: "Sheet1", gid: "0", appendEnabled: true },
   },
   providers: {
     liveLlm: { provider: "groq_gpt_oss_20b", model: "", baseUrl: "", apiKey: "" },
@@ -291,6 +292,33 @@ export default function ConnectorsPage() {
                     <Switch checked={c.googleCalendar[field]} onChange={(v) => set("connectors", "googleCalendar", field, v)} label={label} />
                   </div>
                 ))}
+              </div>
+            </Card>
+
+            <Card title="Google Sheets" subtitle="Read live rows during calls and append a result after every call" icon={FileSpreadsheet} className="ov-card-hover" actions={<ConnStatus status={sc.googleSheets?.status} />}>
+              <div className="flex flex-col gap-3">
+                <Field label="Sheet ID" help="The long ID from the Google Sheets URL.">
+                  <input className="ov-input ov-mono" value={c.googleSheets?.spreadsheetId || ""} onChange={(e) => set("connectors", "googleSheets", "spreadsheetId", e.target.value)} placeholder="1abc...xyz" />
+                </Field>
+                <Field label="CSV URL fallback" help="Use a published CSV URL if the Sheet is not shared with the Google account.">
+                  <input className="ov-input ov-mono" value={c.googleSheets?.csvUrl || ""} onChange={(e) => set("connectors", "googleSheets", "csvUrl", e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/.../export?format=csv" />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Range">
+                    <input className="ov-input" value={c.googleSheets?.range || "Sheet1"} onChange={(e) => set("connectors", "googleSheets", "range", e.target.value)} />
+                  </Field>
+                  <Field label="CSV gid">
+                    <input className="ov-input" value={c.googleSheets?.gid || "0"} onChange={(e) => set("connectors", "googleSheets", "gid", e.target.value)} />
+                  </Field>
+                </div>
+                <div className="ov-card-alt flex items-center justify-between gap-3" style={{ padding: "10px 12px" }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>Append after every call</div>
+                    <div className="ov-text-muted" style={{ fontSize: 12 }}>timestamp, name, phone, email, outcome, summary, booked_time</div>
+                  </div>
+                  <Switch checked={c.googleSheets?.appendEnabled !== false} onChange={(v) => set("connectors", "googleSheets", "appendEnabled", v)} label="Append after every call" />
+                </div>
+                <p className="ov-text-muted" style={{ fontSize: 12 }}>Reconnect Google Calendar after this update so the account also grants Sheets access for live reads and appends.</p>
               </div>
             </Card>
 

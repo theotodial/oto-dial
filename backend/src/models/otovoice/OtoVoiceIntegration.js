@@ -28,6 +28,14 @@ const OtoVoiceIntegrationSchema = new Schema(
         url: { type: String, default: "" },
         encryptedSecret: { type: String, default: "" },
       },
+      googleSheets: {
+        status: { type: String, default: "not_configured" },
+        spreadsheetId: { type: String, default: "" },
+        csvUrl: { type: String, default: "" },
+        range: { type: String, default: "Sheet1" },
+        gid: { type: String, default: "0" },
+        appendEnabled: { type: Boolean, default: true },
+      },
     },
     providers: {
       liveLlm: {

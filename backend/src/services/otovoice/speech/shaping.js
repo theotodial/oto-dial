@@ -8,8 +8,9 @@ export function buildSpeechShapingInstruction(opts = {}) {
 SPEECH SHAPING RULES (natural spoken phone delivery):
 - Speak all numbers, dates, emails, phone numbers, and currency in natural spoken words (e.g., "fifty dollars", "john at example dot com", "October fifteenth").
 - Use natural contractions such as I'm, we're, don't, and that's.
-- Start with a short human reaction such as "Oh got it," "Totally makes sense," "Gotcha," or "Appreciate that —".
-- Keep every response to at most ${maxSentences} short sentence and about 20 words, unless you are confirming a booking day, time, or email.
+- Start with a short human reaction such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", or "Oh nice!".
+- Match the caller's energy: empathetic if they are frustrated, light and friendly if they are relaxed, concise if they are busy.
+- Keep every response to at most ${maxSentences} short sentences and about 24 words, unless you are confirming a booking day, time, or email.
 - Never repeat a question the caller already answered.
 - The caller timezone is already known. Do not ask for it unless they mention a different city or refuse the proposed time.
 - If the caller gives an email, read it back once in a simple spoken form and ask if that is right. Do not ask for the email again unless they correct you.

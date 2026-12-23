@@ -23,6 +23,7 @@ const OtoVoiceAgentSchema = new Schema(
     tools: {
       calendar: { type: Boolean, default: true },
       email: { type: Boolean, default: true },
+      sheets: { type: Boolean, default: false },
       transfer: { type: Boolean, default: false },
       dtmf: { type: Boolean, default: false },
     },
@@ -62,9 +63,16 @@ const OtoVoiceAgentSchema = new Schema(
         type: [String],
         default: ["Just a second...", "Let me check that real quick..."],
       },
-      silenceRepromptSeconds: { type: Number, default: 8 },
-      silenceRepromptText: { type: String, default: "Hey, are you still there?" },
-      maxSilenceReprompts: { type: Number, default: 2 },
+      silenceRepromptSeconds: { type: Number, default: 12 },
+      silenceRepromptText: { type: String, default: "Are you still there?" },
+      maxSilenceReprompts: { type: Number, default: 1 },
+    },
+    sheets: {
+      spreadsheetId: { type: String, default: "" },
+      csvUrl: { type: String, default: "" },
+      range: { type: String, default: "Sheet1" },
+      gid: { type: String, default: "0" },
+      appendEnabled: { type: Boolean, default: true },
     },
     voicemailAction: {
       type: String,

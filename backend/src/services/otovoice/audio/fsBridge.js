@@ -306,7 +306,7 @@ export function attachOtoVoiceWsServer(httpServer) {
       const integration = await OtoVoiceIntegration.findOne({ userId });
       const systemPrompt = agent.systemPrompt || agent.promptTemplate || "You are a helpful AI phone assistant. Keep replies concise and natural for spoken phone conversation.";
       const shapingBlock = agent.speechShaping?.enabled === false ? "" : `\n\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}`;
-      conversation.push({ role: "system", content: `${systemPrompt}${shapingBlock}\nThe caller timezone is already known. Do not ask for their timezone unless they mention a different city or refuse the proposed time.` });
+      conversation.push({ role: "system", content: `${systemPrompt}${shapingBlock}\nSpeak like a warm human. Use short reactions such as "Oh gotcha," or "Totally hear you." Match the caller's energy. The caller timezone is already known. Do not ask for their timezone unless they mention a different city or refuse the proposed time.` });
 
       const voice = agent.voice || agent.voiceId || "aura-2-thalia-en";
       const ttsProvider = providerForVoice(voice, integration?.providers?.tts?.provider || "deepgram");
@@ -336,12 +336,20 @@ export function attachOtoVoiceWsServer(httpServer) {
 
 
 
+      let bargeHoldTimer = null;
       const vad = createVadDetector({
         endpointingMs: agent.silenceThresholdMs || 500,
         sampleRate,
+        minSpeechMs: 160,
         onSpeechStart: () => {
           if (agent.bargeIn !== false && (session.aiSpeaking || playbackQueue.isSpeaking())) {
-            handleBargeIn(session, { ws, eslApi });
+            if (bargeHoldTimer) clearTimeout(bargeHoldTimer);
+            bargeHoldTimer = setTimeout(() => {
+              bargeHoldTimer = null;
+              if ((session.aiSpeaking || playbackQueue.isSpeaking()) && vad.isSpeaking) {
+                handleBargeIn(session, { ws, eslApi });
+              }
+            }, 280);
           }
         },
         onInitialDeadAir: () => {
@@ -351,6 +359,10 @@ export function attachOtoVoiceWsServer(httpServer) {
           }
         },
         onSpeechEnd: async (evt) => {
+          if (bargeHoldTimer) {
+            clearTimeout(bargeHoldTimer);
+            bargeHoldTimer = null;
+          }
           const pcm16 = Buffer.isBuffer(evt) ? evt : evt?.pcmBuffer;
           if (!Buffer.isBuffer(pcm16) || pcm16.length === 0) return;
           try {
@@ -372,7 +384,7 @@ export function attachOtoVoiceWsServer(httpServer) {
             const abort = new AbortController();
             session.activeAbortController = abort;
 
-            const reply = await generateReply(conversation, OTOVOICE_TOOLS, { signal: abort.signal });
+            const reply = await generateReply(conversation, OTOVOICE_TOOLS, { signal: abort.signal, maxTokens: 100 });
 
             if (reply.toolCalls?.length) {
               const filler = pickBackchannel() || FILLER_PHRASE;

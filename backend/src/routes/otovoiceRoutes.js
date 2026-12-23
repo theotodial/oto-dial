@@ -114,6 +114,7 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
       : {};
   }
   if (body.tools !== undefined) data.tools = body.tools;
+  if (body.sheets !== undefined) data.sheets = body.sheets;
   if (body.postCall !== undefined) data.postCall = body.postCall;
 
   if (data.silenceThresholdMs !== undefined) {
@@ -354,6 +355,7 @@ const CONNECTOR_FIELDS = {
   email: { plain: ['mode', 'fromAddress'], secret: ['credentials', 'encryptedCredentials'] },
   sms10dlc: { plain: ['enabled'], secret: null },
   webhook: { plain: ['url'], secret: ['secret', 'encryptedSecret'] },
+  googleSheets: { plain: ['spreadsheetId', 'csvUrl', 'range', 'gid', 'appendEnabled'], secret: null },
 };
 const PROVIDER_FIELDS = {
   liveLlm: ['provider', 'model', 'baseUrl'],
@@ -411,6 +413,11 @@ router.put('/integrations', asyncHandler(async (req, res) => {
         $unset[`connectors.${name}.${storeField}`] = '';
         $set[`connectors.${name}.status`] = 'not_configured';
       }
+    }
+    if (name === 'googleSheets') {
+      const id = String(src.spreadsheetId || $set['connectors.googleSheets.spreadsheetId'] || '').trim();
+      const csv = String(src.csvUrl || $set['connectors.googleSheets.csvUrl'] || '').trim();
+      $set['connectors.googleSheets.status'] = id || csv ? 'connected' : 'not_configured';
     }
   }
 

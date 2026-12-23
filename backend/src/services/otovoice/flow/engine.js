@@ -4,9 +4,26 @@ import { buildCallDateContext } from "../tools/registry.js";
 const TOOL_MAP = {
   calendar: ['check_calendar_availability', 'book_calendar_slot', 'reschedule_calendar_slot'],
   email: ['send_email_confirmation'],
+  sheets: ['lookup_sheet_data'],
   transfer: ['transfer_call'],
   dtmf: ['send_dtmf'],
 };
+
+export function buildHumanConversationInstruction(vars = {}) {
+  const tone = String(vars.tone || "warm, witty, and emotionally aware").trim();
+  const offer = String(vars.offer_summary || "").trim();
+  const hours = String(vars.business_hours || "").trim();
+  const lines = [
+    "HUMAN CONVERSATION RULES:",
+    `- Speak like a genuinely warm, emotionally aware person. Tone: ${tone}.`,
+    '- Use natural reactions such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", and "Oh nice!".',
+    "- Match the caller's energy: empathetic if they are frustrated, light and friendly with a little humor when it fits, concise if they are busy.",
+    "- Use contractions and brief breaths with commas or ellipses. Never repeat a question they already answered.",
+  ];
+  if (offer) lines.push(`- Offer summary: ${offer}`);
+  if (hours) lines.push(`- Business hours: ${hours}. Do not invent other hours.`);
+  return lines.join("\n");
+}
 
 export function renderAgentTemplate(template, vars = {}) {
   return String(template ?? '').replace(/\{\{(\w+)\}\}/g, (_, key) => {
@@ -71,6 +88,8 @@ export function buildSystemPromptForTurn({
   callerMemoryText = "",
   lastCallSummary = "",
   timezone = "America/New_York",
+  calendarContext = "",
+  sheetContext = "",
 } = {}) {
   const dateCtx = buildCallDateContext(timezone);
   const defaults = agent?.variableDefaults && typeof agent.variableDefaults === 'object' ? agent.variableDefaults : {};
@@ -80,6 +99,9 @@ export function buildSystemPromptForTurn({
     company: variables.company || defaults.company_name || defaults.company || '',
     company_name: variables.company_name || defaults.company_name || variables.company || defaults.company || '',
     agent_name: variables.agent_name || defaults.agent_name || agent?.name || '',
+    offer_summary: variables.offer_summary || defaults.offer_summary || '',
+    business_hours: variables.business_hours || defaults.business_hours || '',
+    tone: variables.tone || defaults.tone || 'warm, witty, and emotionally aware',
     date_time: dateCtx.date_time,
     timezone: dateCtx.timezone,
     caller_memory: callerMemoryText,
@@ -124,9 +146,12 @@ export function buildSystemPromptForTurn({
   }
 
   if (knowledgeContext) prompt += `\nKnowledge base context:\n${knowledgeContext}\n`;
+  if (sheetContext) prompt += `\nGoogle Sheets live data:\n${sheetContext}\nUse these rows for prices, services, hours, and lead details. Do not invent values that are not listed.\n`;
+  if (calendarContext) prompt += `\nGoogle Calendar live slots:\n${calendarContext}\nOffer only these open times. The caller timezone is already known, so do not ask for it.\n`;
 
   prompt += `\n${dateCtx.systemContextLine}\n`;
   prompt += `The caller timezone is already ${dateCtx.timezone}. Do not ask the caller for their timezone. Only ask if they mention a different city or time zone, or they refuse the proposed time.\n`;
+  prompt += `\n${buildHumanConversationInstruction(renderedVars)}\n`;
 
   if (agent?.speechShaping?.enabled !== false) {
     prompt += `\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}\n`;

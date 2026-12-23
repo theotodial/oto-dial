@@ -36,11 +36,14 @@ const CALL_TYPES = [
   { value: 'custom', label: 'Custom' },
 ];
 
-const VARIABLES = ['{{first_name}}', '{{agent_name}}', '{{company_name}}', '{{company}}', '{{service_type}}', '{{target_outcome}}', '{{calendar_link_or_tool}}', '{{fallback_phone}}', '{{last_call_summary}}', '{{date_time}}', '{{timezone}}', '{{caller_memory}}'];
+const VARIABLES = ['{{first_name}}', '{{agent_name}}', '{{company_name}}', '{{company}}', '{{offer_summary}}', '{{business_hours}}', '{{tone}}', '{{service_type}}', '{{target_outcome}}', '{{calendar_link_or_tool}}', '{{fallback_phone}}', '{{last_call_summary}}', '{{date_time}}', '{{timezone}}', '{{caller_memory}}'];
 
 const BUSINESS_VARS = [
   ['company_name', 'Company name'],
   ['agent_name', 'Agent name'],
+  ['offer_summary', 'Offer summary'],
+  ['business_hours', 'Business hours'],
+  ['tone', 'Tone'],
   ['service_type', 'Service type'],
   ['target_outcome', 'Target outcome'],
   ['calendar_link_or_tool', 'Calendar link or tool'],
@@ -70,14 +73,15 @@ const initialForm = () => ({
   guardrails: { neverDo: [], alwaysDo: [] },
   flowSteps: [],
   knowledgeBaseIds: [],
-  tools: { calendar: true, email: true, transfer: false, dtmf: false },
+  tools: { calendar: true, email: true, sheets: false, transfer: false, dtmf: false },
+  sheets: { spreadsheetId: '', csvUrl: '', range: 'Sheet1', gid: '0', appendEnabled: true },
   speechShaping: {
     enabled: true,
     maxSentences: 2,
     fillerPhrases: ['Just a second...', 'Let me check that real quick...'],
-    silenceRepromptSeconds: 8,
-    silenceRepromptText: 'Hey, are you still there?',
-    maxSilenceReprompts: 2,
+    silenceRepromptSeconds: 12,
+    silenceRepromptText: 'Are you still there?',
+    maxSilenceReprompts: 1,
   },
   voicemailAction: 'hangup',
   voicemailMessage: '',
@@ -88,6 +92,9 @@ const initialForm = () => ({
   variableDefaults: {
     company_name: '',
     agent_name: '',
+    offer_summary: '',
+    business_hours: '',
+    tone: 'warm, witty, and emotionally aware',
     service_type: '',
     target_outcome: '',
     calendar_link_or_tool: '',
@@ -345,14 +352,15 @@ export default function AgentsPage() {
       },
       flowSteps: Array.isArray(agent.flowSteps) ? agent.flowSteps : [],
       knowledgeBaseIds: Array.isArray(agent.knowledgeBaseIds) ? agent.knowledgeBaseIds.map((x) => String(x?._id || x)) : [],
-      tools: { calendar: true, email: true, transfer: false, dtmf: false, ...(agent.tools || {}) },
+      tools: { calendar: true, email: true, sheets: false, transfer: false, dtmf: false, ...(agent.tools || {}) },
+      sheets: { spreadsheetId: '', csvUrl: '', range: 'Sheet1', gid: '0', appendEnabled: true, ...(agent.sheets || {}) },
       speechShaping: {
         enabled: true,
         maxSentences: 2,
         fillerPhrases: ['Just a second...', 'Let me check that real quick...'],
-        silenceRepromptSeconds: 8,
-        silenceRepromptText: 'Hey, are you still there?',
-        maxSilenceReprompts: 2,
+        silenceRepromptSeconds: 12,
+        silenceRepromptText: 'Are you still there?',
+        maxSilenceReprompts: 1,
         ...(agent.speechShaping || {}),
       },
       voicemailAction: agent.voicemailAction ?? 'hangup',
@@ -364,6 +372,9 @@ export default function AgentsPage() {
       variableDefaults: {
         company_name: '',
         agent_name: '',
+        offer_summary: '',
+        business_hours: '',
+        tone: 'warm, witty, and emotionally aware',
         service_type: '',
         target_outcome: '',
         calendar_link_or_tool: '',
@@ -586,7 +597,8 @@ export default function AgentsPage() {
               alwaysDo: Array.isArray(tpl.guardrails?.alwaysDo) ? tpl.guardrails.alwaysDo : [],
             },
             flowSteps: Array.isArray(tpl.flowSteps) ? tpl.flowSteps : [],
-            tools: { calendar: true, email: true, transfer: false, dtmf: false, ...(tpl.tools || {}) },
+            tools: { calendar: true, email: true, sheets: false, transfer: false, dtmf: false, ...(tpl.tools || {}) },
+            sheets: { ...initialForm().sheets, ...(tpl.sheets || {}) },
             speechShaping: { ...initialForm().speechShaping, ...(tpl.speechShaping || {}) },
             voicemailAction: tpl.voicemailAction || 'hangup',
             voicemailMessage: tpl.voicemailMessage || '',
@@ -714,6 +726,21 @@ export default function AgentsPage() {
               </div>
 
               <div className="ov-card-body">
+                <div className="ov-card-alt" style={{ padding: 14, marginBottom: 16 }}>
+                  <span className="ov-label">Business profile</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {BUSINESS_VARS.filter(([key]) => ['company_name', 'agent_name', 'offer_summary', 'business_hours', 'tone'].includes(key)).map(([key, label]) => (
+                      <Field key={key} label={label}>
+                        <input
+                          className="ov-input"
+                          value={form.variableDefaults?.[key] || ''}
+                          onChange={(e) => handleChange('variableDefaults', { ...(form.variableDefaults || {}), [key]: e.target.value })}
+                          placeholder={key === 'tone' ? 'warm, witty, and emotionally aware' : `{{${key}}}`}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </div>
                 {tab === 'basics' && (
                   <div className="flex flex-col gap-5 ov-animate-in" key="basics">
                     {isCreating && (
@@ -852,7 +879,16 @@ export default function AgentsPage() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <ToggleRow icon={CalendarCheck} title="Calendar" text="Check availability and book slots" checked={form.tools.calendar} onChange={(v) => handleNestedChange('tools', 'calendar', v)} />
                         <ToggleRow icon={Mail} title="Email" text="Send confirmations during the call" checked={form.tools.email} onChange={(v) => handleNestedChange('tools', 'email', v)} />
+                        <ToggleRow icon={FileText} title="Google Sheets" text="Read live rows and append call results" checked={Boolean(form.tools.sheets)} onChange={(v) => handleNestedChange('tools', 'sheets', v)} />
                       </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <Field label="Google Sheet ID" help="Used to read live pricing, services, and leads.">
+                        <input className="ov-input ov-mono" value={form.sheets?.spreadsheetId || ''} onChange={(e) => handleChange('sheets', { ...(form.sheets || {}), spreadsheetId: e.target.value })} placeholder="Spreadsheet ID" />
+                      </Field>
+                      <Field label="CSV URL fallback" help="Public CSV export URL if the Sheet API is unavailable.">
+                        <input className="ov-input ov-mono" value={form.sheets?.csvUrl || ''} onChange={(e) => handleChange('sheets', { ...(form.sheets || {}), csvUrl: e.target.value })} placeholder="https://docs.google.com/spreadsheets/d/.../export?format=csv" />
+                      </Field>
                     </div>
                     <div>
                       <span className="ov-label">After the call</span>

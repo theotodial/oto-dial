@@ -124,10 +124,10 @@ export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, en
     }
 
     if (aiSpeaking && !barged) {
-      const bargeThreshold = Math.max(speechThreshold, 0.028);
+      const bargeThreshold = Math.max(speechThreshold, 0.042);
       if (level >= bargeThreshold) bargeMs += frameMs;
-      else bargeMs = Math.max(0, bargeMs - frameMs);
-      if (bargeMs >= 300) {
+      else bargeMs = Math.max(0, bargeMs - frameMs * 1.5);
+      if (bargeMs >= 400) {
         barged = true;
         aiSpeaking = false;
         armed = true;
@@ -147,10 +147,10 @@ export function createBrowserCapture({ onUtterance, onSpeechStart, onBargeIn, en
         speechMs += frameMs;
         if (!chunks.length) chunks = preroll.map((c) => new Float32Array(c));
         else chunks.push(frame);
+        if (speechMs > 0 && speechMs - frameMs <= 0) onSpeechStart?.();
         if (speechMs >= 120) {
           speaking = true;
           silenceMs = 0;
-          onSpeechStart?.();
         }
       } else {
         silenceMs = 0;

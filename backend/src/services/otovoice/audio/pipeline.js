@@ -16,9 +16,19 @@ import { normalizeSpokenEmails } from "../speech/emailNormalizer.js";
 import { providerForVoice } from "../providers/tts/index.js";
 import { evaluatePostCallQA } from "../qa/evaluator.js";
 import { generateReplyStream } from "../providers/llm/streaming.js";
-import { getCachedFillerClip } from "../speech/fillerCache.js";
+import { getCachedFillerClip, isStaticSpeakClip, prewarmCommonFillers } from "../speech/fillerCache.js";
 import { detectOptOutPhrase, markContactDnc } from "../campaigns/runner.js";
 import { dispatchCallWebhook } from "../webhooks/dispatcher.js";
+import { canArmSilenceTimer, idleTimeoutMs, MAX_IDLE_CHECKINS } from "./silenceGuard.js";
+import { filterToolsForTurn, needsCalendar, needsKnowledge, needsSheets } from "../speech/turnIntent.js";
+import {
+  appendSheetRow,
+  calendarTokensFromIntegration,
+  formatSheetContext,
+  readSheetRecords,
+  resolveSheetConfig,
+} from "../connectors/googleSheets.js";
+import { checkCalendarAvailability } from "../connectors/googleCalendar.js";
 
 /**
  * Phase 2 FreeSWITCH mod_audio_stream event / PCM contract.
@@ -119,6 +129,13 @@ export function registerOtoVoiceNamespace(io) {
       currentStepIndex: 0,
       silenceTimer: null,
       silenceRepromptCount: 0,
+      callerSpeaking: false,
+      inFlight: false,
+      awaitingPlayback: false,
+      playbackWatchdog: null,
+      starting: false,
+      sheetContext: "",
+      sheetRecords: null,
     };
 
     const ttsOpts = () => {
@@ -136,13 +153,12 @@ export function registerOtoVoiceNamespace(io) {
         apiKey,
         humanize: session.agent?.speechShaping?.enabled !== false,
         signal: session.activeAbortController?.signal,
+        reason: "reply",
       };
     };
     const speakText = (text) => {
       if (session.agent?.speechShaping?.enabled === false) return text;
-      const bookingConfirm = /\b(confirm|email|appointment|booked|tuesday|wednesday|thursday|friday|monday|saturday|sunday)\b/i.test(text || "")
-        && /\b(\d|am|pm|dot com|@)\b/i.test(text || "");
-      const maxSentences = bookingConfirm ? 2 : 1;
+      const maxSentences = Math.min(2, session.agent?.speechShaping?.maxSentences ?? 2);
       return humanizeForSpeech(text, { maxSentences });
     };
     const decryptMaybe = (value) => {
@@ -159,8 +175,8 @@ export function registerOtoVoiceNamespace(io) {
       model: session.integration?.providers?.liveLlm?.model || "openai/gpt-oss-20b",
       apiKey: decryptMaybe(session.integration?.providers?.liveLlm?.encryptedApiKey) || process.env.GROQ_API_KEY || "",
       timeoutMs: 25000,
-      maxTokens: 220,
-      maxSentences: 1,
+      maxTokens: 100,
+      maxSentences: 2,
       reasoningEffort: "low",
       signal: session.activeAbortController?.signal,
     });
@@ -172,9 +188,23 @@ export function registerOtoVoiceNamespace(io) {
       socket.emit("TURN_STATE", { state, ts: Date.now(), ...extra });
     };
 
-    const clampSilenceSeconds = (seconds) => {
-      const s = Number(seconds) || 8;
-      return Math.min(120, Math.max(3, s));
+    const clearPlaybackWatchdog = () => {
+      if (session.playbackWatchdog) {
+        clearTimeout(session.playbackWatchdog);
+        session.playbackWatchdog = null;
+      }
+    };
+
+    const markAwaitingPlayback = () => {
+      session.awaitingPlayback = true;
+      session.speaking = false;
+      clearSilenceTimer();
+      clearPlaybackWatchdog();
+      session.playbackWatchdog = setTimeout(() => {
+        session.awaitingPlayback = false;
+        session.playbackWatchdog = null;
+        resetSilenceTimer();
+      }, 25000);
     };
 
     const clearSilenceTimer = () => {
@@ -186,17 +216,16 @@ export function registerOtoVoiceNamespace(io) {
 
     const resetSilenceTimer = () => {
       clearSilenceTimer();
-      if (!session.agent || session.finalized) return;
+      if (!canArmSilenceTimer(session)) return;
       const shaping = session.agent.speechShaping || {};
-      if (!shaping.silenceRepromptSeconds) return;
-      const intervalMs = clampSilenceSeconds(shaping.silenceRepromptSeconds) * 1000;
+      const intervalMs = idleTimeoutMs(shaping.silenceRepromptSeconds);
       session.silenceTimer = setTimeout(async () => {
-        if (session.speaking || session.finalized) {
+        if (!canArmSilenceTimer(session)) {
           resetSilenceTimer();
           return;
         }
         session.silenceRepromptCount += 1;
-        const maxReprompts = shaping.maxSilenceReprompts ?? 2;
+        const maxReprompts = MAX_IDLE_CHECKINS;
         const repromptText = shaping.silenceRepromptText || "Are you still there?";
         if (session.silenceRepromptCount <= maxReprompts) {
           socket.emit("SILENCE_REPROMPT", {
@@ -205,23 +234,29 @@ export function registerOtoVoiceNamespace(io) {
             ts: Date.now(),
           });
           try {
-            const tts = await synthesizeStream(speakText(repromptText), session.agent.voice || "aura-2-thalia-en", ttsOpts());
+            session.awaitingPlayback = true;
+            const voiceId = session.agent.voice || "aura-2-thalia-en";
+            const cached = await getCachedFillerClip(
+              repromptText,
+              voiceId,
+              (text, voice) => synthesizeStream(text, voice, { ...ttsOpts(), reason: "idle", rawText: true }),
+            );
             socket.emit("TTS_AUDIO", {
-              audioBase64: tts.audioBase64 || "",
-              mimeType: tts.mimeType || "audio/mpeg",
-              useBrowserSpeech: tts.useBrowserSpeech === true,
+              audioBase64: cached.audioBase64 || "",
+              mimeType: cached.mimeType || "audio/mpeg",
+              useBrowserSpeech: !cached.audioBase64,
               text: repromptText,
-              ttsMs: tts.ttsMs ?? 0,
-              voice: session.agent.voice,
-              provider: tts.provider,
-              mock: tts.mock === true,
-              warning: tts.warning || null,
+              ttsMs: cached.ttsMs ?? 0,
+              voice: voiceId,
+              cached: cached.cached === true,
               ts: Date.now(),
             });
+            markAwaitingPlayback();
+            socket.emit("TURN_AUDIO_DONE", { ts: Date.now() });
           } catch (_) {
-            // TTS failure for reprompt is non-fatal
+            session.awaitingPlayback = false;
+            resetSilenceTimer();
           }
-          resetSilenceTimer();
         } else {
           socket.emit("SILENCE_REPROMPT", {
             text: "Thanks for calling, goodbye.",
@@ -236,6 +271,8 @@ export function registerOtoVoiceNamespace(io) {
 
     const clearTurn = () => {
       clearSilenceTimer();
+      clearPlaybackWatchdog();
+      session.awaitingPlayback = false;
       if (session.activeAbortController) {
         try { session.activeAbortController.abort(); } catch (_) {}
         session.activeAbortController = null;
@@ -278,31 +315,51 @@ export function registerOtoVoiceNamespace(io) {
       const greetingAbort = new AbortController();
       session.activeAbortController = greetingAbort;
       session.speaking = true;
+      session.inFlight = true;
+      clearSilenceTimer();
       let tts = null;
       let greetingStreamed = false;
       const greetingStreamId = `${session.sessionId}-greeting`;
+      const greetingVoice = session.agent.voice || "aura-2-thalia-en";
+      prewarmCommonFillers(greetingVoice, (text, voice) => synthesizeStream(text, voice, { ...ttsOpts(), reason: "filler", rawText: true }), "mp3");
       try {
-        tts = await synthesizeStream(greetingText, session.agent.voice || "aura-2-thalia-en", {
-          ...ttsOpts(),
-          signal: greetingAbort.signal,
-          onChunk: (buf, meta) => {
-            if (greetingAbort.signal.aborted || !socket.connected || !buf?.length) return;
-            greetingStreamed = true;
-            socket.emit("TTS_AUDIO_CHUNK", {
-              streamId: greetingStreamId,
-              audioBase64: buf.toString("base64"),
-              mimeType: meta.mimeType || "audio/mpeg",
-              done: false,
-              ttsMs: meta.ttsMs || 0,
-              text: greetingText,
-              voice: session.agent.voice || "aura-2-thalia-en",
-              ts: Date.now(),
-            });
-          },
-        });
-        if (greetingStreamed) {
-          socket.emit("TTS_AUDIO_CHUNK", { streamId: greetingStreamId, done: true, ttsMs: tts?.ttsMs || 0, ts: Date.now() });
-          tts = { ...tts, audioBase64: "", streamed: true };
+        if (isStaticSpeakClip(greetingText, { allowGreeting: true })) {
+          const cached = await getCachedFillerClip(
+            greetingText,
+            greetingVoice,
+            (text, voice) => synthesizeStream(text, voice, { ...ttsOpts(), reason: "greeting", rawText: true, signal: greetingAbort.signal }),
+          );
+          tts = {
+            audioBase64: cached.audioBase64 || "",
+            mimeType: cached.mimeType || "audio/mpeg",
+            ttsMs: cached.ttsMs || 0,
+            cached: cached.cached === true,
+            useBrowserSpeech: !cached.audioBase64,
+          };
+        } else {
+          tts = await synthesizeStream(greetingText, greetingVoice, {
+            ...ttsOpts(),
+            reason: "greeting",
+            signal: greetingAbort.signal,
+            onChunk: (buf, meta) => {
+              if (greetingAbort.signal.aborted || !socket.connected || !buf?.length) return;
+              greetingStreamed = true;
+              socket.emit("TTS_AUDIO_CHUNK", {
+                streamId: greetingStreamId,
+                audioBase64: buf.toString("base64"),
+                mimeType: meta.mimeType || "audio/mpeg",
+                done: false,
+                ttsMs: meta.ttsMs || 0,
+                text: greetingText,
+                voice: greetingVoice,
+                ts: Date.now(),
+              });
+            },
+          });
+          if (greetingStreamed) {
+            socket.emit("TTS_AUDIO_CHUNK", { streamId: greetingStreamId, done: true, ttsMs: tts?.ttsMs || 0, ts: Date.now() });
+            tts = { ...tts, audioBase64: "", streamed: true };
+          }
         }
       } catch {
         tts = greetingAbort.signal.aborted || greetingStreamed
@@ -336,15 +393,23 @@ export function registerOtoVoiceNamespace(io) {
       });
 
       session.speaking = false;
+      session.inFlight = false;
       session.activeAbortController = null;
-      resetSilenceTimer();
       emitState("speaking");
+      if (tts?.streamed || tts?.audioBase64 || tts?.useBrowserSpeech) {
+        markAwaitingPlayback();
+        socket.emit("TURN_AUDIO_DONE", { ts: Date.now() });
+      } else resetSilenceTimer();
 
       ack?.({ ok: true, sessionId: session.sessionId, direction: session.direction });
     }
 
     socket.on("START_SESSION", async ({ agentId, variables = {}, direction = "inbound", callerPhone = "", timezone = "" }, ack) => {
       try {
+        if (session.starting) {
+          return ack?.({ ok: false, error: "session_starting" });
+        }
+        session.starting = true;
         if (!agentId) throw new Error("agentId is required");
         const userId = socket.userId;
 
@@ -382,8 +447,14 @@ export function registerOtoVoiceNamespace(io) {
         session.contactId = mem.contact ? mem.contact._id : null;
         session.currentStepIndex = 0;
         session.silenceRepromptCount = 0;
+        session.callerSpeaking = false;
+        session.inFlight = false;
+        session.awaitingPlayback = false;
+        session.sheetContext = "";
+        session.sheetRecords = null;
 
         if (session.direction === "outbound") {
+          session.starting = false;
           session.ringing = true;
           socket.emit("INCOMING_TEST_CALL", {
             sessionId: session.sessionId,
@@ -401,6 +472,8 @@ export function registerOtoVoiceNamespace(io) {
       } catch (err) {
         socket.emit("SESSION_ERROR", { error: err.message, ts: Date.now() });
         if (ack) ack({ ok: false, error: err.message });
+      } finally {
+        session.starting = false;
       }
     });
 
@@ -426,6 +499,19 @@ export function registerOtoVoiceNamespace(io) {
       ack?.({ ok: true });
     });
 
+    socket.on("SPEECH_START", () => {
+      session.callerSpeaking = true;
+      session.silenceRepromptCount = 0;
+      clearSilenceTimer();
+    });
+
+    socket.on("PLAYBACK_DONE", () => {
+      session.awaitingPlayback = false;
+      session.speaking = false;
+      clearPlaybackWatchdog();
+      if (!session.callerSpeaking && !session.inFlight) resetSilenceTimer();
+    });
+
     socket.on("AUDIO_IN", async ({ audioBase64, mimeType, textOverride, vadSpeaking }) => {
       const turnStart = Date.now();
       try {
@@ -434,7 +520,10 @@ export function registerOtoVoiceNamespace(io) {
           return;
         }
 
-        if (vadSpeaking === true && session.speaking && session.agent?.bargeIn !== false) {
+        session.callerSpeaking = false;
+        clearSilenceTimer();
+
+        if (vadSpeaking === true && (session.speaking || session.awaitingPlayback) && session.agent?.bargeIn !== false) {
           clearTurn();
           session.speaking = false;
           socket.emit("CLEAR_AUDIO", { reason: "barge_in", ts: Date.now() });
@@ -444,6 +533,8 @@ export function registerOtoVoiceNamespace(io) {
         await processTurn({ audioBase64, mimeType, textOverride, turnStart });
       } catch (err) {
         session.speaking = false;
+        session.inFlight = false;
+        session.awaitingPlayback = false;
         session.activeAbortController = null;
         socket.emit("ERROR", { code: "AUDIO_IN_FAILED", error: err.message, ts: Date.now() });
         emitState("listening", { error: err.message });
@@ -454,6 +545,10 @@ export function registerOtoVoiceNamespace(io) {
     async function processTurn({ audioBase64, mimeType, textOverride, turnStart }) {
       clearSilenceTimer();
       session.silenceRepromptCount = 0;
+      session.callerSpeaking = false;
+      session.inFlight = true;
+      session.awaitingPlayback = false;
+      clearPlaybackWatchdog();
       const abortController = new AbortController();
       session.activeAbortController = abortController;
       session.speaking = true;
@@ -486,6 +581,7 @@ export function registerOtoVoiceNamespace(io) {
           ts: Date.now(),
         });
         session.speaking = false;
+        session.inFlight = false;
         session.activeAbortController = null;
         emitState("listening", { error: sttWarning || "I didn't catch that. Try again, or hold to talk." });
         resetSilenceTimer();
@@ -506,7 +602,10 @@ export function registerOtoVoiceNamespace(io) {
 
       let knowledgeContext = "";
       let kbHits = [];
-      if (session.agent.knowledgeBaseIds?.length > 0) {
+      let calendarContext = "";
+      let ragOrToolMs = 0;
+      const ragStart = Date.now();
+      if (session.agent.knowledgeBaseIds?.length > 0 && needsKnowledge(userText)) {
         try {
           kbHits = await retrieveKnowledgeChunks({
             userId: socket.userId,
@@ -528,6 +627,34 @@ export function registerOtoVoiceNamespace(io) {
         }
       }
 
+      if (needsSheets(userText) && (session.agent.tools?.sheets || resolveSheetConfig(session.agent, session.integration).spreadsheetId || resolveSheetConfig(session.agent, session.integration).csvUrl)) {
+        try {
+          if (!session.sheetRecords) {
+            const cfg = resolveSheetConfig(session.agent, session.integration);
+            const sheet = await readSheetRecords({ ...cfg, integration: session.integration });
+            session.sheetRecords = sheet.records || [];
+            session.sheetContext = formatSheetContext(session.sheetRecords);
+          }
+        } catch (_) {
+          // sheet lookup is non-fatal
+        }
+      }
+
+      if (needsCalendar(userText) && session.agent.tools?.calendar !== false) {
+        try {
+          const tokens = calendarTokensFromIntegration(session.integration);
+          if (tokens) {
+            const today = new Date().toISOString().slice(0, 10);
+            const avail = await checkCalendarAvailability({ tokens, date: today, timezone: session.timezone });
+            const slots = (avail.availableSlots || []).slice(0, 6).map((s) => s.start);
+            calendarContext = slots.length ? slots.join("\n") : "No open slots today.";
+          }
+        } catch (_) {
+          // calendar injection is non-fatal
+        }
+      }
+      ragOrToolMs = Date.now() - ragStart;
+
       const vadEndToSttMs = Math.max(0, Date.now() - turnStart - sttMs);
       if (session.callerPhone && detectOptOutPhrase(userText)) {
         markContactDnc({
@@ -547,10 +674,15 @@ export function registerOtoVoiceNamespace(io) {
         callerMemoryText: session.callerMemoryText,
         lastCallSummary: session.lastCallSummary,
         timezone: session.timezone,
+        calendarContext,
+        sheetContext: session.sheetContext || "",
       });
       const renderedSystemPrompt = typeof builtPrompt === "string" ? builtPrompt : (builtPrompt?.systemPrompt || "");
 
-      const availableTools = filterToolsForAgent(session.agent, OTOVOICE_TOOLS, session.currentStepIndex);
+      const availableTools = filterToolsForTurn(
+        filterToolsForAgent(session.agent, OTOVOICE_TOOLS, session.currentStepIndex),
+        userText,
+      );
 
       const llmStart = Date.now();
       let ttsFirstByteMs = 0;
@@ -575,6 +707,7 @@ export function registerOtoVoiceNamespace(io) {
           let chunkStreamed = false;
           const chunkTts = await synthesizeStream(cleanSent, voiceId, {
             ...voiceOpts,
+            reason: "reply",
             onChunk: (buf, meta) => {
               if (abortController.signal.aborted || !socket.connected || !buf?.length) return;
               if (!chunkStreamed) {
@@ -632,7 +765,7 @@ export function registerOtoVoiceNamespace(io) {
         try {
           const filler = pickBackchannel() || pickFillerPhrase(session.agent);
           socket.emit("FILLER_PHRASE", { text: filler, ts: Date.now() });
-          const fillerClip = await getCachedFillerClip(filler, voiceId, (text, voice) => synthesizeStream(text, voice, { ...voiceOpts, rawText: true }));
+          const fillerClip = await getCachedFillerClip(filler, voiceId, (text, voice) => synthesizeStream(text, voice, { ...voiceOpts, rawText: true, reason: "filler" }));
           if (fillerClip?.audioBase64) {
             socket.emit("TTS_AUDIO", { audioBase64: fillerClip.audioBase64, mimeType: fillerClip.mimeType || "audio/mpeg", text: filler, ttsMs: fillerClip.ttsMs || 0, cached: fillerClip.cached, filler: true, ts: Date.now() });
           }
@@ -651,6 +784,7 @@ export function registerOtoVoiceNamespace(io) {
             const toolResult = await executeTool(tcName, tcArgs, {
               testMode: true,
               integrations: session.integration,
+              agent: session.agent,
               synthesizeFn: synthesizeStream,
             });
             socket.emit("TOOL_CALL", {
@@ -720,7 +854,7 @@ export function registerOtoVoiceNamespace(io) {
       if (!toolCalls.length && shouldPlayBackchannel({ replyText: spokenReply })) {
         const reaction = pickBackchannel();
         try {
-          const reactionClip = await getCachedFillerClip(reaction, voiceId, (text, voice) => synthesizeStream(text, voice, { ...voiceOpts, rawText: true }));
+          const reactionClip = await getCachedFillerClip(reaction, voiceId, (text, voice) => synthesizeStream(text, voice, { ...voiceOpts, rawText: true, reason: "filler" }));
           if (reactionClip?.audioBase64) {
             socket.emit("TTS_AUDIO", { audioBase64: reactionClip.audioBase64, mimeType: reactionClip.mimeType || "audio/mpeg", text: reaction, cached: reactionClip.cached, filler: true, ts: Date.now() });
           }
@@ -768,6 +902,7 @@ export function registerOtoVoiceNamespace(io) {
         llmTtftMs,
         ttsMs,
         ttsFirstByteMs,
+        ragOrToolMs,
         totalMs: totalTurnLatencyMs,
         totalTurnLatencyMs,
         ts: new Date(),
@@ -780,14 +915,17 @@ export function registerOtoVoiceNamespace(io) {
       });
 
       session.speaking = false;
+      session.inFlight = false;
       session.activeAbortController = null;
       emitState("listening");
-      resetSilenceTimer();
+      markAwaitingPlayback();
     }
 
     socket.on("BARGE_IN", () => {
       clearTurn();
       session.speaking = false;
+      session.callerSpeaking = true;
+      session.awaitingPlayback = false;
       socket.emit("CLEAR_AUDIO", { reason: "user_barge_in", ts: Date.now() });
       emitState("listening");
     });
@@ -797,6 +935,7 @@ export function registerOtoVoiceNamespace(io) {
       session.finalized = true;
 
       clearSilenceTimer();
+      clearPlaybackWatchdog();
       endSessionGuard();
       clearTurn();
 
@@ -830,6 +969,7 @@ export function registerOtoVoiceNamespace(io) {
             llmTtftMs: avgField("llmTtftMs"),
             ttsMs: avgField("ttsMs"),
             ttsFirstByteMs: avgField("ttsFirstByteMs"),
+            ragOrToolMs: avgField("ragOrToolMs"),
             totalMs: avgField("totalTurnLatencyMs"),
             totalTurnLatencyMs: avgField("totalTurnLatencyMs"),
           },
@@ -854,6 +994,28 @@ export function registerOtoVoiceNamespace(io) {
               qaResult,
             }, { new: true });
             dispatchCallWebhook({ userId: socket.userId, call: updatedCall || call, agent: session.agent }).catch(() => {});
+            try {
+              const cfg = resolveSheetConfig(session.agent, session.integration);
+              if (cfg.appendEnabled && (cfg.spreadsheetId || cfg.csvUrl) && cfg.spreadsheetId) {
+                const vars = { ...(session.agent?.variableDefaults || {}), ...session.variables };
+                await appendSheetRow({
+                  spreadsheetId: cfg.spreadsheetId,
+                  range: cfg.range || "Sheet1",
+                  integration: session.integration,
+                  values: [
+                    new Date().toISOString(),
+                    vars.first_name || vars.name || "",
+                    session.callerPhone || "",
+                    vars.email || "",
+                    analysis.outcome || "",
+                    analysis.summary || "",
+                    vars.booked_time || "",
+                  ],
+                });
+              }
+            } catch (_) {
+              // sheet append is non-fatal
+            }
             if (session.callerPhone) {
               try {
                 await updateCallerMemoryAfterCall({

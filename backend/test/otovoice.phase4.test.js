@@ -43,10 +43,11 @@ import {
 
 describe("OTO Voice Phase 4 — Pro Templates Gallery", () => {
   it("provides all 6 complete US templates and clones cleanly into an agent payload", () => {
-    assert.equal(PRO_AGENT_TEMPLATES.length, 7);
+    assert.equal(PRO_AGENT_TEMPLATES.length, 8);
     const ids = PRO_AGENT_TEMPLATES.map((t) => t.id);
-    assert.equal(ids[0], "professional-outbound-qualifier");
+    assert.equal(ids[0], "pro-receptionist-lead-qualifier");
     for (const expected of [
+      "pro-receptionist-lead-qualifier",
       "professional-outbound-qualifier",
       "inbound-receptionist-scheduler",
       "speed-to-lead-qualifier",

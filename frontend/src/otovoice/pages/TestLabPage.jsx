@@ -116,7 +116,7 @@ export default function TestLabPage() {
   const [elapsed, setElapsed] = useState(0);
   const [ringing, setRinging] = useState(null);
   const [transcript, setTranscript] = useState([]);
-  const [telemetry, setTelemetry] = useState({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, totalMs: 0, toolEvents: [] });
+  const [telemetry, setTelemetry] = useState({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, toolEvents: [] });
   const [turnState, setTurnState] = useState("idle");
   const bargedRef = useRef(false);
   const [heardText, setHeardText] = useState("");
@@ -189,6 +189,7 @@ export default function TestLabPage() {
     if (!next) {
       playingRef.current = false;
       captureRef.current?.setAiSpeaking(false);
+      socketRef.current?.emit("PLAYBACK_DONE");
       resumeListening();
       return;
     }
@@ -221,53 +222,31 @@ export default function TestLabPage() {
 
   const playMp3Stream = useCallback((item, done) => {
     const chunks = item.chunks || [];
-    if (!window.MediaSource || !MediaSource.isTypeSupported("audio/mpeg")) {
-      const playBuffered = () => {
-        if (!item.done) {
-          item.waiters = item.waiters || [];
-          item.waiters.push(playBuffered);
-          return;
-        }
-        const total = chunks.reduce((n, c) => n + c.length, 0);
-        const merged = new Uint8Array(total);
-        let offset = 0;
-        for (const c of chunks) {
-          merged.set(c, offset);
-          offset += c.length;
-        }
-        const blob = new Blob([merged], { type: item.mime || "audio/mpeg" });
-        const audio = new Audio(URL.createObjectURL(blob));
-        audioElRef.current = audio;
-        audio.onended = done;
-        audio.onerror = done;
-        audio.play().catch(done);
-      };
-      playBuffered();
-      return;
-    }
-    const mediaSource = new MediaSource();
-    const audio = new Audio(URL.createObjectURL(mediaSource));
-    audioElRef.current = audio;
-    audio.onended = done;
-    audio.onerror = done;
-    mediaSource.addEventListener("sourceopen", () => {
-      const sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg");
-      let index = 0;
-      const pump = () => {
-        if (sourceBuffer.updating) return;
-        if (index < chunks.length) {
-          sourceBuffer.appendBuffer(chunks[index++]);
-          return;
-        }
-        if (item.done && mediaSource.readyState === "open") {
-          try { mediaSource.endOfStream(); } catch {}
-        }
-      };
-      sourceBuffer.addEventListener("updateend", pump);
-      item.pump = pump;
-      pump();
+    const playBuffered = () => {
+      if (!item.done) {
+        item.waiters = item.waiters || [];
+        item.waiters.push(playBuffered);
+        return;
+      }
+      const total = chunks.reduce((n, c) => n + c.length, 0);
+      if (!total) {
+        done();
+        return;
+      }
+      const merged = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+      const blob = new Blob([merged], { type: item.mime || "audio/mpeg" });
+      const audio = new Audio(URL.createObjectURL(blob));
+      audioElRef.current = audio;
+      audio.onended = done;
+      audio.onerror = done;
       audio.play().catch(done);
-    }, { once: true });
+    };
+    playBuffered();
   }, []);
 
   const enqueuePlayback = useCallback(
@@ -336,7 +315,7 @@ export default function TestLabPage() {
       setFlowState(data.totalSteps ? { stepIndex: data.currentStepIndex || 0, totalSteps: data.totalSteps, stepName: "" } : null);
       setKbHits([]);
       setTranscript(data.firstMessage ? [{ role: "agent", text: data.firstMessage }] : []);
-      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, totalMs: 0, toolEvents: [] });
+      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, toolEvents: [] });
       if (timerRef.current) clearInterval(timerRef.current);
       timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
       const tts = data.tts || {};
@@ -420,6 +399,7 @@ export default function TestLabPage() {
         sttMs: d.sttMs ?? 0,
         llmMs: d.llmMs ?? d.llmTtftMs ?? 0,
         ttsMs: d.ttsMs ?? 0,
+        ragOrToolMs: d.ragOrToolMs ?? 0,
         totalMs: d.totalMs ?? 0,
       };
       setTelemetry((t) => ({ ...t, ...latency, llmTtftMs: d.llmTtftMs ?? t.llmTtftMs }));
@@ -485,6 +465,7 @@ export default function TestLabPage() {
       onSpeechStart: () => {
         setVoiceRecording(true);
         setTurnState("listening");
+        socketRef.current?.emit("SPEECH_START");
       },
       onUtterance: async (blob, meta) => {
         setVoiceRecording(false);
@@ -514,7 +495,7 @@ export default function TestLabPage() {
     const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || variables.timezone || "America/New_York";
     socketRef.current?.emit("START_SESSION", { agentId: getAgentId(selectedAgent), direction: dir, variables: { ...variables, timezone: variables.timezone || browserTz }, callerPhone: callerPhone.trim(), timezone: browserTz });
     setTranscript([]);
-    setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, totalMs: 0, toolEvents: [] });
+      setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, toolEvents: [] });
     setTimeout(() => setStarting(false), 12000);
   };
 
@@ -856,7 +837,7 @@ export default function TestLabPage() {
                         <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
                         {t.latency && (
                           <span className="ov-text-muted ov-mono" style={{ fontSize: 11, margin: "4px 6px 0" }}>
-                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · totalMs {t.latency.totalMs}
+                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs}
                           </span>
                         )}
                       </div>
@@ -873,6 +854,7 @@ export default function TestLabPage() {
                   <Meter label="STT" value={telemetry.sttMs} color="#38bdf8" max={800} />
                   <Meter label="LLM" value={telemetry.llmMs || telemetry.llmTtftMs} color="#a78bfa" max={1600} />
                   <Meter label="TTS" value={telemetry.ttsMs} color="#34d399" max={800} />
+                  <Meter label="RAG / tools" value={telemetry.ragOrToolMs} color="#f59e0b" max={800} />
                   <Meter label="Total" value={totalMs} color="var(--ov-brand-gradient)" max={2500} />
                 </div>
               </Card>

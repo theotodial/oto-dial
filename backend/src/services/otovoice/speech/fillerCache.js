@@ -8,15 +8,26 @@ export const RECOVERY_PHRASE = "Sorry, I missed that—could you say it again?";
 export const COMMON_FILLERS = [
   "Mhm.",
   "Got it.",
+  "Hmm...",
   "Right.",
   "Yeah, totally.",
   "One sec...",
+  "One second...",
   "Just a second...",
   "Let me check that for you...",
   "Let me check that real quick...",
+  "Are you still there?",
   "Hey, are you still there?",
   RECOVERY_PHRASE,
 ];
+
+export function isStaticSpeakClip(text, { allowGreeting = false } = {}) {
+  const spoken = String(text || "").trim();
+  if (!spoken) return false;
+  if (COMMON_FILLERS.includes(spoken)) return true;
+  if (allowGreeting && !/\{\{\w+\}\}/.test(spoken) && spoken.length <= 280) return true;
+  return false;
+}
 
 const memoryCache = new Map();
 
@@ -66,7 +77,7 @@ export async function getCachedFillerClip(text, voice = "aura-2-thalia-en", synt
       // not cached on disk yet
     }
 
-    const result = await synthesizeFn(text, voice);
+    const result = await synthesizeFn(text, voice, { reason: COMMON_FILLERS.includes(String(text || "").trim()) ? "filler" : "greeting" });
     const audioBase64 = result && typeof result === "object" ? result.audioBase64 : result;
     const mimeType = result && typeof result === "object" ? (result.mimeType || "audio/mpeg") : "audio/mpeg";
 

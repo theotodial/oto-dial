@@ -6,6 +6,12 @@ import {
 } from "../connectors/googleCalendar.js";
 import { sendConfirmationEmail } from "../connectors/emailSender.js";
 import { executeTransferCall, executeSendDtmf } from "./telephony.js";
+import {
+  calendarTokensFromIntegration,
+  formatSheetContext,
+  readSheetRecords,
+  resolveSheetConfig,
+} from "../connectors/googleSheets.js";
 
 export function buildCallDateContext(timezone = "America/New_York", now = new Date()) {
   const date = now instanceof Date ? now : new Date(now);
@@ -157,6 +163,19 @@ export const OTOVOICE_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "lookup_sheet_data",
+      description: "Read live pricing, services, hours, open slots, or lead details from the connected Google Sheet.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "What the caller asked about" },
+        },
+      },
+    },
+  },
 ];
 
 export async function executeTool(
@@ -190,9 +209,14 @@ export async function executeTool(
     switch (name) {
       case "check_calendar_availability": {
         if (!testMode && integrations) {
-          const cal = integrations.connectors?.googleCalendar;
-          if (cal?.enabled && cal.credentials) {
-            const result = await checkCalendarAvailability(args);
+          const tokens = calendarTokensFromIntegration(integrations);
+          if (tokens) {
+            const result = await checkCalendarAvailability({
+              tokens,
+              date: args.date || String(args.startDateTime || "").slice(0, 10),
+              timezone: args.timezone || "America/New_York",
+              fetchImpl: context.fetchImpl,
+            });
             return live(result);
           }
         }
@@ -204,9 +228,16 @@ export async function executeTool(
       }
       case "book_calendar_slot": {
         if (!testMode && integrations) {
-          const cal = integrations.connectors?.googleCalendar;
-          if (cal?.enabled && cal.credentials) {
-            const result = await bookCalendarSlot(args);
+          const tokens = calendarTokensFromIntegration(integrations);
+          if (tokens) {
+            const result = await bookCalendarSlot({
+              tokens,
+              name: args.summary || args.name,
+              email: args.attendeeEmail || args.email,
+              datetime: args.startDateTime || args.datetime,
+              timezone: args.timezone || "America/New_York",
+              fetchImpl: context.fetchImpl,
+            });
             return live(result);
           }
         }
@@ -218,9 +249,15 @@ export async function executeTool(
       }
       case "reschedule_calendar_slot": {
         if (!testMode && integrations) {
-          const cal = integrations.connectors?.googleCalendar;
-          if (cal?.enabled && cal.credentials) {
-            const result = await rescheduleCalendarSlot(args);
+          const tokens = calendarTokensFromIntegration(integrations);
+          if (tokens) {
+            const result = await rescheduleCalendarSlot({
+              tokens,
+              eventId: args.eventId,
+              newDatetime: args.newStartDateTime || args.newDatetime,
+              timezone: args.timezone || "America/New_York",
+              fetchImpl: context.fetchImpl,
+            });
             return live(result);
           }
         }
@@ -261,6 +298,26 @@ export async function executeTool(
           testMode: context.testMode,
         });
         return { ...result, tool: name, args, executedAt };
+      }
+      case "lookup_sheet_data": {
+        const cfg = resolveSheetConfig(context.agent, integrations);
+        if (cfg.spreadsheetId || cfg.csvUrl) {
+          const sheet = await readSheetRecords({
+            ...cfg,
+            integration: integrations,
+            fetchImpl: context.fetchImpl,
+          });
+          return live({
+            query: args.query || "",
+            rows: sheet.records.slice(0, 12),
+            context: formatSheetContext(sheet.records),
+            mode: sheet.mode,
+          });
+        }
+        return mock({
+          rows: [],
+          message: "No Google Sheet is connected.",
+        });
       }
       case "send_dtmf": {
         const result = await executeSendDtmf({

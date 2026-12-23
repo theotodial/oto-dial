@@ -134,6 +134,9 @@ export async function synthesizeDeepgram(text, voice, opts = {}) {
   const spoken = String(text || "").replace(/\[\[pause:\d+\]\]/g, "...").trim();
   if (!spoken) throw new Error("deepgram empty text");
 
+  const reason = String(opts.reason || "reply");
+  console.log(`[Deepgram Bill Check] chars=${spoken.length} voice=${model} reason=${reason}`);
+
   const started = Date.now();
   const { fetchImpl, dispatcher } = await getKeepAliveFetch();
   const res = await fetchImpl(`https://api.deepgram.com/v1/speak?${params.toString()}`, {
