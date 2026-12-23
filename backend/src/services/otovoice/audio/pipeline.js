@@ -122,14 +122,15 @@ export function registerOtoVoiceNamespace(io) {
     };
 
     const ttsOpts = () => {
-      const voice = session.agent?.voice || "en-US-JennyNeural";
+      const voice = session.agent?.voice || "aura-2-thalia-en";
       let apiKey = "";
       const enc = session.integration?.providers?.tts?.encryptedApiKey;
       if (enc) {
         try { apiKey = decryptSecret(enc); } catch { apiKey = ""; }
       }
       return {
-        provider: providerForVoice(voice, session.integration?.providers?.tts?.provider || "edge_tts"),
+        provider: providerForVoice(voice, session.integration?.providers?.tts?.provider || "deepgram"),
+        encoding: "mp3",
         rate: session.agent?.speechRate ?? 4,
         pitch: session.agent?.speechPitch ?? 0,
         apiKey,
@@ -204,7 +205,7 @@ export function registerOtoVoiceNamespace(io) {
             ts: Date.now(),
           });
           try {
-            const tts = await synthesizeStream(speakText(repromptText), session.agent.voice || "en-US-JennyNeural", ttsOpts());
+            const tts = await synthesizeStream(speakText(repromptText), session.agent.voice || "aura-2-thalia-en", ttsOpts());
             socket.emit("TTS_AUDIO", {
               audioBase64: tts.audioBase64 || "",
               mimeType: tts.mimeType || "audio/mpeg",
@@ -274,11 +275,39 @@ export function registerOtoVoiceNamespace(io) {
         company_name: session.variables.company_name || session.agent?.variableDefaults?.company_name || session.variables.company || "",
       }));
 
+      const greetingAbort = new AbortController();
+      session.activeAbortController = greetingAbort;
+      session.speaking = true;
       let tts = null;
+      let greetingStreamed = false;
+      const greetingStreamId = `${session.sessionId}-greeting`;
       try {
-        tts = await synthesizeStream(greetingText, session.agent.voice || "en-US-JennyNeural", ttsOpts());
+        tts = await synthesizeStream(greetingText, session.agent.voice || "aura-2-thalia-en", {
+          ...ttsOpts(),
+          signal: greetingAbort.signal,
+          onChunk: (buf, meta) => {
+            if (greetingAbort.signal.aborted || !socket.connected || !buf?.length) return;
+            greetingStreamed = true;
+            socket.emit("TTS_AUDIO_CHUNK", {
+              streamId: greetingStreamId,
+              audioBase64: buf.toString("base64"),
+              mimeType: meta.mimeType || "audio/mpeg",
+              done: false,
+              ttsMs: meta.ttsMs || 0,
+              text: greetingText,
+              voice: session.agent.voice || "aura-2-thalia-en",
+              ts: Date.now(),
+            });
+          },
+        });
+        if (greetingStreamed) {
+          socket.emit("TTS_AUDIO_CHUNK", { streamId: greetingStreamId, done: true, ttsMs: tts?.ttsMs || 0, ts: Date.now() });
+          tts = { ...tts, audioBase64: "", streamed: true };
+        }
       } catch {
-        tts = { audioBase64: "", mimeType: "audio/mpeg", useBrowserSpeech: true, mock: true, warning: "tts_unavailable" };
+        tts = greetingAbort.signal.aborted || greetingStreamed
+          ? { audioBase64: "", mimeType: "audio/mpeg", streamed: greetingStreamed, useBrowserSpeech: false }
+          : { audioBase64: "", mimeType: "audio/mpeg", useBrowserSpeech: true, mock: true, warning: "tts_unavailable" };
       }
 
       session.history.push({ role: "assistant", content: greetingText });
@@ -306,6 +335,8 @@ export function registerOtoVoiceNamespace(io) {
         },
       });
 
+      session.speaking = false;
+      session.activeAbortController = null;
       resetSilenceTimer();
       emitState("speaking");
 
@@ -524,7 +555,7 @@ export function registerOtoVoiceNamespace(io) {
       const llmStart = Date.now();
       let ttsFirstByteMs = 0;
       let streamedAudioEmitted = false;
-      const voiceId = session.agent.voice || "en-US-JennyNeural";
+      const voiceId = session.agent.voice || "aura-2-thalia-en";
       const voiceOpts = ttsOpts();
       const llmMessages = [
         { role: "system", content: renderedSystemPrompt },
@@ -540,9 +571,36 @@ export function registerOtoVoiceNamespace(io) {
           const cleanSent = speakText(sentence);
           if (!cleanSent.trim()) return;
           const t0 = Date.now();
-          const chunkTts = await synthesizeStream(cleanSent, voiceId, voiceOpts);
+          const streamId = `${session.sessionId}-${t0}-${Math.random().toString(16).slice(2)}`;
+          let chunkStreamed = false;
+          const chunkTts = await synthesizeStream(cleanSent, voiceId, {
+            ...voiceOpts,
+            onChunk: (buf, meta) => {
+              if (abortController.signal.aborted || !socket.connected || !buf?.length) return;
+              if (!chunkStreamed) {
+                chunkStreamed = true;
+                streamedAudioEmitted = true;
+                emitState("speaking");
+                if (!ttsFirstByteMs) ttsFirstByteMs = meta.ttsMs || (Date.now() - t0);
+              }
+              socket.emit("TTS_AUDIO_CHUNK", {
+                streamId,
+                audioBase64: buf.toString("base64"),
+                mimeType: meta.mimeType || "audio/mpeg",
+                done: false,
+                ttsMs: meta.ttsMs || (Date.now() - t0),
+                text: cleanSent,
+                voice: voiceId,
+                ts: Date.now(),
+              });
+            },
+          });
           if (abortController.signal.aborted) return;
-          if (!ttsFirstByteMs) ttsFirstByteMs = Date.now() - t0;
+          if (chunkStreamed) {
+            socket.emit("TTS_AUDIO_CHUNK", { streamId, done: true, ttsMs: chunkTts?.ttsMs || ttsFirstByteMs, ts: Date.now() });
+            return;
+          }
+          if (!ttsFirstByteMs) ttsFirstByteMs = chunkTts?.ttsMs || (Date.now() - t0);
           if (chunkTts?.audioBase64 || chunkTts?.useBrowserSpeech) {
             streamedAudioEmitted = true;
             emitState("speaking");
@@ -551,7 +609,7 @@ export function registerOtoVoiceNamespace(io) {
               mimeType: chunkTts.mimeType || "audio/mpeg",
               useBrowserSpeech: chunkTts.useBrowserSpeech === true || !chunkTts.audioBase64,
               text: cleanSent,
-              ttsMs: Date.now() - t0,
+              ttsMs: chunkTts.ttsMs || (Date.now() - t0),
               voice: voiceId,
               streamed: true,
               ts: Date.now(),

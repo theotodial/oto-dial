@@ -10,14 +10,17 @@ export function providerStatus(integration = null) {
   const liveProvider = integration?.providers?.liveLlm?.provider || "groq_gpt_oss_20b";
   const postProvider = integration?.providers?.postCallLlm?.provider || "nvidia_nemotron_3_ultra";
   const sttProvider = integration?.providers?.stt?.provider || "groq_whisper_turbo";
-  const ttsProvider = integration?.providers?.tts?.provider || "edge_tts";
+  const ttsProvider = integration?.providers?.tts?.provider || "deepgram";
+  const warnings = [];
   if (ttsProvider === "google_chirp3_hd" && !process.env.GOOGLE_TTS_API_KEY && !integration?.providers?.tts?.encryptedApiKey) {
     warnings.push("GOOGLE_TTS_API_KEY is not configured — Chirp 3 HD will fall back to Edge TTS.");
   }
   if (ttsProvider === "kokoro_local") {
     warnings.push("Kokoro is optional. If the local Kokoro service is not running, calls fall back to Edge TTS.");
   }
-  const warnings = [];
+  if ((ttsProvider === "deepgram" || ttsProvider === "deepgram_byok") && !process.env.DEEPGRAM_API_KEY && !integration?.providers?.tts?.encryptedApiKey) {
+    warnings.push("DEEPGRAM_API_KEY is not configured — Deepgram Aura-2 will fall back to Edge TTS.");
+  }
   if (liveProvider === "groq_gpt_oss_20b" && !hasGroqEnv && !integration?.providers?.liveLlm?.encryptedApiKey) {
     warnings.push("GROQ_API_KEY is not configured — Live LLM & Whisper STT will run in sandbox/mock mode.");
   }
@@ -34,7 +37,7 @@ export function providerStatus(integration = null) {
     liveLlm: { provider: liveProvider, ready: hasGroqEnv || Boolean(integration?.providers?.liveLlm?.encryptedApiKey) },
     postCallLlm: { provider: postProvider, ready: hasNvidiaEnv || Boolean(integration?.providers?.postCallLlm?.encryptedApiKey) },
     stt: { provider: sttProvider, ready: hasGroqEnv || Boolean(integration?.providers?.stt?.encryptedApiKey) },
-    tts: { provider: ttsProvider, ready: true },
+    tts: { provider: ttsProvider, ready: ttsProvider === "edge_tts" || ttsProvider === "kokoro_local" || Boolean(process.env.DEEPGRAM_API_KEY) || Boolean(integration?.providers?.tts?.encryptedApiKey) || ttsProvider === "google_chirp3_hd" },
     warnings,
   };
 }
@@ -42,7 +45,7 @@ export function providerStatus(integration = null) {
 function keyVarFor(provider) {
   if (provider.startsWith("groq")) return "GROQ_API_KEY";
   if (provider.startsWith("nvidia")) return "NVIDIA_NIM_API_KEY";
-  if (provider === "deepgram_byok") return "DEEPGRAM_API_KEY";
+  if (provider === "deepgram_byok" || provider === "deepgram") return "DEEPGRAM_API_KEY";
   if (provider === "elevenlabs_byok") return "ELEVENLABS_API_KEY";
   if (provider === "google_chirp3_hd") return "GOOGLE_TTS_API_KEY";
   return null;
@@ -57,7 +60,7 @@ export function buildProviderStack(integration = null) {
     liveLlm: "groq_gpt_oss_20b",
     postCallLlm: "nvidia_nemotron_3_ultra",
     stt: "groq_whisper_turbo",
-    tts: "edge_tts",
+    tts: "deepgram",
   };
   const names = {
     liveLlm: "Live LLM",
@@ -69,7 +72,7 @@ export function buildProviderStack(integration = null) {
   const providers = roles.map((role) => {
     const provider = integration?.providers?.[role]?.provider || defaults[role];
     const keyVar = keyVarFor(provider);
-    const noKey = keyNotRequired(provider);
+    const noKey = keyNotRequired(provider) || (role === "tts" && (provider === "deepgram" || provider === "deepgram_byok"));
     const byok = Boolean(integration?.providers?.[role]?.encryptedApiKey);
     const envSet = keyVar ? Boolean(process.env[keyVar]) : false;
     const configured = envSet || byok;

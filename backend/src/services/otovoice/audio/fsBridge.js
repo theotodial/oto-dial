@@ -308,8 +308,8 @@ export function attachOtoVoiceWsServer(httpServer) {
       const shapingBlock = agent.speechShaping?.enabled === false ? "" : `\n\n${buildSpeechShapingInstruction({ maxSentences: agent.speechShaping?.maxSentences ?? 2 })}`;
       conversation.push({ role: "system", content: `${systemPrompt}${shapingBlock}\nThe caller timezone is already known. Do not ask for their timezone unless they mention a different city or refuse the proposed time.` });
 
-      const voice = agent.voice || agent.voiceId || "en-US-JennyNeural";
-      const ttsProvider = providerForVoice(voice, integration?.providers?.tts?.provider || "edge_tts");
+      const voice = agent.voice || agent.voiceId || "aura-2-thalia-en";
+      const ttsProvider = providerForVoice(voice, integration?.providers?.tts?.provider || "deepgram");
       let ttsApiKey = "";
       if (integration?.providers?.tts?.encryptedApiKey) {
         try { ttsApiKey = decryptSecret(integration.providers.tts.encryptedApiKey); } catch { ttsApiKey = ""; }
@@ -317,7 +317,7 @@ export function attachOtoVoiceWsServer(httpServer) {
       const speechRate = agent.speechRate ?? 4;
       const speechPitch = agent.speechPitch ?? 0;
       const speak = (text) => (agent.speechShaping?.enabled === false ? text : humanizeForSpeech(text, { maxSentences: agent.speechShaping?.maxSentences ?? 2 }));
-      const ttsPlay = { voice, rate: speechRate, pitch: speechPitch, provider: ttsProvider, apiKey: ttsApiKey, humanize: agent.speechShaping?.enabled !== false };
+      const ttsPlay = { voice, rate: speechRate, pitch: speechPitch, provider: ttsProvider, apiKey: ttsApiKey, humanize: agent.speechShaping?.enabled !== false, encoding: "linear16", sampleRate: 16000, output: "phone" };
 
       console.log(`[OtoVoice WS] connected callId=${callId} uuid=${uuid} sampleRate=${sampleRate} playbackMethod=uuid_broadcast_wav voice=${voice} provider=${ttsProvider}`);
 
@@ -332,7 +332,7 @@ export function attachOtoVoiceWsServer(httpServer) {
       if (agent.comfortNoise !== false) {
         comfort.start({ db: agent.comfortNoiseDb ?? -38 }).catch(() => {});
       }
-      prewarmCommonFillers(voice, (text, v) => synthesizeStream(text, v, ttsPlay));
+      prewarmCommonFillers(voice, (text, v) => synthesizeStream(text, v, ttsPlay), "wav");
 
 
 

@@ -79,7 +79,8 @@ test('voice catalog is a cached static edge-tts list with many languages', async
   const tts = await import('../src/services/otovoice/providers/tts/index.js');
   const list = tts.getVoiceCatalog();
   assert.ok(list.length >= 50);
-  assert.ok(list.every((v) => v.provider === 'edge_tts' && v.id && (v.label || v.name)));
+  assert.ok(list.some((v) => v.id === 'aura-2-thalia-en' && v.provider === 'deepgram'));
+  assert.ok(list.every((v) => v.id && (v.label || v.name)));
   const langs = new Set(list.map((v) => v.languageName));
   for (const l of ['English', 'Turkish', 'Urdu', 'Hindi', 'Arabic', 'Spanish', 'French', 'German']) assert.ok(langs.has(l), l);
   assert.ok(tts.isKnownVoice('en-GB-RyanNeural'));

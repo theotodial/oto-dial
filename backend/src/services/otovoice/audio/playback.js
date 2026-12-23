@@ -176,13 +176,14 @@ export async function synthesizeToWav(text, {
   provider,
   apiKey,
   humanize,
+  signal,
 } = {}) {
   if (cacheGreetingKey && synthesisCache.has(cacheGreetingKey)) {
     const entry = synthesisCache.get(cacheGreetingKey);
     return { ...entry, cached: true, ttsMs: 0 };
   }
 
-  const res = await synthesizeFn(text, voice, { provider: provider || "edge_tts", rate, pitch, apiKey, humanize });
+  const res = await synthesizeFn(text, voice, { provider: provider || "deepgram", rate, pitch, apiKey, humanize, encoding: "linear16", sampleRate, output: "phone", signal });
   const audioBase64 = res.audioBase64 || res.audio || "";
   const audioBuffer = Buffer.from(audioBase64, "base64");
 
@@ -426,6 +427,7 @@ export function createCallPlaybackQueue({
       provider,
       apiKey,
       humanize,
+      signal,
     });
 
     if (generation !== genAtEnqueue) throw new Error("cleared");

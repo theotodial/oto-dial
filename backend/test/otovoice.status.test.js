@@ -6,6 +6,7 @@ function envSnapshot() {
   return {
     GROQ_API_KEY: process.env.GROQ_API_KEY,
     NVIDIA_NIM_API_KEY: process.env.NVIDIA_NIM_API_KEY,
+    DEEPGRAM_API_KEY: process.env.DEEPGRAM_API_KEY,
   };
 }
 
@@ -20,6 +21,11 @@ function restoreEnv(snapshot) {
   } else {
     process.env.NVIDIA_NIM_API_KEY = snapshot.NVIDIA_NIM_API_KEY;
   }
+  if (snapshot.DEEPGRAM_API_KEY === undefined) {
+    delete process.env.DEEPGRAM_API_KEY;
+  } else {
+    process.env.DEEPGRAM_API_KEY = snapshot.DEEPGRAM_API_KEY;
+  }
 }
 
 test('buildProviderStack defaults live when keys set', () => {
@@ -27,6 +33,7 @@ test('buildProviderStack defaults live when keys set', () => {
   try {
     process.env.GROQ_API_KEY = 'test-groq-secret';
     process.env.NVIDIA_NIM_API_KEY = 'test-nv-secret';
+    process.env.DEEPGRAM_API_KEY = 'test-deepgram-secret';
     const stack = buildProviderStack(null);
     assert.strictEqual(stack.providers.length, 4);
     assert.strictEqual(stack.providers[0].role, 'liveLlm');
@@ -36,7 +43,7 @@ test('buildProviderStack defaults live when keys set', () => {
     assert.strictEqual(stack.providers[0].provider, 'groq_gpt_oss_20b');
     assert.strictEqual(stack.providers[1].provider, 'nvidia_nemotron_3_ultra');
     assert.strictEqual(stack.providers[2].provider, 'groq_whisper_turbo');
-    assert.strictEqual(stack.providers[3].provider, 'edge_tts');
+    assert.strictEqual(stack.providers[3].provider, 'deepgram');
     for (const p of stack.providers) {
       assert.strictEqual(p.status, 'live');
     }

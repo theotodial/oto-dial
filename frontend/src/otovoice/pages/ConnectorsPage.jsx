@@ -21,7 +21,8 @@ const PROVIDER_OPTIONS = {
     { label: "Deepgram (BYOK)", value: "deepgram_byok" },
   ],
   tts: [
-    { label: "Microsoft Edge TTS · free default", value: "edge_tts" },
+    { label: "Deepgram Aura-2 · default", value: "deepgram" },
+    { label: "Microsoft Edge TTS · automatic fallback", value: "edge_tts" },
     { label: "Kokoro-82M · local, optional", value: "kokoro_local" },
     { label: "Google Chirp 3 HD · optional free tier", value: "google_chirp3_hd" },
     { label: "ElevenLabs (BYOK)", value: "elevenlabs_byok" },
@@ -48,7 +49,7 @@ const emptyState = () => ({
     liveLlm: { provider: "groq_gpt_oss_20b", model: "", baseUrl: "", apiKey: "" },
     postCallLlm: { provider: "nvidia_nemotron_3_ultra", apiKey: "" },
     stt: { provider: "groq_whisper_turbo", apiKey: "" },
-    tts: { provider: "edge_tts", apiKey: "" },
+    tts: { provider: "deepgram", apiKey: "" },
   },
 });
 
@@ -258,6 +259,9 @@ export default function ConnectorsPage() {
                       <Field label="API key" help={live?.keyVar && !hasKey ? `Falls back to the server's ${live.keyVar} when empty.` : undefined}>
                         <SecretInput value={p.apiKey} onChange={(v) => set("providers", role, "apiKey", v)} placeholder="Paste your API key" configured={hasKey} />
                       </Field>
+                    )}
+                    {role === "tts" && p.provider === "deepgram" && (
+                      <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>Uses DEEPGRAM_API_KEY on the server, or the key saved here. Default voice is Aura-2 Thalia. If Deepgram is missing or errors, calls fall back to Edge TTS.</div>
                     )}
                     {role === "tts" && p.provider === "google_chirp3_hd" && (
                       <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>Uses GOOGLE_TTS_API_KEY on the server, or the key saved here. The free tier is about 1 million characters a month. Missing key falls back to Edge TTS.</div>

@@ -61,12 +61,15 @@ describe("OTO Voice Phase 5 — human speech", () => {
       assert.equal(catalog.find((v) => v.id === id)?.natural, true);
       assert.equal(isKnownVoice(id), true);
     }
-    assert.equal(catalog[0].natural, true);
+    assert.equal(catalog[0].provider, "deepgram");
+    assert.equal(catalog[0].id, "aura-2-thalia-en");
     assert.equal(isKnownVoice("af_heart"), true);
     assert.equal(isKnownVoice("en-US-Chirp3-HD-Aoede"), true);
+    assert.equal(isKnownVoice("aura-2-thalia-en"), true);
     assert.equal(providerForVoice("af_bella"), "kokoro_local");
     assert.equal(providerForVoice("en-US-Chirp3-HD-Charon"), "google_chirp3_hd");
     assert.equal(providerForVoice("en-US-JennyNeural"), "edge_tts");
+    assert.equal(providerForVoice("aura-2-thalia-en"), "deepgram");
   });
 
   it("clamps rate and pitch to the Edge TTS ranges", () => {

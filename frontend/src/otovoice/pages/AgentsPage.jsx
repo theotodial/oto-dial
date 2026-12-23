@@ -14,6 +14,7 @@ import {
   getVoices,
   previewVoice,
   listKnowledgeBases,
+  migrateAgentsToDeepgram,
 } from '../api';
 import { AgentModeAndFlowSection, AgentPhase3Accordion } from '../components/AgentPhase3Sections';
 import ProTemplatesGallery from '../components/ProTemplatesGallery';
@@ -53,7 +54,7 @@ const initialForm = () => ({
   description: '',
   callType: 'custom',
   language: 'en-US',
-  voice: 'en-US-JennyNeural',
+  voice: 'aura-2-thalia-en',
   speechRate: 4,
   speechPitch: 0,
   firstMessage: '',
@@ -302,7 +303,7 @@ export default function AgentsPage() {
         const vs = Array.isArray(res) ? res : [];
         setVoices(vs);
         if (vs.length > 0) {
-          setForm((prev) => (prev.voice ? prev : { ...prev, voice: vs.some((v) => v.id === 'en-US-JennyNeural') ? 'en-US-JennyNeural' : vs[0].id }));
+          setForm((prev) => (prev.voice ? prev : { ...prev, voice: vs.some((v) => v.id === 'aura-2-thalia-en') ? 'aura-2-thalia-en' : vs[0].id }));
         }
       })
       .catch(() => toast('Failed to load voices', 'error'));
@@ -325,7 +326,7 @@ export default function AgentsPage() {
       description: agent.description ?? '',
       callType: agent.callType ?? 'custom',
       language: agent.language ?? 'en-US',
-      voice: agent.voice ?? 'en-US-JennyNeural',
+      voice: agent.voice ?? 'aura-2-thalia-en',
       speechRate: agent.speechRate ?? 4,
       speechPitch: agent.speechPitch ?? 0,
       firstMessage: agent.firstMessage ?? '',
@@ -528,9 +529,26 @@ export default function AgentsPage() {
         title="Agents that sound human"
         subtitle="Design the personality, voice, knowledge and tools for every AI agent that answers or places your calls."
         actions={
-          <button type="button" className="ov-btn-primary ov-btn-lg" onClick={newAgent}>
-            <Plus /> New agent
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="ov-btn-secondary ov-btn-lg"
+              onClick={async () => {
+                try {
+                  const res = await migrateAgentsToDeepgram();
+                  toast(`Switched ${res.updated || 0} agents to Deepgram Aura-2`, 'success');
+                  loadAgents();
+                } catch (e) {
+                  toast(errMsg(e, 'Could not switch agents to Deepgram'), 'error');
+                }
+              }}
+            >
+              Use Aura-2 voices
+            </button>
+            <button type="button" className="ov-btn-primary ov-btn-lg" onClick={newAgent}>
+              <Plus /> New agent
+            </button>
+          </div>
         }
       >
         <div className="flex flex-wrap gap-2" style={{ marginTop: 16 }}>
@@ -551,7 +569,7 @@ export default function AgentsPage() {
             description: tpl.description || tpl.summary || '',
             callType: tpl.callType || 'outbound',
             language: tpl.language || 'en-US',
-            voice: tpl.voice || 'en-US-JennyNeural',
+            voice: tpl.voice || 'aura-2-thalia-en',
             speechRate: tpl.speechRate ?? 4,
             speechPitch: tpl.speechPitch ?? 0,
             firstMessage: tpl.firstMessage || '',

@@ -23,7 +23,7 @@ import {
   sumBilledMinutes,
 } from '../services/otovoice/providers/index.js';
 import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry.js';
-import { getVoiceCatalog, isKnownVoice, synthesizeStream } from '../services/otovoice/providers/tts/index.js';
+import { getVoiceCatalog, isKnownVoice, synthesizeStream, mapVoiceToDeepgram } from '../services/otovoice/providers/tts/index.js';
 import PhoneNumber from '../models/PhoneNumber.js';
 
 import otovoicePhase3Routes from './otovoicePhase3Routes.js';
@@ -200,7 +200,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
 router.post('/agents', asyncHandler(async (req, res) => {
   const result = normalizeAgentInput(req.body);
   if (result.error) return res.status(400).json({ error: result.error });
-  const agent = await OtoVoiceAgent.create({ ...result.data, userId: req.userId });
+  const agent = await OtoVoiceAgent.create({ ...result.data, voice: result.data.voice || 'aura-2-thalia-en', userId: req.userId });
   res.status(201).json(serializeAgent(agent));
 }));
 
@@ -214,6 +214,25 @@ router.put('/agents/:id', asyncHandler(async (req, res) => {
   );
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
   res.json(serializeAgent(agent));
+}));
+
+router.post('/agents/migrate-deepgram', asyncHandler(async (req, res) => {
+  const agents = await OtoVoiceAgent.find({ userId: req.userId });
+  let updated = 0;
+  for (const agent of agents) {
+    const mapped = mapVoiceToDeepgram(agent.voice) || 'aura-2-thalia-en';
+    if (agent.voice !== mapped) {
+      agent.voice = mapped;
+      await agent.save();
+      updated += 1;
+    }
+  }
+  await OtoVoiceIntegration.findOneAndUpdate(
+    { userId: req.userId },
+    { $set: { 'providers.tts.provider': 'deepgram', 'providers.tts.voice': 'aura-2-thalia-en' } },
+    { upsert: true }
+  );
+  res.json({ ok: true, updated, voice: 'aura-2-thalia-en', provider: 'deepgram' });
 }));
 
 router.post('/agents/:id/duplicate', asyncHandler(async (req, res) => {
@@ -530,15 +549,16 @@ router.post('/voices/preview', asyncHandler(async (req, res) => {
   if (integration?.providers?.tts?.encryptedApiKey) {
     try { apiKey = decryptSecret(integration.providers.tts.encryptedApiKey); } catch { apiKey = ''; }
   }
-  const chosen = voice || 'en-US-JennyNeural';
+  const chosen = voice || 'aura-2-thalia-en';
   const result = await synthesizeStream(
     String(text || 'Hi, this is your OTO Voice agent. I can help you book a time that works.').slice(0, 280),
     chosen,
     {
-      provider: provider || integration?.providers?.tts?.provider || 'edge_tts',
+      provider: provider || integration?.providers?.tts?.provider || 'deepgram',
       rate: rate ?? 4,
       pitch: pitch ?? 0,
       apiKey,
+      encoding: 'mp3',
     }
   );
   res.json({

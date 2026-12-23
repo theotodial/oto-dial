@@ -47,8 +47,8 @@ const OtoVoiceIntegrationSchema = new Schema(
         encryptedApiKey: { type: String, default: "" },
       },
       tts: {
-        provider: { type: String, default: "edge_tts" },
-        voice: { type: String, default: "en-US-AriaNeural" },
+        provider: { type: String, default: "deepgram" },
+        voice: { type: String, default: "aura-2-thalia-en" },
         encryptedApiKey: { type: String, default: "" },
       },
     },

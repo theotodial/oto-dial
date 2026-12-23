@@ -3,8 +3,24 @@ import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { prepareTextForTts } from '../../speech/shaping.js';
+import {
+  DEEPGRAM_AURA_VOICES,
+  DEFAULT_DEEPGRAM_VOICE,
+  DEEPGRAM_FALLBACK_WARNING,
+  deepgramApiKey,
+  isDeepgramVoice,
+  mapVoiceToDeepgram,
+  shouldPreferDeepgram,
+  synthesizeDeepgram,
+  resetDeepgramKeepAlive,
+  isTransientDeepgramError,
+  isCallerAbort,
+} from './deepgram.js';
+
+export { DEFAULT_DEEPGRAM_VOICE, mapVoiceToDeepgram };
 
 export const VOICE_CATALOG = [
+  ...DEEPGRAM_AURA_VOICES,
   { id: 'en-US-AriaNeural', name: 'Aria', label: 'Aria (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Female', accent: 'United States', provider: 'edge_tts', natural: true },
   { id: 'en-US-GuyNeural', name: 'Guy', label: 'Guy (US, Male)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Male', accent: 'United States', provider: 'edge_tts', natural: true },
   { id: 'en-US-JennyNeural', name: 'Jenny', label: 'Jenny (US, Female)', lang: 'en-US', language: 'en-US', languageName: 'Natural phone voices', gender: 'Female', accent: 'United States', provider: 'edge_tts', natural: true },
@@ -81,7 +97,7 @@ const VOICE_IDS = new Set(VOICE_CATALOG.map((v) => v.id));
 const VOICE_BY_ID = new Map(VOICE_CATALOG.map((v) => [v.id, v]));
 
 export function getVoiceCatalog() {
-  const rank = (v) => (v.natural ? 0 : v.provider === 'kokoro_local' ? 1 : v.provider === 'google_chirp3_hd' ? 2 : 3);
+  const rank = (v) => (v.provider === 'deepgram' ? 0 : v.natural ? 1 : v.provider === 'kokoro_local' ? 2 : v.provider === 'google_chirp3_hd' ? 3 : 4);
   return [...VOICE_CATALOG].sort((a, b) => rank(a) - rank(b));
 }
 
@@ -134,18 +150,20 @@ export function formatEdgePitch(hz) {
   return `${n >= 0 ? '+' : ''}${n}Hz`;
 }
 
-export function providerForVoice(voice, fallback = 'edge_tts') {
+export function providerForVoice(voice, fallback = 'deepgram') {
   const entry = VOICE_BY_ID.get(voice);
   if (entry?.provider) return entry.provider;
+  if (isDeepgramVoice(voice)) return 'deepgram';
   if (String(voice || '').includes('Chirp3-HD')) return 'google_chirp3_hd';
   if (/^(af|am|bf|bm)_/.test(String(voice || ''))) return 'kokoro_local';
-  return fallback || 'edge_tts';
+  return fallback || 'deepgram';
 }
 
 export function defaultVoiceForProvider(provider) {
   if (provider === 'kokoro_local') return 'af_heart';
   if (provider === 'google_chirp3_hd') return 'en-US-Chirp3-HD-Aoede';
-  return 'en-US-JennyNeural';
+  if (provider === 'edge_tts') return 'en-US-JennyNeural';
+  return DEFAULT_DEEPGRAM_VOICE;
 }
 
 async function _spawnPython(args, stdinText, signal) {
@@ -239,27 +257,40 @@ async function _chirpTts(text, voice, opts = {}) {
   return Buffer.from(json.audioContent, 'base64');
 }
 
-export async function synthesizeStream(text, voice = 'en-US-AriaNeural', opts = {}) {
+export async function synthesizeStream(text, voice = DEFAULT_DEEPGRAM_VOICE, opts = {}) {
   const start = Date.now();
-  const chosenVoice = voice || defaultVoiceForProvider(opts.provider);
-  const provider = opts.provider && opts.provider !== 'edge_tts' && !VOICE_BY_ID.get(chosenVoice)
-    ? opts.provider
-    : providerForVoice(chosenVoice, opts.provider || 'edge_tts');
+  const requestedVoice = voice || defaultVoiceForProvider(opts.provider);
+  const preferDeepgram = shouldPreferDeepgram(opts) && (Boolean(deepgramApiKey(opts)) || isDeepgramVoice(requestedVoice));
+  const mappedDeepgramVoice = preferDeepgram ? mapVoiceToDeepgram(requestedVoice) : null;
+  const chosenVoice = mappedDeepgramVoice || requestedVoice;
+  let provider = mappedDeepgramVoice
+    ? 'deepgram'
+    : (opts.provider && opts.provider !== 'edge_tts' && opts.provider !== 'deepgram' && !VOICE_BY_ID.get(requestedVoice)
+      ? opts.provider
+      : providerForVoice(requestedVoice, opts.provider || 'deepgram'));
+  if (opts.provider === 'edge_tts' && !deepgramApiKey(opts) && !isDeepgramVoice(requestedVoice)) provider = 'edge_tts';
+  let activeVoice = chosenVoice;
   const spoken = opts.rawText ? String(text || '') : prepareTextForTts(text, { humanize: opts.humanize !== false, maxSentences: opts.maxSentences });
   let mock = false;
   let warning = '';
   let audioBase64 = null;
   let mimeType = 'audio/mpeg';
   let useBrowserSpeech = false;
+  let ttsMs = 0;
 
   const edgeFallback = async (reason) => {
     try {
-      const audio = await _edgeTts(spoken, chosenVoice.startsWith('en-') && chosenVoice.includes('Neural') ? chosenVoice : 'en-US-JennyNeural', opts);
+      const edgeVoice = requestedVoice.startsWith('en-') && requestedVoice.includes('Neural') ? requestedVoice : 'en-US-JennyNeural';
+      const audio = await _edgeTts(spoken, edgeVoice, opts);
       audioBase64 = audio.toString('base64');
       if (audio.subarray(0, 4).toString('ascii') === 'RIFF') mimeType = 'audio/wav';
       mock = false;
       warning = reason;
+      provider = 'edge_tts';
+      activeVoice = edgeVoice;
+      ttsMs = Date.now() - start;
     } catch (err) {
+      if (opts.signal?.aborted || /aborted/i.test(err?.message || '')) throw err;
       mock = true;
       warning = `${reason} Edge fallback failed (${err.message}).`;
       useBrowserSpeech = true;
@@ -267,7 +298,41 @@ export async function synthesizeStream(text, voice = 'en-US-AriaNeural', opts = 
   };
 
   try {
-    if (provider === 'edge_tts') {
+    if (provider === 'deepgram') {
+      let chunkDelivered = false;
+      const deepgramOpts = {
+        ...opts,
+        onChunk: typeof opts.onChunk === 'function'
+          ? (buf, meta) => {
+              chunkDelivered = true;
+              opts.onChunk(buf, meta);
+            }
+          : undefined,
+      };
+      try {
+        let result;
+        try {
+          result = await synthesizeDeepgram(spoken, chosenVoice, deepgramOpts);
+        } catch (err) {
+          if (isCallerAbort(err, opts.signal)) throw err;
+          if (!chunkDelivered && isTransientDeepgramError(err)) {
+            resetDeepgramKeepAlive();
+            result = await synthesizeDeepgram(spoken, chosenVoice, deepgramOpts);
+          } else {
+            throw err;
+          }
+        }
+        audioBase64 = result.audio.toString('base64');
+        mimeType = result.mimeType;
+        ttsMs = result.ttsMs;
+        mock = false;
+      } catch (err) {
+        if (isCallerAbort(err, opts.signal)) throw err;
+        if (chunkDelivered) throw err;
+        console.warn(DEEPGRAM_FALLBACK_WARNING, err?.message || err);
+        await edgeFallback(DEEPGRAM_FALLBACK_WARNING);
+      }
+    } else if (provider === 'edge_tts') {
       try {
         const audio = await _edgeTts(spoken, chosenVoice, opts);
         audioBase64 = audio.toString('base64');
@@ -322,10 +387,11 @@ export async function synthesizeStream(text, voice = 'en-US-AriaNeural', opts = 
       useBrowserSpeech = true;
     }
   } catch (err) {
+    if (isCallerAbort(err, opts.signal)) throw err;
     mock = true;
     warning = `TTS error: ${err.message}. Browser fallback.`;
     useBrowserSpeech = true;
   }
 
-  return { audioBase64, mimeType, useBrowserSpeech, provider, voice: chosenVoice, spokenText: spoken.replace(/\[\[pause:\d+\]\]/g, '').replace(/\s{2,}/g, ' ').trim(), ttsMs: Date.now() - start, mock, warning };
+  return { audioBase64, mimeType, useBrowserSpeech, provider, voice: activeVoice, spokenText: spoken.replace(/\[\[pause:\d+\]\]/g, '').replace(/\s{2,}/g, ' ').trim(), ttsMs: ttsMs || (Date.now() - start), mock, warning };
 }

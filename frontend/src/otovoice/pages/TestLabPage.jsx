@@ -208,12 +208,67 @@ export default function TestLabPage() {
       window.speechSynthesis.speak(utt);
       return;
     }
+    if (next.kind === "stream") {
+      playMp3Stream(next, done);
+      return;
+    }
     const audio = new Audio(`data:${next.mime || "audio/mpeg"};base64,${next.base64}`);
     audioElRef.current = audio;
     audio.onended = done;
     audio.onerror = done;
     audio.play().catch(done);
   }, [resumeListening]);
+
+  const playMp3Stream = useCallback((item, done) => {
+    const chunks = item.chunks || [];
+    if (!window.MediaSource || !MediaSource.isTypeSupported("audio/mpeg")) {
+      const playBuffered = () => {
+        if (!item.done) {
+          item.waiters = item.waiters || [];
+          item.waiters.push(playBuffered);
+          return;
+        }
+        const total = chunks.reduce((n, c) => n + c.length, 0);
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) {
+          merged.set(c, offset);
+          offset += c.length;
+        }
+        const blob = new Blob([merged], { type: item.mime || "audio/mpeg" });
+        const audio = new Audio(URL.createObjectURL(blob));
+        audioElRef.current = audio;
+        audio.onended = done;
+        audio.onerror = done;
+        audio.play().catch(done);
+      };
+      playBuffered();
+      return;
+    }
+    const mediaSource = new MediaSource();
+    const audio = new Audio(URL.createObjectURL(mediaSource));
+    audioElRef.current = audio;
+    audio.onended = done;
+    audio.onerror = done;
+    mediaSource.addEventListener("sourceopen", () => {
+      const sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg");
+      let index = 0;
+      const pump = () => {
+        if (sourceBuffer.updating) return;
+        if (index < chunks.length) {
+          sourceBuffer.appendBuffer(chunks[index++]);
+          return;
+        }
+        if (item.done && mediaSource.readyState === "open") {
+          try { mediaSource.endOfStream(); } catch {}
+        }
+      };
+      sourceBuffer.addEventListener("updateend", pump);
+      item.pump = pump;
+      pump();
+      audio.play().catch(done);
+    }, { once: true });
+  }, []);
 
   const enqueuePlayback = useCallback(
     (item) => {
@@ -286,7 +341,9 @@ export default function TestLabPage() {
       timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
       const tts = data.tts || {};
       captureRef.current?.start().catch((err) => setVoiceError("Microphone unavailable: " + err.message));
-      if (tts.useBrowserSpeech && data.firstMessage) speakText(data.firstMessage);
+      if (tts.streamed) {
+        setTelemetry((t) => ({ ...t, ttsMs: tts.ttsMs || t.ttsMs }));
+      } else if (tts.useBrowserSpeech && data.firstMessage) speakText(data.firstMessage);
       else if (tts.audioBase64) playAudioBase64(tts.audioBase64, tts.mimeType || "audio/mpeg");
       else if (data.firstMessage) speakText(data.firstMessage);
       else resumeListening();
@@ -333,6 +390,30 @@ export default function TestLabPage() {
       if (d.useBrowserSpeech && d.text) speakText(d.text);
       else if (d.audioBase64) playAudioBase64(d.audioBase64, d.mimeType || "audio/mp3");
       setTelemetry((t) => ({ ...t, ttsMs: d.ttsMs ?? t.ttsMs }));
+    });
+    const streams = new Map();
+    socket.on("TTS_AUDIO_CHUNK", (d) => {
+      if (bargedRef.current || !d?.streamId) return;
+      let stream = streams.get(d.streamId);
+      if (!stream) {
+        stream = { kind: "stream", mime: d.mimeType || "audio/mpeg", chunks: [], done: false, waiters: [] };
+        streams.set(d.streamId, stream);
+        enqueuePlayback(stream);
+      }
+      if (d.audioBase64) {
+        const binary = atob(d.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        stream.chunks.push(bytes);
+        stream.pump?.();
+      }
+      if (d.done) {
+        stream.done = true;
+        stream.pump?.();
+        (stream.waiters || []).splice(0).forEach((fn) => fn());
+        streams.delete(d.streamId);
+      }
+      if (d.ttsMs) setTelemetry((t) => ({ ...t, ttsMs: d.ttsMs }));
     });
     socket.on("LATENCY", (d) => {
       const latency = {
@@ -381,7 +462,7 @@ export default function TestLabPage() {
       stopAudio();
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [playAudioBase64, speakText, stopAudio, resumeListening]);
+  }, [playAudioBase64, speakText, stopAudio, resumeListening, enqueuePlayback]);
 
   useEffect(() => {
     handsFreeRef.current = handsFree;
@@ -569,7 +650,7 @@ export default function TestLabPage() {
         eyebrow="Test Lab"
         eyebrowIcon={FlaskConical}
         title="Talk to your AI agents before customers do"
-        subtitle="Browser voice tests run the real speech, LLM and voice pipeline, show up in Call Logs and are always free. edge-tts stays the $0 default. For the warmest free test voice, use en-US-JennyNeural or en-US-AriaNeural at +4% rate."
+        subtitle="Browser voice tests run the real speech, LLM and voice pipeline, show up in Call Logs and are always free. Deepgram Aura-2 Thalia is the default voice. Edge TTS stays available as the automatic fallback."
       />
 
       <div className="ov-card" style={{ padding: 16 }}>

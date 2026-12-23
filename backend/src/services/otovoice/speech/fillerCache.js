@@ -24,38 +24,44 @@ export function getCacheDir() {
   return process.env.OTOVOICE_FILLER_CACHE_DIR || path.join(os.tmpdir(), "otovoice-filler-cache");
 }
 
-function makeKey(voice, text) {
-  return crypto.createHash("sha1").update(`${voice}|${text}`).digest("hex");
+function makeKey(voice, text, format = "mp3") {
+  return crypto.createHash("sha1").update(`${voice}|${format}|${text}`).digest("hex");
 }
 
-export async function getCachedFillerClip(text, voice = "en-US-AriaNeural", synthesizeFn = synthesizeStream) {
+function cacheHit(entry, start) {
+  return {
+    audioBase64: entry.audioBase64,
+    mimeType: entry.mimeType || "audio/mpeg",
+    cached: true,
+    ttsMs: Date.now() - start,
+  };
+}
+
+export async function getCachedFillerClip(text, voice = "aura-2-thalia-en", synthesizeFn = synthesizeStream, format = "mp3") {
   const start = Date.now();
-  const key = makeKey(voice, text);
+  const key = makeKey(voice, text, format);
 
   if (memoryCache.has(key)) {
-    return {
-      audioBase64: memoryCache.get(key),
-      mimeType: "audio/mpeg",
-      cached: true,
-      ttsMs: Date.now() - start,
-    };
+    return cacheHit(memoryCache.get(key), start);
   }
 
   try {
     const cacheDir = getCacheDir();
     await fs.mkdir(cacheDir, { recursive: true }).catch(() => {});
-    const filePath = path.join(cacheDir, `${key}.mp3`);
+    const filePath = path.join(cacheDir, `${key}.audio`);
+    const mimePath = path.join(cacheDir, `${key}.mime`);
 
     try {
       const buf = await fs.readFile(filePath);
-      const audioBase64 = buf.toString("base64");
-      memoryCache.set(key, audioBase64);
-      return {
-        audioBase64,
-        mimeType: "audio/mpeg",
-        cached: true,
-        ttsMs: Date.now() - start,
-      };
+      let mimeType = format === "wav" || format === "linear16" ? "audio/wav" : "audio/mpeg";
+      try {
+        mimeType = String(await fs.readFile(mimePath, "utf8")).trim() || mimeType;
+      } catch {
+        // older cache files have no mime sidecar
+      }
+      const entry = { audioBase64: buf.toString("base64"), mimeType };
+      memoryCache.set(key, entry);
+      return cacheHit(entry, start);
     } catch {
       // not cached on disk yet
     }
@@ -66,7 +72,8 @@ export async function getCachedFillerClip(text, voice = "en-US-AriaNeural", synt
 
     if (audioBase64) {
       await fs.writeFile(filePath, Buffer.from(audioBase64, "base64")).catch(() => {});
-      memoryCache.set(key, audioBase64);
+      await fs.writeFile(mimePath, mimeType).catch(() => {});
+      memoryCache.set(key, { audioBase64, mimeType });
       return {
         audioBase64,
         mimeType,
@@ -81,11 +88,11 @@ export async function getCachedFillerClip(text, voice = "en-US-AriaNeural", synt
   }
 }
 
-export function prewarmCommonFillers(voice = "en-US-AriaNeural", synthesizeFn = synthesizeStream) {
+export function prewarmCommonFillers(voice = "aura-2-thalia-en", synthesizeFn = synthesizeStream, format = "mp3") {
   (async () => {
     for (const text of COMMON_FILLERS) {
       try {
-        await getCachedFillerClip(text, voice, synthesizeFn);
+        await getCachedFillerClip(text, voice, synthesizeFn, format);
       } catch {
         // ignore prewarm failures
       }

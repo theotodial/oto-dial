@@ -14,7 +14,7 @@ const OtoVoiceAgentSchema = new Schema(
       default: "appointment_setter",
     },
     firstMessage: { type: String, default: "" },
-    voice: { type: String, default: "en-US-JennyNeural" },
+    voice: { type: String, default: "aura-2-thalia-en" },
     speechRate: { type: Number, default: 4 },
     speechPitch: { type: Number, default: 0 },
     systemPrompt: { type: String, default: "" },

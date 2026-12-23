@@ -100,6 +100,11 @@ export async function getProviderStatus() {
   return { ...obj, providers: asArray(obj.providers) };
 }
 
+export async function migrateAgentsToDeepgram() {
+  const { data } = await axiosInstance.post(`${BASE}/agents/migrate-deepgram`);
+  return asObject(data);
+}
+
 export async function duplicateAgent(id) {
   const { data } = await axiosInstance.post(`${BASE}/agents/${id}/duplicate`);
   return asObject(data);

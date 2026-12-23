@@ -89,7 +89,7 @@ describe("OTO Voice browser simulation turn", () => {
     const reply = humanizeForSpeech(llm.text || sentences.join(" "), { maxSentences: 2 });
     assert.ok(reply.length > 0);
 
-    const tts = await synthesizeStream(reply, "en-US-JennyNeural", { rate: 4, pitch: 0 });
+    const tts = await synthesizeStream(reply, "aura-2-thalia-en", { rate: 4, pitch: 0, provider: "deepgram" });
     assert.ok(tts.audioBase64 && tts.audioBase64.length > 100, tts.warning || "TTS returned no audio");
     const audio = Buffer.from(tts.audioBase64, "base64");
     assert.ok(audio.length > 500);

@@ -7,7 +7,7 @@ export const PROFESSIONAL_OUTBOUND_TEMPLATE = {
   description: "Battle-tested outbound qualifier. Edit the business variables, greeting, questions, objections, voice, and rules before saving.",
   callType: "outbound",
   language: "en-US",
-  voice: "en-US-JennyNeural",
+  voice: "aura-2-thalia-en",
   speechRate: 4,
   speechPitch: 0,
   mode: "conversation_flow",
