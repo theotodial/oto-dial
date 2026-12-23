@@ -215,6 +215,16 @@ export default function TestLabPage() {
         const micStopToAudioStartMs = Date.now() - micStopAtRef.current;
         micStopAtRef.current = 0;
         setTelemetry((t) => ({ ...t, micStopToAudioStartMs }));
+        setTranscript((prev) => {
+          const next = [...prev];
+          for (let i = next.length - 1; i >= 0; i--) {
+            if (next[i].role === "agent") {
+              next[i] = { ...next[i], latency: { ...(next[i].latency || {}), micStopToAudioStartMs } };
+              break;
+            }
+          }
+          return next;
+        });
       },
       onQueueEmpty: () => {
         captureRef.current?.setAiSpeaking(false);
@@ -364,7 +374,7 @@ export default function TestLabPage() {
         totalMs: d.totalMs ?? 0,
         micStopToAudioStartMs: d.micStopToAudioStartMs ?? 0,
       };
-      setTelemetry((t) => ({ ...t, ...latency, llmTtftMs: d.llmTtftMs ?? t.llmTtftMs }));
+      setTelemetry((t) => ({ ...t, ...latency, llmTtftMs: d.llmTtftMs ?? t.llmTtftMs, micStopToAudioStartMs: t.micStopToAudioStartMs || latency.micStopToAudioStartMs || 0 }));
       setTranscript((prev) => {
         const next = [...prev];
         for (let i = next.length - 1; i >= 0; i--) {
@@ -819,7 +829,7 @@ export default function TestLabPage() {
                         <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
                         {t.latency && (
                           <span className="ov-text-muted ov-mono" style={{ fontSize: 11, margin: "4px 6px 0" }}>
-                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs} · micStopToAudioStartMs {t.latency.micStopToAudioStartMs ?? telemetry.micStopToAudioStartMs ?? 0}
+                            sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs} · micStopToAudioStartMs {t.latency.micStopToAudioStartMs || telemetry.micStopToAudioStartMs || 0}
                           </span>
                         )}
                       </div>
