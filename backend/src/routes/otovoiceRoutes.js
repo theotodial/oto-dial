@@ -1,4 +1,5 @@
 import express from 'express';
+import { engineHealth, ENGINE_WS_PATH } from '../services/otovoice/engine/engineProxy.js';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { buildGoogleAuthUrl, exchangeCodeForTokens, getGoogleRedirectUri } from '../services/otovoice/connectors/googleCalendar.js';
@@ -188,6 +189,11 @@ router.get('/status', asyncHandler(async (req, res) => {
 }));
 
 // Static in-memory edge-tts catalog; allow private browser caching so it is not refetched constantly.
+router.get('/engine/status', asyncHandler(async (_req, res) => {
+  const h = await engineHealth();
+  res.json({ enabled: h.enabled, healthy: h.healthy, wsPath: ENGINE_WS_PATH });
+}));
+
 router.get('/voices', (_req, res) => {
   res.set('Cache-Control', 'private, max-age=3600');
   res.json(getVoiceCatalog());

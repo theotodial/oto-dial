@@ -144,6 +144,7 @@ import { triggerOutboundCallHandler } from "./src/routes/otovoiceWebhooksAndTemp
 import { startCampaignScheduler } from "./src/services/otovoice/campaigns/runner.js";
 import { attachOtoVoiceWsServer } from "./src/services/otovoice/audio/fsBridge.js";
 import { registerOtoVoiceNamespace } from "./src/services/otovoice/audio/pipeline.js";
+import { attachOtoVoiceEngineProxy } from "./src/services/otovoice/engine/engineProxy.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
@@ -173,6 +174,7 @@ startGa4ReconciliationWorker();
 registerUserSmsNamespace(io);
 registerOtoVoiceNamespace(io);
 attachOtoVoiceWsServer(server);
+attachOtoVoiceEngineProxy(server);
 if (process.env.OTOVOICE_CAMPAIGN_SCHEDULER !== "false") startCampaignScheduler();
 registerPerformanceTelemetryIo(io);
 startPerformanceTelemetryService();

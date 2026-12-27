@@ -29,17 +29,18 @@ function _sandboxReply(messages, tools = []) {
     });
   }
 
-  let text = "I'm running in sandbox mode because no LLM API key was configured. ";
-  if (wantsCalendar) text += "I can help you check availability and book a slot. Shall I proceed with a tentative booking for tomorrow?";
-  else if (wantsEmail) text += "I can draft and send an email confirmation for you. Would you like me to send it now?";
-  else text += "How can I assist you today?";
+  // Stays in character: never mention sandbox/mock/keys to the caller (warning field carries the reason).
+  let text;
+  if (wantsCalendar) text = "Sure, let me check what times we've got open.";
+  else if (wantsEmail) text = "Got it, I'll make sure that confirmation goes out.";
+  else text = "Sorry, you cut out for a sec, could you say that again?";
 
   return { text, toolCalls };
 }
 
 async function _httpJson(url, headers, body) {
   const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text().slice(0, 200)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
   return res.json();
 }
 
@@ -78,7 +79,10 @@ export async function generateReply(messages, tools = [], opts = {}) {
 
     const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
     const body = { model, messages, temperature: opts.temperature ?? 0.6, stream: false, max_tokens: opts.maxTokens ?? 120 };
-    if (provider === 'groq_gpt_oss_20b') body.reasoning_effort = opts.reasoningEffort || 'low';
+    if (provider === 'groq_gpt_oss_20b') {
+      body.reasoning_effort = opts.reasoningEffort || 'low';
+      body.include_reasoning = false;
+    }
     if (tools && tools.length) {
       body.tools = tools;
       body.tool_choice = 'auto';

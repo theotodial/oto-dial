@@ -118,8 +118,9 @@ async function generateReplyStreamOnce(messages, tools = [], opts = {}, onSenten
         messages,
         stream: true,
         temperature: opts.temperature ?? 0.6,
-        max_tokens: opts.maxTokens ?? 60,
+        max_tokens: opts.maxTokens ?? 55,
         reasoning_effort: opts.reasoningEffort || "low",
+        include_reasoning: false,
       };
       if (tools && tools.length) {
         payload.tools = tools;

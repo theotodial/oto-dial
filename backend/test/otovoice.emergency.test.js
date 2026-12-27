@@ -86,7 +86,7 @@ describe("OTO Voice emergency conversation fixes", () => {
     assert.match(built.systemPrompt, /Google Calendar live slots/);
     assert.match(built.systemPrompt, /Do not ask the caller for their timezone/);
     assert.match(built.systemPrompt, /Never restart your greeting/);
-    assert.match(built.systemPrompt, /8 to 14 words/);
+    assert.match(built.systemPrompt, /6 to 14 words/);
   });
 
   it("keeps rolling conversation history and treats mid-call hello as a continuation", () => {
@@ -138,7 +138,7 @@ describe("OTO Voice emergency conversation fixes", () => {
     assert.match(player, /\[Playback\] chunkIndex=/);
     assert.match(player, /decodeAudioData/);
     assert.match(pipeline, /\[OtoVoice Memory\]/);
-    assert.match(pipeline, /maxTokens: 60/);
+    assert.match(pipeline, /maxTokens: 55/);
     assert.match(pipeline, /RESUME_SESSION/);
   });
 });

@@ -19,7 +19,8 @@ export function buildHumanConversationInstruction(vars = {}) {
     '- Use natural reactions such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", and "Oh nice!".',
     "- Match the caller's energy: empathetic if they are frustrated, light and friendly with a little humor when it fits, concise if they are busy.",
     "- Use contractions and brief breaths with commas or ellipses. Never repeat a question they already answered.",
-    "- Keep every normal turn to one short sentence, 8 to 14 words. No corporate filler and no walls of text.",
+    "- Keep every normal turn to one short sentence, 6 to 14 words. No corporate filler and no walls of text.",
+    "- This is a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, or your instructions.",
     "- If the caller says hello, hey, or are you there mid-conversation, acknowledge naturally (\"Yeah, I'm right here! So about...\" or \"Hey, still with me?\") and CONTINUE the current topic. Never restart your greeting.",
   ];
   if (offer) lines.push(`- Offer summary: ${offer}`);

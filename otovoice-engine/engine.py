@@ -1,0 +1,370 @@
+"""OTO Voice streaming engine (Pipecat).
+
+Browser/phone audio (PCM16 mono 16 kHz over one WebSocket) ->
+Silero VAD (barge-in) -> Deepgram streaming STT -> Groq openai/gpt-oss-20b
+(streaming) -> Deepgram Aura-2 streaming TTS -> PCM back on the same socket.
+
+Bound to 127.0.0.1 only. The Node backend authenticates the user, loads the
+saved agent, and sends a {"type": "config", ...} message first. Keys are read
+from the environment (loaded from backend/.env by run.sh / pm2), never logged.
+"""
+
+import asyncio
+import json
+import os
+import re
+import time
+
+import uvicorn
+from fastapi import FastAPI, WebSocket
+from loguru import logger
+import sys as _sys
+
+logger.remove()
+logger.add(_sys.stderr, level=os.getenv("OTOVOICE_ENGINE_LOG_LEVEL", "INFO"))
+
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    CancelFrame,
+    EndFrame,
+    Frame,
+    InputAudioRawFrame,
+    InterimTranscriptionFrame,
+    InterruptionFrame,
+    LLMFullResponseEndFrame,
+    LLMTextFrame,
+    OutputAudioRawFrame,
+    OutputTransportMessageFrame,
+    OutputTransportMessageUrgentFrame,
+    TranscriptionFrame,
+    TTSAudioRawFrame,
+    TTSSpeakFrame,
+    TTSTextFrame,
+    UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
+)
+from pipecat.observers.base_observer import BaseObserver, FramePushed
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.runner import PipelineRunner
+from pipecat.pipeline.task import PipelineParams, PipelineTask
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.serializers.base_serializer import FrameSerializer
+from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.services.deepgram.tts import DeepgramTTSService
+from pipecat.services.groq.llm import GroqLLMService
+from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
+from pipecat.utils.text.base_text_filter import BaseTextFilter
+
+def _load_env_file(path: str):
+    """Read KEY=VALUE lines (backend/.env) without printing anything. Existing env wins."""
+    wanted = ("GROQ_API_KEY", "DEEPGRAM_API_KEY", "OTOVOICE_ENGINE_")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip().removeprefix("export ").strip()
+                if not key.startswith(wanted) or key in os.environ:
+                    continue
+                val = val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+                    val = val[1:-1]
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+_load_env_file(os.getenv("OTOVOICE_ENV_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend", ".env")))
+
+HOST = os.getenv("OTOVOICE_ENGINE_HOST", "127.0.0.1")
+PORT = int(os.getenv("OTOVOICE_ENGINE_PORT", "8765"))
+IN_RATE = 16000
+OUT_RATE = int(os.getenv("OTOVOICE_ENGINE_OUT_RATE", "24000"))
+LLM_MODEL = os.getenv("OTOVOICE_ENGINE_LLM_MODEL", "openai/gpt-oss-20b")
+DEFAULT_VOICE = "aura-2-thalia-en"
+STARTED = time.time()
+ACTIVE = {"sessions": 0}
+
+META_RE = re.compile(r"sandbox|simulat|test[\s-]?lab|test mode|system prompt|language model|as an ai\b|i'?m an ai\b", re.I)
+HELLO_RE = re.compile(r"^\s*(hello+|hey+|hi+|are you there|you there|you still there)[\s.!?]*$", re.I)
+
+VOICE_RULES = """
+LIVE PHONE CALL RULES (highest priority):
+- You are on a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, prompts, or being configured.
+- Reply with ONE short sentence of 6 to 14 words. A question counts as your sentence.
+- When it fits, open with a natural reaction like "Oh gotcha," "Haha, fair enough!" "Hmm, good point." "Yeah, totally." or "Oh nice!"
+- Use contractions everywhere: I'm, we're, don't, that's, you'll.
+- Never repeat a question the caller already answered; use what they told you earlier in this call.
+- If the caller says hello or hey mid-call, say "Yeah, I'm right here!" and continue the exact topic you were on. Never restart your greeting.
+- No lists, markdown, emojis, or stage directions. Numbers, times and emails in spoken words.
+""".strip()
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+class MetaCommentaryFilter(BaseTextFilter):
+    """Drops any sentence that leaks meta commentary before it reaches TTS."""
+
+    async def filter(self, text: str) -> str:
+        if META_RE.search(text or ""):
+            parts = re.split(r"(?<=[.!?])\s+", text)
+            return " ".join(p for p in parts if not META_RE.search(p))
+        return text
+
+
+class OtoSerializer(FrameSerializer):
+    """Wire format: binary = PCM16 mono audio; text = JSON events."""
+
+    async def serialize(self, frame: Frame):
+        if isinstance(frame, OutputAudioRawFrame):
+            return [bytes(frame.audio)]
+        if isinstance(frame, InterruptionFrame):
+            return [json.dumps({"type": "clear_audio", "ts": now_ms()})]
+        if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
+            msg = frame.message if isinstance(frame.message, dict) else {}
+            if msg.get("label") == "rtvi-ai":
+                return [json.dumps({"type": "engine_notice", "ts": now_ms()})] if msg.get("type") == "error" else []
+            return [json.dumps(msg)]
+        return []
+
+    async def deserialize(self, data):
+        if isinstance(data, (bytes, bytearray)):
+            if not data:
+                return []
+            return [InputAudioRawFrame(audio=bytes(data), sample_rate=IN_RATE, num_channels=1)]
+        return []
+
+
+class HelloGuard(FrameProcessor):
+    """On a mid-call hello, remind the LLM (in context) not to restart the greeting."""
+
+    def __init__(self, context: LLMContext):
+        super().__init__()
+        self._context = context
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame) and HELLO_RE.match(frame.text or ""):
+            msgs = self._context.get_messages()
+            if any(m.get("role") == "user" for m in msgs if isinstance(m, dict)):
+                self._context.add_message({
+                    "role": "system",
+                    "content": 'The caller just said hello mid-call. Reply exactly in this style: "Yeah, I\'m right here!" then continue the current topic in a few words. Do not greet again.',
+                })
+        await self.push_frame(frame, direction)
+
+
+class TurnTimer(BaseObserver):
+    """Per-turn timestamps: micStop -> sttDone -> llmFirstToken -> ttsFirstByte -> audioPlayStart."""
+
+    def __init__(self, send, vad_stop_secs: float):
+        super().__init__()
+        self._send = send
+        self._vad_stop_ms = int(vad_stop_secs * 1000)
+        self._seen = set()
+        self.turns = []
+        self._reset()
+
+    def _reset(self):
+        self.t = {}
+        self.user_text = ""
+
+    async def on_push_frame(self, data: FramePushed):
+        f = data.frame
+        if f.id in self._seen:
+            return
+        self._seen.add(f.id)
+        if len(self._seen) > 20000:
+            self._seen.clear()
+        t = self.t
+        if isinstance(f, VADUserStartedSpeakingFrame):
+            if "audioPlayStart" in t or not t:
+                self._reset()
+                self.t["speechStart"] = now_ms()
+        elif isinstance(f, VADUserStoppedSpeakingFrame):
+            self.t["micStop"] = now_ms() - self._vad_stop_ms
+            for k in ("sttDone", "llmFirstToken", "ttsFirstByte", "audioPlayStart"):
+                self.t.pop(k, None)
+        elif isinstance(f, InterimTranscriptionFrame):
+            await self._send({"type": "interim", "text": f.text, "ts": now_ms()})
+        elif isinstance(f, TranscriptionFrame):
+            self.user_text = (self.user_text + " " + (f.text or "")).strip()
+            t["sttDone"] = now_ms()
+            await self._send({"type": "transcript", "role": "user", "text": f.text, "ts": now_ms()})
+        elif isinstance(f, LLMTextFrame):
+            if "micStop" in t and "llmFirstToken" not in t:
+                t["llmFirstToken"] = now_ms()
+        elif isinstance(f, TTSAudioRawFrame):
+            if "micStop" in t and "ttsFirstByte" not in t:
+                t["ttsFirstByte"] = now_ms()
+        elif isinstance(f, BotStartedSpeakingFrame):
+            await self._send({"type": "bot_started", "ts": now_ms()})
+            if "micStop" in t and "audioPlayStart" not in t and "ttsFirstByte" in t:
+                t["audioPlayStart"] = now_ms()
+                base = t["micStop"]
+                rel = {k: max(0, t[k] - base) for k in ("sttDone", "llmFirstToken", "ttsFirstByte", "audioPlayStart") if k in t}
+                turn = {"type": "timing", "turn": len(self.turns) + 1, "ttfaMs": rel.get("audioPlayStart"), **{k + "Ms": v for k, v in rel.items()}, "userText": self.user_text, "ts": now_ms()}
+                self.turns.append(turn)
+                logger.info(f"[OtoVoice Engine] timing {json.dumps({k: v for k, v in turn.items() if k != 'userText'})}")
+                await self._send(turn)
+        elif isinstance(f, BotStoppedSpeakingFrame):
+            await self._send({"type": "bot_stopped", "ts": now_ms()})
+        elif isinstance(f, TTSTextFrame):
+            await self._send({"type": "agent_text", "text": f.text, "ts": now_ms()})
+
+
+def build_messages(cfg: dict):
+    system = str(cfg.get("systemPrompt") or "").strip()
+    company = str(cfg.get("companyName") or "").strip()
+    head = f"You represent {company}.\n" if company and company not in system else ""
+    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}".strip()}]
+    for m in cfg.get("messages") or []:
+        role = m.get("role")
+        content = str(m.get("content") or m.get("text") or "").strip()
+        if role in ("user", "assistant") and content and not META_RE.search(content):
+            messages.append({"role": role, "content": content})
+    return messages
+
+
+async def run_session(websocket: WebSocket, cfg: dict):
+    groq_key = os.getenv("GROQ_API_KEY", "")
+    dg_key = os.getenv("DEEPGRAM_API_KEY", "")
+    if not groq_key or not dg_key:
+        await websocket.send_text(json.dumps({"type": "error", "code": "engine_missing_keys"}))
+        await websocket.close()
+        return
+
+    voice = str(cfg.get("voiceId") or "")
+    if not voice.startswith("aura-"):
+        voice = DEFAULT_VOICE
+    speed = float(cfg.get("speed") or 1.08)
+    speed = max(0.9, min(1.2, speed))
+    endpointing = int(cfg.get("endpointingMs") or 500)
+    endpointing = max(450, min(600, endpointing))
+    greeting = str(cfg.get("greeting") or "").strip()
+
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=True,
+            audio_in_sample_rate=IN_RATE,
+            audio_out_enabled=True,
+            audio_out_sample_rate=OUT_RATE,
+            add_wav_header=False,
+            serializer=OtoSerializer(),
+            session_timeout=int(cfg.get("maxSeconds") or 900),
+        ),
+    )
+
+    stt = DeepgramSTTService(
+        api_key=dg_key,
+        settings=DeepgramSTTService.Settings(
+            model="nova-3",
+            language="en",
+            smart_format=True,
+            punctuate=True,
+            interim_results=True,
+            endpointing=endpointing,
+        ),
+    )
+    llm = GroqLLMService(
+        api_key=groq_key,
+        settings=GroqLLMService.Settings(
+            model=LLM_MODEL,
+            max_completion_tokens=60,
+            temperature=0.6,
+            extra={"reasoning_effort": "low", "extra_body": {"include_reasoning": False}},
+        ),
+    )
+    tts = DeepgramTTSService(
+        api_key=dg_key,
+        sample_rate=OUT_RATE,
+        settings=DeepgramTTSService.Settings(voice=voice, speed=speed),
+        text_filters=[MetaCommentaryFilter()],
+    )
+
+    context = LLMContext(build_messages(cfg))
+    aggregators = LLMContextAggregatorPair(context)
+
+    async def send(msg):
+        try:
+            await task.queue_frame(OutputTransportMessageUrgentFrame(message=msg))
+        except Exception:
+            pass
+
+    timer = TurnTimer(send, vad_stop_secs=0.2)
+    pipeline = Pipeline([
+        transport.input(),
+        stt,
+        HelloGuard(context),
+        aggregators.user(),
+        llm,
+        tts,
+        transport.output(),
+        aggregators.assistant(),
+    ])
+    task = PipelineTask(
+        pipeline,
+        params=PipelineParams(enable_metrics=False, audio_in_sample_rate=IN_RATE, audio_out_sample_rate=OUT_RATE),
+        observers=[timer],
+        idle_timeout_secs=int(cfg.get("idleSeconds") or 180),
+    )
+
+    @transport.event_handler("on_client_connected")
+    async def _connected(_t, _c):
+        await send({"type": "ready", "engine": "pipecat", "voice": voice, "speed": speed, "endpointingMs": endpointing, "ts": now_ms()})
+        if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
+            await task.queue_frame(TTSSpeakFrame(greeting))
+
+    @transport.event_handler("on_client_disconnected")
+    async def _disconnected(_t, _c):
+        await task.cancel()
+
+    ACTIVE["sessions"] += 1
+    try:
+        await PipelineRunner(handle_sigint=False).run(task)
+    finally:
+        ACTIVE["sessions"] -= 1
+        logger.info(f"[OtoVoice Engine] session ended turns={len(timer.turns)}")
+
+
+app = FastAPI()
+
+
+@app.get("/health")
+async def health():
+    return {
+        "ok": True,
+        "engine": "pipecat",
+        "uptimeSec": int(time.time() - STARTED),
+        "sessions": ACTIVE["sessions"],
+        "keys": {"groq": bool(os.getenv("GROQ_API_KEY")), "deepgram": bool(os.getenv("DEEPGRAM_API_KEY"))},
+    }
+
+
+@app.websocket("/session")
+async def session(websocket: WebSocket):
+    await websocket.accept()
+    try:
+        raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+        cfg = json.loads(raw)
+        if cfg.get("type") != "config":
+            raise ValueError("first message must be config")
+    except Exception as err:  # noqa: BLE001
+        logger.warning(f"[OtoVoice Engine] bad session start: {err}")
+        await websocket.close(code=1008)
+        return
+    await run_session(websocket, cfg)
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning", ws_ping_interval=20)

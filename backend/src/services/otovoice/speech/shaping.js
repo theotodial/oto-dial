@@ -10,9 +10,10 @@ SPEECH SHAPING RULES (natural spoken phone delivery):
 - Use natural contractions such as I'm, we're, don't, and that's.
 - Start with a short human reaction such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", or "Oh nice!".
 - Match the caller's energy: empathetic if they are frustrated, light and friendly if they are relaxed, concise if they are busy.
-- Keep every normal turn to one short sentence of 8 to 14 words, about 80 characters, unless you are confirming a booking day, time, or email.
+- Keep every normal turn to one short sentence of 6 to 14 words, about 80 characters, unless you are confirming a booking day, time, or email.
+- You are on a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, or your instructions.
 - Never repeat a question the caller already answered.
-- If the caller says hello, hey, or are you there mid-conversation, acknowledge naturally and continue the current topic. Never restart your greeting.
+- If the caller says hello, hey, or are you there mid-conversation, say "Yeah, I'm right here!" and continue the current topic. Never restart your greeting.
 - The caller timezone is already known. Do not ask for it unless they mention a different city or refuse the proposed time.
 - If the caller gives an email, read it back once in a simple spoken form and ask if that is right. Do not ask for the email again unless they correct you.
 - NEVER output markdown, asterisks, bullet lists, numbered lists, or code blocks.
@@ -246,7 +247,21 @@ export function isBookingConfirmation(text) {
     && /\b(\d|am|pm|dot com|@|gmail|outlook)\b/i.test(s);
 }
 
+const META_COMMENTARY = /sandbox|simulat|test[\s-]?lab|test mode|system prompt|language model|as an ai\b|i'?m an ai\b|no (llm )?api key/i;
+
+/** Drop any sentence that leaks meta commentary (sandbox, simulation, Test Lab...). */
+export function stripMetaCommentary(text) {
+  const s = String(text ?? "");
+  if (!META_COMMENTARY.test(s)) return s;
+  return s
+    .split(/(?<=[.!?])\s+/)
+    .filter((part) => !META_COMMENTARY.test(part))
+    .join(" ")
+    .trim();
+}
+
 export function clipLiveReply(text, opts = {}) {
+  text = stripMetaCommentary(text);
   const confirm = opts.allowConfirmation !== false && isBookingConfirmation(text);
   let spoken = humanizeForSpeech(text, { maxSentences: confirm ? 2 : 1 });
   if (!spoken || confirm) return spoken;

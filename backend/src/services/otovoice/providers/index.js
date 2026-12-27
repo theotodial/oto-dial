@@ -22,10 +22,10 @@ export function providerStatus(integration = null) {
     warnings.push("DEEPGRAM_API_KEY is not configured — Deepgram Aura-2 will fall back to Edge TTS.");
   }
   if (liveProvider === "groq_gpt_oss_20b" && !hasGroqEnv && !integration?.providers?.liveLlm?.encryptedApiKey) {
-    warnings.push("GROQ_API_KEY is not configured — Live LLM & Whisper STT will run in sandbox/mock mode.");
+    warnings.push("GROQ_API_KEY is not configured — Live LLM & Whisper STT will use fallback replies.");
   }
   if (postProvider === "nvidia_nemotron_3_ultra" && !hasNvidiaEnv && !integration?.providers?.postCallLlm?.encryptedApiKey) {
-    warnings.push("NVIDIA_NIM_API_KEY is not configured — Post-call Nemotron analysis will run in sandbox/mock mode.");
+    warnings.push("NVIDIA_NIM_API_KEY is not configured — Post-call Nemotron analysis will use fallback summaries.");
   }
   if (!hasEncryptionKey) {
     warnings.push("OTOVOICE_ENCRYPTION_KEY is not set — using derived fallback key.");

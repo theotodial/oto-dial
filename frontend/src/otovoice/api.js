@@ -25,6 +25,15 @@ export async function getVoices() {
   return asArray(data);
 }
 
+export async function getEngineStatus() {
+  try {
+    const { data } = await axiosInstance.get(`${BASE}/engine/status`);
+    return data && typeof data === 'object' ? data : { enabled: false, healthy: false };
+  } catch {
+    return { enabled: false, healthy: false };
+  }
+}
+
 export async function listAgents() {
   const { data } = await axiosInstance.get(`${BASE}/agents`);
   return asArray(data, 'agents');

@@ -3,7 +3,8 @@ import { io } from "socket.io-client";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { MessageSquareText, Mic, MicOff, Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneCall, Loader2, Activity, Bot, Send, Hand, Wrench, ListChecks, BookOpen, SlidersHorizontal, FlaskConical, Plus, Radio, Timer, Wifi, WifiOff, ChevronDown, Sparkles } from "lucide-react";
 import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
-import { listAgents, runTextTest, callMyPhoneToTest } from "../api";
+import { listAgents, runTextTest, callMyPhoneToTest, getEngineStatus } from "../api";
+import { createEngineCall } from "../engineClient";
 import { createBrowserCapture, blobToBase64 } from "../browserCapture";
 import { createVoicePlayer, bargeInProfile, defaultBargeLevel } from "../voicePlayer";
 import { PageHero, Card, EmptyState, Field, Tabs, errMsg } from "../components/ui";
@@ -33,6 +34,42 @@ function Meter({ label, value, color, max = 1500 }) {
       </div>
       <div className="ov-progress" style={{ height: 4, marginTop: 8 }}>
         <span style={{ width: `${Math.min(100, (v / max) * 100)}%`, background: color }} />
+      </div>
+    </div>
+  );
+}
+
+// Compact per-turn timing bar: micStop -> sttDone -> llmFirstToken -> ttsFirstByte -> audioPlayStart.
+function legacyTiming(l) {
+  if (!l) return null;
+  const stt = Number(l.sttMs) || 0;
+  const llm = stt + (Number(l.ragOrToolMs) || 0) + (Number(l.llmTtftMs) || Number(l.llmMs) || 0);
+  const tts = llm + (Number(l.ttsFirstByteMs) || Number(l.ttsMs) || 0);
+  const play = Math.max(tts, Number(l.micStopToAudioStartMs) || 0);
+  return { sttDoneMs: stt, llmFirstTokenMs: llm, ttsFirstByteMs: tts, audioPlayStartMs: play, ttfaMs: play, legacy: true };
+}
+
+function TimingBar({ timing }) {
+  if (!timing || !timing.audioPlayStartMs) return null;
+  const s = Number(timing.sttDoneMs) || 0;
+  const l = Math.max(s, Number(timing.llmFirstTokenMs) || s);
+  const t = Math.max(l, Number(timing.ttsFirstByteMs) || l);
+  const p = Math.max(t, Number(timing.audioPlayStartMs) || t);
+  const total = Math.max(1, p);
+  const segs = [
+    { k: "stt", ms: s, c: "#38bdf8" },
+    { k: "llm", ms: l - s, c: "#a78bfa" },
+    { k: "tts", ms: t - l, c: "#f59e0b" },
+    { k: "play", ms: p - t, c: "#34d399" },
+  ];
+  const slow = p > 2000;
+  return (
+    <div style={{ margin: "4px 6px 0", width: 260, maxWidth: "80vw" }} title="micStop → sttDone → llmFirstToken → ttsFirstByte → audioPlayStart">
+      <div style={{ display: "flex", height: 6, borderRadius: 3, overflow: "hidden", background: "var(--ov-surface-alt)" }}>
+        {segs.map((g) => <span key={g.k} style={{ width: `${(g.ms / total) * 100}%`, background: g.c }} />)}
+      </div>
+      <div className="ov-text-muted ov-mono" style={{ fontSize: 10.5, marginTop: 3 }}>
+        {segs.map((g) => `${g.k} ${g.ms}`).join(" · ")} · <b style={{ color: slow ? "#ef4444" : "inherit" }}>{p}ms</b>{timing.legacy ? " (legacy)" : ""}
       </div>
     </div>
   );
@@ -139,6 +176,11 @@ export default function TestLabPage() {
   const [phoneCallResult, setPhoneCallResult] = useState(null);
 
   const socketRef = useRef(null);
+  const engineRef = useRef(null);
+  const engineStatusRef = useRef(null);
+  useEffect(() => {
+    getEngineStatus().then((s) => { engineStatusRef.current = s; });
+  }, []);
   const captureRef = useRef(null);
   const playerRef = useRef(null);
   const sessionActiveRef = useRef(false);
@@ -373,6 +415,8 @@ export default function TestLabPage() {
         ragOrToolMs: d.ragOrToolMs ?? 0,
         totalMs: d.totalMs ?? 0,
         micStopToAudioStartMs: d.micStopToAudioStartMs ?? 0,
+        llmTtftMs: d.llmTtftMs ?? 0,
+        ttsFirstByteMs: d.ttsFirstByteMs ?? 0,
       };
       setTelemetry((t) => ({ ...t, ...latency, llmTtftMs: d.llmTtftMs ?? t.llmTtftMs, micStopToAudioStartMs: t.micStopToAudioStartMs || latency.micStopToAudioStartMs || 0 }));
       setTranscript((prev) => {
@@ -466,7 +510,113 @@ export default function TestLabPage() {
     return () => captureRef.current?.stop();
   }, [resumeListening, stopAudio]);
 
-  const startSession = (dir) => {
+  const startEngineSession = async () => {
+    // Streaming engine (one WebSocket, PCM up/down). Resolves false to use the legacy loop.
+    if (!selectedAgent) return false;
+    const status = engineStatusRef.current || (await getEngineStatus());
+    if (!status.enabled || !status.healthy) return false;
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
+      const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || variables.timezone || "America/New_York";
+      const call = createEngineCall({
+        token: localStorage.getItem("token") || "",
+        agentId: getAgentId(selectedAgent),
+        variables: { ...variables, timezone: variables.timezone || browserTz },
+        timezone: browserTz,
+        onFallback: () => { engineRef.current = null; done(false); },
+        onEnded: () => {
+          if (engineRef.current !== call) return;
+          engineRef.current = null;
+          setSessionActive(false);
+          sessionActiveRef.current = false;
+          setTurnState("idle");
+          setSpeaking(false);
+          if (timerRef.current) clearInterval(timerRef.current);
+        },
+        onError: (msg) => setVoiceError(msg),
+        onEvent: (evt) => {
+          if (evt.type === "ready") {
+            done(true);
+            setStarting(false);
+            setRinging(null);
+            setSessionActive(true);
+            sessionActiveRef.current = true;
+            setTurnState("listening");
+            setElapsed(0);
+            setCallId(null);
+            setDirection("inbound");
+            setTranscript([]);
+            setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, micStopToAudioStartMs: 0, toolEvents: [] });
+            if (timerRef.current) clearInterval(timerRef.current);
+            timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
+          } else if (evt.type === "interim") {
+            setHeardText(evt.text || "");
+          } else if (evt.type === "transcript" && evt.text) {
+            setHeardText(evt.text);
+            setTranscript((prev) => {
+              const last = prev[prev.length - 1];
+              if (last?.role === "user" && !last.closed) return [...prev.slice(0, -1), { ...last, text: `${last.text} ${evt.text}` }];
+              return [...prev, { role: "user", text: evt.text }];
+            });
+          } else if (evt.type === "agent_text" && evt.text) {
+            setTranscript((prev) => {
+              const last = prev[prev.length - 1];
+              if (last?.role === "agent" && !last.closed) return [...prev.slice(0, -1), { ...last, text: `${last.text} ${evt.text}` }];
+              const closedPrev = last?.role === "user" ? [...prev.slice(0, -1), { ...last, closed: true }] : prev;
+              return [...closedPrev, { role: "agent", text: evt.text }];
+            });
+          } else if (evt.type === "bot_started") {
+            setSpeaking(true);
+            setTurnState("speaking");
+          } else if (evt.type === "bot_stopped") {
+            setSpeaking(false);
+            setTurnState("listening");
+            setTranscript((prev) => {
+              const last = prev[prev.length - 1];
+              return last?.role === "agent" ? [...prev.slice(0, -1), { ...last, closed: true }] : prev;
+            });
+          } else if (evt.type === "clear_audio") {
+            setSpeaking(false);
+            setTurnState("listening");
+          } else if (evt.type === "timing") {
+            setTelemetry((t) => ({ ...t, sttMs: evt.sttDoneMs || 0, llmTtftMs: (evt.llmFirstTokenMs || 0) - (evt.sttDoneMs || 0), ttsMs: (evt.ttsFirstByteMs || 0) - (evt.llmFirstTokenMs || 0), totalMs: evt.ttfaMs || 0, micStopToAudioStartMs: evt.ttfaMs || 0 }));
+            setTranscript((prev) => {
+              const next = [...prev];
+              for (let i = next.length - 1; i >= 0; i--) {
+                if (next[i].role === "agent") {
+                  next[i] = { ...next[i], timing: evt };
+                  break;
+                }
+              }
+              return next;
+            });
+          }
+        },
+      });
+      engineRef.current = call;
+      call.start().catch((err) => {
+        engineRef.current = null;
+        setVoiceError("Microphone unavailable: " + err.message);
+        done(false);
+      });
+      setTimeout(() => done(false), 8000);
+    });
+  };
+
+  const startSession = async (dir) => {
+    if (!selectedAgent) return;
+    if (!handsFree) return startLegacySession(dir);
+    setStarting(true);
+    setVoiceError(null);
+    const ok = await startEngineSession().catch(() => false);
+    if (ok) return;
+    engineRef.current?.stop();
+    engineRef.current = null;
+    startLegacySession(dir);
+  };
+
+  const startLegacySession = (dir) => {
     if (!selectedAgent) return;
     bargedRef.current = false;
     setStarting(true);
@@ -516,6 +666,7 @@ export default function TestLabPage() {
   };
 
   const handleBargeIn = () => {
+    engineRef.current?.interrupt();
     bargedRef.current = true;
     socketRef.current?.emit("BARGE_IN");
     stopAudio();
@@ -523,6 +674,8 @@ export default function TestLabPage() {
     resumeListening();
   };
   const handleEndCall = () => {
+    engineRef.current?.stop();
+    engineRef.current = null;
     socketRef.current?.emit("STOP_SESSION");
     captureRef.current?.stop();
     setVoiceRecording(false);
@@ -827,7 +980,8 @@ export default function TestLabPage() {
                       <div key={i} className={`flex flex-col ${t.role === "user" ? "items-end" : "items-start"}`}>
                         <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 600, margin: "0 6px 4px" }}>{t.role === "user" ? "Caller" : selectedAgent?.name || "Agent"}</span>
                         <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
-                        {t.latency && (
+                        <TimingBar timing={t.timing || legacyTiming(t.latency)} />
+                        {t.latency && !t.timing && (
                           <span className="ov-text-muted ov-mono" style={{ fontSize: 11, margin: "4px 6px 0" }}>
                             sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs} · micStopToAudioStartMs {t.latency.micStopToAudioStartMs || telemetry.micStopToAudioStartMs || 0}
                           </span>
