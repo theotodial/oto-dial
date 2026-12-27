@@ -122,6 +122,11 @@ async function generateReplyStreamOnce(messages, tools = [], opts = {}, onSenten
         reasoning_effort: opts.reasoningEffort || "low",
         include_reasoning: false,
       };
+      if (!String(model).startsWith("openai/gpt-oss")) {
+        // Non gpt-oss fallbacks (e.g. Qwen) reject include_reasoning; turn thinking off for speed.
+        payload.reasoning_effort = "none";
+        delete payload.include_reasoning;
+      }
       if (tools && tools.length) {
         payload.tools = tools;
         payload.tool_choice = "auto";
@@ -319,7 +324,7 @@ async function generateReplyStreamOnce(messages, tools = [], opts = {}, onSenten
 const RATE_BLOCKED_UNTIL = new Map();
 
 export function llmFallbackModels() {
-  return String(process.env.OTOVOICE_LLM_FALLBACKS ?? "openai/gpt-oss-120b")
+  return String(process.env.OTOVOICE_LLM_FALLBACKS ?? "openai/gpt-oss-120b,qwen/qwen3.8-27b")
     .split(",")
     .map((m) => m.trim())
     .filter(Boolean);

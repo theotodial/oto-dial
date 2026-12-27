@@ -229,6 +229,6 @@ describe("Groq daily-limit fallback", () => {
     assert.equal(m.parseRetryAfterMs("Please try again in 14m24.5s."), 864500);
     assert.equal(m.parseRetryAfterMs("no hint"), 60000);
     assert.ok(m.parseRetryAfterMs("try again in 9h") <= 3600000);
-    assert.deepEqual(m.llmFallbackModels(), process.env.OTOVOICE_LLM_FALLBACKS ? m.llmFallbackModels() : ["openai/gpt-oss-120b"]);
+    assert.deepEqual(m.llmFallbackModels(), process.env.OTOVOICE_LLM_FALLBACKS ? m.llmFallbackModels() : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
   });
 });

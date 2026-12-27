@@ -122,6 +122,15 @@ You're a real person on a live phone call: warm, quick, emotionally present, a l
 - No lists, markdown, emojis. Numbers, times, prices and emails in spoken words.
 """.strip()
 
+FACT_GUARD = (
+    "FACT CHECK before every answer: only say yes to a service, patient group (like kids or seniors), price, "
+    "insurance, discount or policy if it is written in your instructions or knowledge above. If it isn't written there, "
+    "don't say yes or no—say the team will confirm and get right back to them, then keep helping. "
+    "Example: caller asks 'Do you do dental implants?' and implants aren't listed, so you say 'Ooh, good question, lemme have "
+    "the team confirm that and call you right back, okay?' Never suggest specific appointment days or times unless open "
+    "times are actually listed above; otherwise just ask what day and time work best for them."
+)
+
 STYLE_NOTES = {
     "subtle": "Style: polished and calm; use reactions and fillers sparingly.",
     "natural": "Style: natural and warm; light reactions and the occasional thinking filler.",
@@ -129,7 +138,12 @@ STYLE_NOTES = {
 }
 
 
-FALLBACK_MODELS = [m.strip() for m in os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS", "openai/gpt-oss-120b").split(",") if m.strip()]
+FALLBACK_MODELS = [m.strip() for m in os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS", "openai/gpt-oss-120b,qwen/qwen3.8-27b").split(",") if m.strip()]
+
+
+def _is_bogus_tool_call(err: Exception) -> bool:
+    msg = str(err).lower()
+    return "called a tool" in msg or "tool_use_failed" in msg or "failed to call a function" in msg
 
 
 def _is_rate_limit(err: Exception) -> bool:
@@ -154,6 +168,13 @@ class FallbackGroqLLM(GroqLLMService):
         params = super().build_chat_completion_params(params_from_context)
         if self._override:
             params["model"] = self._override
+        model = str(params.get("model") or "")
+        if not model.startswith("openai/gpt-oss"):
+            # Non gpt-oss fallbacks (e.g. Qwen) reject include_reasoning; turn thinking off for speed.
+            params["reasoning_effort"] = "none"
+            eb = dict(params.get("extra_body") or {})
+            eb.pop("include_reasoning", None)
+            params["extra_body"] = eb
         return params
 
     async def get_chat_completions(self, context):
@@ -162,18 +183,31 @@ class FallbackGroqLLM(GroqLLMService):
         now = time.time()
         usable = [m for m in candidates if FallbackGroqLLM._blocked_until.get(m, 0) <= now] or candidates
         last_err = None
+        retried_bogus = False
         for model in usable:
             self._override = None if model == primary else model
             try:
                 return await super().get_chat_completions(context)
             except Exception as err:  # noqa: BLE001
+                if _is_bogus_tool_call(err) and not retried_bogus:
+                    # gpt-oss occasionally emits a phantom tool call; one quick retry keeps the turn alive.
+                    retried_bogus = True
+                    last_err = err
+                    logger.warning(f"[OtoVoice Engine] {model} emitted a phantom tool call; retrying")
+                    try:
+                        return await super().get_chat_completions(context)
+                    except Exception as err2:  # noqa: BLE001
+                        last_err = err2
+                        if not (_is_rate_limit(err2) or _is_bogus_tool_call(err2)):
+                            raise
+                        continue
                 if not _is_rate_limit(err):
                     raise
                 last_err = err
                 retry = 900
-                m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", str(err))
-                if m:
-                    retry = int(m.group(1) or 0) * 60 + float(m.group(2))
+                m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", str(err))
+                if m and any(m.groups()):
+                    retry = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
                 FallbackGroqLLM._blocked_until[model] = time.time() + min(retry, 3600)
                 logger.warning(f"[OtoVoice Engine] {model} rate-limited; trying fallback")
             finally:
@@ -410,7 +444,7 @@ def build_messages(cfg: dict):
     company = str(cfg.get("companyName") or "").strip()
     head = f"You represent {company}.\n" if company and company not in system else ""
     style = STYLE_NOTES.get(str(cfg.get("humanStyle") or "natural"), STYLE_NOTES["natural"])
-    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}\n{style}".strip()}]
+    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}\n{style}\n{FACT_GUARD}".strip()}]
     for m in cfg.get("messages") or []:
         role = m.get("role")
         content = str(m.get("content") or m.get("text") or "").strip()
