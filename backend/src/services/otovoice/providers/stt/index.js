@@ -1,3 +1,4 @@
+import { groqFetchWithRotation } from '../groqKeys.js';
 import { trimWavSilence } from '../../audio/vad.js';
 import { normalizeSpokenEmails, WHISPER_DOMAIN_PROMPT } from '../../speech/emailNormalizer.js';
 
@@ -69,11 +70,11 @@ export async function transcribeStream(audioInput, opts = {}) {
       form.append('language', language || 'en');
       form.append('prompt', String(opts.prompt || WHISPER_DOMAIN_PROMPT).slice(0, 800));
 
-      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      const res = await groqFetchWithRotation((key) => fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
+        headers: { Authorization: `Bearer ${key}` },
         body: form
-      });
+      }), { explicitKey: apiKey, model: 'whisper-large-v3-turbo' });
       if (!res.ok) throw new Error(`Groq STT HTTP ${res.status}`);
       const data = await res.json();
       const rawText = data.text || '';

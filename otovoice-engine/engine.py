@@ -131,6 +131,13 @@ FACT_GUARD = (
     "times are actually listed above; otherwise just ask what day and time work best for them."
 )
 
+TURN_REMINDER = (
+    "Reply now as the human on this call: a quick natural reaction if it fits, then ONE short sentence (6 to 14 words) "
+    "with at most one question. Never re-ask something already asked or answered above. Only say yes to services, "
+    "patient groups, prices or policies written in your instructions; otherwise say the team will confirm and call back. "
+    "Never invent appointment times."
+)
+
 STYLE_NOTES = {
     "subtle": "Style: polished and calm; use reactions and fillers sparingly.",
     "natural": "Style: natural and warm; light reactions and the occasional thinking filler.",
@@ -146,28 +153,70 @@ def _is_bogus_tool_call(err: Exception) -> bool:
     return "called a tool" in msg or "tool_use_failed" in msg or "failed to call a function" in msg
 
 
+def _is_auth_error(err: Exception) -> bool:
+    return getattr(err, "status_code", None) in (401, 403) or "error code: 401" in str(err).lower()
+
+
 def _is_rate_limit(err: Exception) -> bool:
     return getattr(err, "status_code", None) == 429 or "rate limit" in str(err).lower() or "429" in str(err)
 
 
-class FallbackGroqLLM(GroqLLMService):
-    """Groq LLM that rolls over to a fallback model (separate quota) when the primary is rate-limited.
+GROQ_KEY_NAMES = ("GROQ_API_KEY", "GROQ_API_KEY_2", "GROQ_API_KEY_3")
 
-    The free Groq tier caps each model per day; without this the agent goes silent mid-call.
-    The primary is retried after its retry window.
+
+def groq_key_pool(primary_key: str = "") -> list:
+    """[(env_name, key)] with GROQ_API_KEY first, deduped. Key values are never logged."""
+    out, seen = [], set()
+    for name in GROQ_KEY_NAMES:
+        val = (os.getenv(name) or "").strip()
+        if name == "GROQ_API_KEY" and primary_key:
+            val = primary_key
+        if val and val not in seen:
+            seen.add(val)
+            out.append((name, val))
+    return out
+
+
+def _retry_secs(err: Exception, default: float = 60.0) -> float:
+    m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", str(err))
+    if m and any(m.groups()):
+        return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
+    return default
+
+
+class FallbackGroqLLM(GroqLLMService):
+    """Groq LLM with key rotation, then model fallback, on rate limits.
+
+    The free Groq tier caps each model per key per day. On a 429 the (key, model) pair cools down
+    for Groq's retry hint (capped) and the next key is tried; when every key is limited for a model
+    the next fallback model is used. Phantom tool calls get one quick retry.
     """
 
-    _blocked_until: dict = {}
+    _blocked_until: dict = {}  # (key_name, model) -> until
 
-    def __init__(self, *args, fallback_models=None, **kwargs):
+    def __init__(self, *args, fallback_models=None, api_keys=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._fallbacks = list(fallback_models or [])
         self._override = None
+        self._keys = list(api_keys or [])
+        self._clients = {}
+        self._default_client = self._client
+
+    def _client_for(self, name, key):
+        if name == (self._keys[0][0] if self._keys else None):
+            return self._default_client
+        if name not in self._clients:
+            self._clients[name] = self.create_client(api_key=key, base_url=str(self._default_client.base_url))
+        return self._clients[name]
 
     def build_chat_completion_params(self, params_from_context):
         params = super().build_chat_completion_params(params_from_context)
         if self._override:
             params["model"] = self._override
+        msgs = params.get("messages")
+        if isinstance(msgs, list) and msgs:
+            # Request-only nudge right before the reply (not stored in call memory): recency keeps small models on rails.
+            params["messages"] = list(msgs) + [{"role": "system", "content": TURN_REMINDER}]
         model = str(params.get("model") or "")
         if not model.startswith("openai/gpt-oss"):
             # Non gpt-oss fallbacks (e.g. Qwen) reject include_reasoning; turn thinking off for speed.
@@ -177,41 +226,56 @@ class FallbackGroqLLM(GroqLLMService):
             params["extra_body"] = eb
         return params
 
-    async def get_chat_completions(self, context):
+    def plan(self, now=None):
+        """Ordered (model, key_name, key) attempts that aren't cooling down."""
+        now = time.time() if now is None else now
         primary = self._settings.model
-        candidates = [primary] + [m for m in self._fallbacks if m != primary]
-        now = time.time()
-        usable = [m for m in candidates if FallbackGroqLLM._blocked_until.get(m, 0) <= now] or candidates
+        models = [primary] + [m for m in self._fallbacks if m != primary]
+        keys = self._keys or [("GROQ_API_KEY", None)]
+        attempts = [(m, n, k) for m in models for (n, k) in keys if FallbackGroqLLM._blocked_until.get((n, m), 0) <= now]
+        return attempts or [(primary, keys[0][0], keys[0][1])]
+
+    async def _attempt(self, context, model, name, key):
+        primary = self._settings.model
+        self._override = None if model == primary else model
+        if key is not None:
+            self._client = self._client_for(name, key)
+        try:
+            return await super().get_chat_completions(context)
+        finally:
+            self._override = None
+            self._client = self._default_client
+
+    async def get_chat_completions(self, context):
         last_err = None
         retried_bogus = False
-        for model in usable:
-            self._override = None if model == primary else model
+        for model, name, key in self.plan():
             try:
-                return await super().get_chat_completions(context)
+                return await self._attempt(context, model, name, key)
             except Exception as err:  # noqa: BLE001
+                last_err = err
                 if _is_bogus_tool_call(err) and not retried_bogus:
-                    # gpt-oss occasionally emits a phantom tool call; one quick retry keeps the turn alive.
                     retried_bogus = True
-                    last_err = err
                     logger.warning(f"[OtoVoice Engine] {model} emitted a phantom tool call; retrying")
                     try:
-                        return await super().get_chat_completions(context)
+                        return await self._attempt(context, model, name, key)
                     except Exception as err2:  # noqa: BLE001
                         last_err = err2
                         if not (_is_rate_limit(err2) or _is_bogus_tool_call(err2)):
                             raise
-                        continue
+                        err = err2
+                if _is_bogus_tool_call(err):
+                    continue
+                if _is_auth_error(err) and len(self._keys) > 1:
+                    # A revoked/invalid backup key shouldn't kill the turn: park it and rotate.
+                    FallbackGroqLLM._blocked_until[(name, model)] = time.time() + 3600
+                    logger.warning(f"[OtoVoice Engine] {name} rejected (auth); parked, rotating")
+                    continue
                 if not _is_rate_limit(err):
                     raise
-                last_err = err
-                retry = 900
-                m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", str(err))
-                if m and any(m.groups()):
-                    retry = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
-                FallbackGroqLLM._blocked_until[model] = time.time() + min(retry, 3600)
-                logger.warning(f"[OtoVoice Engine] {model} rate-limited; trying fallback")
-            finally:
-                self._override = None
+                wait = max(5.0, min(_retry_secs(err), 3600.0))
+                FallbackGroqLLM._blocked_until[(name, model)] = time.time() + wait
+                logger.warning(f"[OtoVoice Engine] {name} rate-limited on {model}; cooling {int(wait)}s, rotating")
         raise last_err
 
 
@@ -499,6 +563,7 @@ async def run_session(websocket: WebSocket, cfg: dict):
     )
     llm = FallbackGroqLLM(
         api_key=groq_key,
+        api_keys=groq_key_pool(groq_key),
         fallback_models=FALLBACK_MODELS,
         settings=GroqLLMService.Settings(
             model=LLM_MODEL,

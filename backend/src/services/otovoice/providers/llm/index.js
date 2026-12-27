@@ -1,3 +1,4 @@
+import { groqFetchWithRotation } from '../groqKeys.js';
 const NOW = () => Date.now();
 
 function _sandboxReply(messages, tools = []) {
@@ -39,7 +40,12 @@ function _sandboxReply(messages, tools = []) {
 }
 
 async function _httpJson(url, headers, body) {
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const doFetch = (h) => fetch(url, { method: 'POST', headers: h, body: JSON.stringify(body) });
+  const isGroq = String(url).includes('api.groq.com');
+  const explicitKey = String(headers.Authorization || '').replace(/^Bearer\s+/, '');
+  const res = isGroq
+    ? await groqFetchWithRotation((key) => doFetch({ ...headers, Authorization: 'Bearer ' + key }), { explicitKey, model: body.model })
+    : await doFetch(headers);
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
   return res.json();
 }

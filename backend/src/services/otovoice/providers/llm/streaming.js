@@ -1,3 +1,4 @@
+import { groqKeyCandidates, groqKeyPool, markGroqKeyLimited, _resetGroqKeyCooldowns } from "../groqKeys.js";
 import https from "node:https";
 import { generateReply } from "./index.js";
 import { RECOVERY_PHRASE } from "../../speech/fillerCache.js";
@@ -339,26 +340,35 @@ export function parseRetryAfterMs(warning = "") {
 
 export function _resetRateBlocks() {
   RATE_BLOCKED_UNTIL.clear();
+  _resetGroqKeyCooldowns();
 }
 
 async function generateWithModelFallback(messages, tools, opts, onSentence) {
   const provider = opts.provider || "groq_gpt_oss_20b";
   const primary = opts.model || "openai/gpt-oss-20b";
   if (provider !== "groq_gpt_oss_20b") return generateReplyStreamOnce(messages, tools, opts, onSentence);
+  const explicitKey = opts.apiKey || process.env.GROQ_API_KEY;
+  if (!groqKeyPool(explicitKey).length) return generateReplyStreamOnce(messages, tools, opts, onSentence);
   const all = [primary, ...llmFallbackModels().filter((m) => m !== primary)];
   const now = Date.now();
   let candidates = all.filter((m) => (RATE_BLOCKED_UNTIL.get(m) || 0) <= now);
   if (!candidates.length) candidates = [primary];
   let result = null;
+  // Key rotation first (same model on the next key), then model fallback.
   for (const model of candidates) {
     const maxTokens = model === primary ? opts.maxTokens : Math.max(opts.maxTokens ?? 55, 140);
-    result = await generateReplyStreamOnce(messages, tools, { ...opts, model, maxTokens }, onSentence);
-    if (!/HTTP 429/.test(result.warning || "")) return { ...result, model };
-    const wait = parseRetryAfterMs(result.warning);
-    RATE_BLOCKED_UNTIL.set(model, Date.now() + wait);
-    console.warn(`[OtoVoice LLM] ${model} rate-limited; parked ${Math.round(wait / 1000)}s`);
+    let keys = groqKeyCandidates(explicitKey, model);
+    let longest = 0;
+    for (const k of keys) {
+      result = await generateReplyStreamOnce(messages, tools, { ...opts, apiKey: k.key, model, maxTokens }, onSentence);
+      if (!/HTTP 429/.test(result.warning || "")) return { ...result, model, groqKey: k.name };
+      longest = Math.max(longest, markGroqKeyLimited(k.name, model, parseRetryAfterMs(result.warning)));
+      if (opts.signal?.aborted) return result;
+    }
+    if (keys.length) RATE_BLOCKED_UNTIL.set(model, Date.now() + (longest || 60000));
     if (opts.signal?.aborted) break;
   }
+  if (!result) result = await generateReplyStreamOnce(messages, tools, { ...opts, model: primary }, onSentence);
   return result;
 }
 
