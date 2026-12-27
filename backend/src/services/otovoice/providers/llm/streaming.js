@@ -314,15 +314,58 @@ async function generateReplyStreamOnce(messages, tools = [], opts = {}, onSenten
   });
 }
 
+// Groq free tier caps each model per day (RPD). When one model answers 429 we park it until its
+// retry-after and move to the next model, so live calls keep talking instead of saying the recovery line.
+const RATE_BLOCKED_UNTIL = new Map();
+
+export function llmFallbackModels() {
+  return String(process.env.OTOVOICE_LLM_FALLBACKS ?? "openai/gpt-oss-120b")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+}
+
+export function parseRetryAfterMs(warning = "") {
+  const m = String(warning).match(/try again in\s+(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/i);
+  if (!m || (!m[1] && !m[2] && !m[3])) return 60000;
+  const ms = ((Number(m[1] || 0) * 60 + Number(m[2] || 0)) * 60 + Number(m[3] || 0)) * 1000;
+  return Math.min(3600000, Math.max(5000, Math.round(ms)));
+}
+
+export function _resetRateBlocks() {
+  RATE_BLOCKED_UNTIL.clear();
+}
+
+async function generateWithModelFallback(messages, tools, opts, onSentence) {
+  const provider = opts.provider || "groq_gpt_oss_20b";
+  const primary = opts.model || "openai/gpt-oss-20b";
+  if (provider !== "groq_gpt_oss_20b") return generateReplyStreamOnce(messages, tools, opts, onSentence);
+  const all = [primary, ...llmFallbackModels().filter((m) => m !== primary)];
+  const now = Date.now();
+  let candidates = all.filter((m) => (RATE_BLOCKED_UNTIL.get(m) || 0) <= now);
+  if (!candidates.length) candidates = [primary];
+  let result = null;
+  for (const model of candidates) {
+    const maxTokens = model === primary ? opts.maxTokens : Math.max(opts.maxTokens ?? 55, 140);
+    result = await generateReplyStreamOnce(messages, tools, { ...opts, model, maxTokens }, onSentence);
+    if (!/HTTP 429/.test(result.warning || "")) return { ...result, model };
+    const wait = parseRetryAfterMs(result.warning);
+    RATE_BLOCKED_UNTIL.set(model, Date.now() + wait);
+    console.warn(`[OtoVoice LLM] ${model} rate-limited; parked ${Math.round(wait / 1000)}s`);
+    if (opts.signal?.aborted) break;
+  }
+  return result;
+}
+
 export async function generateReplyStream(messages, tools = [], opts = {}, onSentence = null) {
-  const result = await generateReplyStreamOnce(messages, tools, opts, onSentence);
+  const result = await generateWithModelFallback(messages, tools, opts, onSentence);
   const ttftLimit = Number(opts.ttftTimeoutMs) || 0;
   const noFirstToken = result.ttftMs == null;
   const empty = !String(result.text || "").trim() || result.timedOut;
   const canRetry = ttftLimit > 0 && !opts._retried && !opts.signal?.aborted && !(result.toolCalls || []).length;
   if (canRetry && (noFirstToken || (result.ttftMs > ttftLimit && empty))) {
     console.log(`[OtoVoice LLM] ttftRetry after ${result.ttftMs ?? "none"}ms`);
-    return generateReplyStreamOnce(messages, tools, { ...opts, _retried: true }, onSentence);
+    return generateReplyStreamOnce(messages, tools, { ...opts, model: result.model || opts.model, _retried: true }, onSentence);
   }
   return result;
 }

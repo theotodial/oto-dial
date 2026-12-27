@@ -19,6 +19,7 @@ import { generateReplyStream } from "../providers/llm/streaming.js";
 import { getCachedFillerClip, isStaticSpeakClip, prewarmCommonFillers } from "../speech/fillerCache.js";
 import { detectOptOutPhrase, markContactDnc } from "../campaigns/runner.js";
 import { dispatchCallWebhook } from "../webhooks/dispatcher.js";
+import { runPostCallLearning, isOtoDental } from "../learning/selfLearning.js";
 import { canArmSilenceTimer, idleTimeoutMs, MAX_IDLE_CHECKINS } from "./silenceGuard.js";
 import { filterToolsForTurn, needsCalendar, needsKnowledge, needsSheets } from "../speech/turnIntent.js";
 import {
@@ -1017,9 +1018,18 @@ export function registerOtoVoiceNamespace(io) {
               qaResult,
             }, { new: true });
             dispatchCallWebhook({ userId: socket.userId, call: updatedCall || call, agent: session.agent }).catch(() => {});
+            runPostCallLearning({
+              userId: socket.userId,
+              agent: session.agent,
+              callId: call._id,
+              transcript: session.transcriptEntries,
+              analysis,
+              integration: session.integration,
+              callerPhone: session.callerPhone || "",
+            }).catch(() => {});
             try {
               const cfg = resolveSheetConfig(session.agent, session.integration);
-              if (cfg.appendEnabled && (cfg.spreadsheetId || cfg.csvUrl) && cfg.spreadsheetId) {
+              if (!isOtoDental(session.agent) && cfg.appendEnabled && (cfg.spreadsheetId || cfg.csvUrl) && cfg.spreadsheetId) {
                 const vars = { ...(session.agent?.variableDefaults || {}), ...session.variables };
                 await appendSheetRow({
                   spreadsheetId: cfg.spreadsheetId,

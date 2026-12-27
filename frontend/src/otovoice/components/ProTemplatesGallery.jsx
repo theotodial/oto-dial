@@ -97,8 +97,11 @@ export default function ProTemplatesGallery({ onCloned, onUseTemplate }) {
                           <p className="ov-text-muted" style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.5 }}>{t.summary ?? ''}</p>
                         </div>
                         <div className="flex flex-wrap gap-2" style={{ marginTop: 'auto' }}>
-                          <span className="ov-badge-neutral"><Workflow size={11} /> {t.flowSteps?.length ?? 0} steps</span>
+                          {t.flowSteps?.length > 0 && <span className="ov-badge-neutral"><Workflow size={11} /> {t.flowSteps.length} steps</span>}
+                          {t.badge && <span className="ov-badge-info">{t.badge}</span>}
                           <span className="ov-badge-neutral"><Mic2 size={11} /> {t.voiceLabel ?? 'Default voice'}</span>
+                          {t.faqs?.length > 0 && <span className="ov-badge-neutral">{t.faqs.length} built-in FAQs</span>}
+                          {t.selfLearning?.enabled && <span className="ov-badge-info">Self-learning</span>}
                         </div>
                         <button type="button" className="ov-btn-secondary w-full" onClick={() => handleClone(t)} disabled={cloning === t.id}>
                           {cloning === t.id ? <><Loader2 className="ov-spin" /> Cloning…</> : <>Use This Template <ArrowRight /></>}

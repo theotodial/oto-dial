@@ -26,6 +26,7 @@ import {
 import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry.js';
 import { getVoiceCatalog, isKnownVoice, synthesizeStream, mapVoiceToDeepgram } from '../services/otovoice/providers/tts/index.js';
 import PhoneNumber from '../models/PhoneNumber.js';
+import OtoVoiceKbSuggestion from '../models/otovoice/OtoVoiceKbSuggestion.js';
 
 import otovoicePhase3Routes from './otovoicePhase3Routes.js';
 import otovoiceWebhooksAndTemplatesRoutes from './otovoiceWebhooksAndTemplatesRoutes.js';
@@ -49,6 +50,22 @@ const serializeAgent = (doc) => {
   if (!obj) return obj;
   return { ...obj, id: String(obj._id) };
 };
+
+const clip = (v, n) => String(v ?? '').trim().slice(0, n);
+export const sanitizeProfileFields = (list) => (Array.isArray(list) ? list : [])
+  .filter((f) => f && /^\w{1,40}$/.test(String(f.key || '')))
+  .slice(0, 20)
+  .map((f) => ({ key: String(f.key), label: clip(f.label || f.key, 60), placeholder: clip(f.placeholder, 160), multiline: Boolean(f.multiline) }));
+export const sanitizeFaqs = (list) => (Array.isArray(list) ? list : [])
+  .filter((f) => f && (String(f.question || '').trim() || String(f.answer || '').trim()))
+  .slice(0, 80)
+  .map((f, i) => ({
+    id: clip(f.id || `faq-${i + 1}`, 60),
+    topic: clip(f.topic, 80),
+    question: clip(f.question, 300),
+    answer: clip(f.answer, 700),
+    source: ['template', 'manual', 'self_learning'].includes(f.source) ? f.source : 'manual',
+  }));
 
 const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   const data = {};
@@ -103,6 +120,14 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   if (body.qaRubric !== undefined) data.qaRubric = body.qaRubric;
   if (body.scenarios !== undefined) data.scenarios = body.scenarios;
   if (body.bargeIn !== undefined) data.bargeIn = body.bargeIn;
+  if (body.templateId !== undefined) data.templateId = String(body.templateId || '').slice(0, 80);
+  if (body.profileFields !== undefined) data.profileFields = sanitizeProfileFields(body.profileFields);
+  if (body.faqs !== undefined) data.faqs = sanitizeFaqs(body.faqs);
+  if (body.humanStyle !== undefined) {
+    if (!['subtle', 'natural', 'expressive'].includes(body.humanStyle)) return { error: 'Invalid human style' };
+    data.humanStyle = body.humanStyle;
+  }
+  if (body.selfLearning !== undefined) data.selfLearning = { enabled: Boolean(body.selfLearning?.enabled) };
 
   for (const f of scalarFields) {
     if (body[f] !== undefined) data[f] = body[f];
@@ -221,6 +246,56 @@ router.put('/agents/:id', asyncHandler(async (req, res) => {
   );
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
   res.json(serializeAgent(agent));
+}));
+
+// Self-learning suggestions (pending knowledge gaps from real calls; owner approves into the agent's KB).
+router.get('/agents/:id/kb-suggestions', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid agent id' });
+  const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).select('_id selfLearning').lean();
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  const suggestions = await OtoVoiceKbSuggestion.find({ userId: req.userId, agentId: agent._id, status: 'pending' })
+    .sort({ createdAt: -1 }).limit(50).lean();
+  const approvedCount = await OtoVoiceKbSuggestion.countDocuments({ userId: req.userId, agentId: agent._id, status: 'approved' });
+  res.json({
+    enabled: Boolean(agent.selfLearning?.enabled),
+    nimConfigured: Boolean(process.env.NVIDIA_NIM_API_KEY),
+    approvedCount,
+    suggestions: suggestions.map((s) => ({ id: String(s._id), kind: s.kind, question: s.question, answer: s.answer, callId: s.callId ? String(s.callId) : null, createdAt: s.createdAt })),
+  });
+}));
+
+router.post('/kb-suggestions/:sid/approve', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.sid)) return res.status(400).json({ error: 'Invalid suggestion id' });
+  const s = await OtoVoiceKbSuggestion.findOne({ _id: req.params.sid, userId: req.userId, status: 'pending' });
+  if (!s) return res.status(404).json({ error: 'Suggestion not found' });
+  if (s.kind !== 'kb_update') return res.status(400).json({ error: 'Only knowledge updates can be added' });
+  const question = String(req.body?.question ?? s.question).trim().slice(0, 300);
+  const answer = String(req.body?.answer ?? s.answer).trim().slice(0, 700);
+  if (!question || !answer) return res.status(400).json({ error: 'Question and answer are required' });
+  if (/\[[^\]]{1,40}\]/.test(answer)) return res.status(400).json({ error: 'Fill in the [bracketed] details before approving' });
+  const agent = await OtoVoiceAgent.findOneAndUpdate(
+    { _id: s.agentId, userId: req.userId },
+    { $push: { faqs: { id: `learned-${s._id}`, topic: 'Learned from calls', question, answer, source: 'self_learning' } } },
+    { new: true }
+  );
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  s.status = 'approved';
+  s.question = question;
+  s.answer = answer;
+  s.decidedAt = new Date();
+  await s.save();
+  res.json({ ok: true, agent: serializeAgent(agent) });
+}));
+
+router.post('/kb-suggestions/:sid/dismiss', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.sid)) return res.status(400).json({ error: 'Invalid suggestion id' });
+  const s = await OtoVoiceKbSuggestion.findOneAndUpdate(
+    { _id: req.params.sid, userId: req.userId, status: 'pending' },
+    { $set: { status: 'dismissed', decidedAt: new Date() } },
+    { new: true }
+  );
+  if (!s) return res.status(404).json({ error: 'Suggestion not found' });
+  res.json({ ok: true });
 }));
 
 router.post('/agents/migrate-deepgram', asyncHandler(async (req, res) => {

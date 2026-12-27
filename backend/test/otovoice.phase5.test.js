@@ -62,7 +62,7 @@ describe("OTO Voice Phase 5 — human speech", () => {
       assert.equal(isKnownVoice(id), true);
     }
     assert.equal(catalog[0].provider, "deepgram");
-    assert.equal(catalog[0].id, "aura-2-thalia-en");
+    assert.equal(catalog[0].id, "aura-2-helena-en");
     assert.equal(isKnownVoice("af_heart"), true);
     assert.equal(isKnownVoice("en-US-Chirp3-HD-Aoede"), true);
     assert.equal(isKnownVoice("aura-2-thalia-en"), true);

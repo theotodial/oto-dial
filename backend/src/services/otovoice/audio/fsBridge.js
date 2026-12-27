@@ -8,6 +8,7 @@ import {
   OtoVoiceUsageLog,
 } from "../../../models/otovoice/index.js";
 import { decryptSecret } from "../utils/crypto.js";
+import { runPostCallLearning } from "../learning/selfLearning.js";
 import {
   roundUpToFullMinute,
   canStartCall,
@@ -160,6 +161,10 @@ export async function settleAndAnalyzeCall({
         analysisUpdate.emailDraft = { to: "", subject: "", body: analysis.emailDraft };
       }
       await CallModel.findByIdAndUpdate(callId, analysisUpdate);
+      if (!models && agentId && OtoVoiceAgent.db?.readyState === 1) {
+        const agentDoc = await OtoVoiceAgent.findOne({ _id: agentId, userId }).lean();
+        if (agentDoc) await runPostCallLearning({ userId, agent: agentDoc, callId, transcript, analysis, integration });
+      }
     } catch {}
   })();
 

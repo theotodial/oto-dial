@@ -184,9 +184,23 @@ export function stripMarkdownForSpeech(text) {
  * Speech Humanizer: turns LLM text into something a person would actually say on the phone.
  * Safe to run on every reply. Does not insert TTS pause markers (see markSpeechPauses).
  */
+// Aura-2 friendly human sounds (same rules as otovoice-engine/human_style.py): keep Hmm / Mm-hmm / Haha,
+// collapse stretched spellings ("okayyy", "sooo", "anddd") that TTS misreads, turn stage-direction laughs into "Haha,".
+export function styleHumanSounds(text) {
+  let s = String(text ?? "");
+  s = s.replace(/[*([]\s*(laughs?|laughing|chuckles?|giggles?)\s*[*)\]]/gi, "Haha,");
+  s = s.replace(/\*[^*\n]{1,40}\*|\((?:sighs?|pauses?|smiles?|clears throat)\)/gi, "");
+  s = s.replace(/\b(?:m+-?h+m+|mm+-?hmm+|mhm+)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? "Mm-hmm" : "mm-hmm"));
+  s = s.replace(/\b(?:ha(?:ha)+h?|hehe+|heh|lol|lmao)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? "Haha" : "haha"));
+  s = s.replace(/\b(?:hm+|hmm+)\b/gi, (m) => (m[0] === m[0].toUpperCase() ? "Hmm" : "hmm"));
+  s = s.split(/(\s+)/).map((tok) => (/[@/]|www\.|\.\w{2,}$/i.test(tok) ? tok : tok.replace(/([A-Za-z])\1{2,}/g, "$1"))).join("");
+  return s.replace(/\s{2,}/g, " ").trim();
+}
+
 export function humanizeForSpeech(text, opts = {}) {
   let s = stripMarkdownForSpeech(text);
   if (!s) return "";
+  s = styleHumanSounds(s);
   s = stripEmoji(s);
   s = s.replace(/https?:\/\/\S+/gi, "");
   s = s.replace(/\bwww\.\S+/gi, "");

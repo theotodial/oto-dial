@@ -10,3 +10,4 @@ export { default as OtoVoiceUsageLog } from "./OtoVoiceUsageLog.js";
 export { default as OtoVoiceKnowledgeBase } from "./OtoVoiceKnowledgeBase.js";
 export { default as OtoVoiceKnowledgeChunk } from "./OtoVoiceKnowledgeChunk.js";
 export { default as OtoVoiceWebhookDelivery } from "./OtoVoiceWebhookDelivery.js";
+export { default as OtoVoiceKbSuggestion } from "./OtoVoiceKbSuggestion.js";

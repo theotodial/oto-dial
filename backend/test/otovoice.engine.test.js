@@ -83,7 +83,7 @@ describe("OTO Voice streaming engine + prompt leak fixes", () => {
   it("engine worker is localhost-only, streams Groq with hidden reasoning, and filters meta text", () => {
     const py = read("otovoice-engine/engine.py");
     assert.match(py, /OTOVOICE_ENGINE_HOST", "127\.0\.0\.1"/);
-    assert.match(py, /max_completion_tokens=60/);
+    assert.match(py, /max_completion_tokens=150/);
     assert.match(py, /"include_reasoning": False/);
     assert.match(py, /reasoning_effort": "low"/);
     assert.match(py, /MetaCommentaryFilter/);

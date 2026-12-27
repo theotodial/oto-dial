@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bot, Plus, Trash2, Copy, Play, Search, Volume2, ChevronDown, Loader2, Save, RotateCcw,
   FileText, Workflow, AudioLines, Wrench, SlidersHorizontal, CalendarCheck, PhoneOutgoing,
-  PhoneIncoming, Mail, Webhook, Sparkles, Braces, Check,
+  PhoneIncoming, Mail, Webhook, Sparkles, Braces, Check, Brain,
 } from 'lucide-react';
+import SelfLearningCard from '../components/SelfLearningCard';
+import ClinicKnowledgeEditor from '../components/ClinicKnowledgeEditor';
 import {
   listAgents,
   createAgent,
@@ -89,6 +91,11 @@ const initialForm = () => ({
   qaRubric: [],
   scenarios: [],
   postCall: { autoAnalyze: true, sendFollowUpEmail: false, webhookUrl: '' },
+  templateId: '',
+  profileFields: [],
+  faqs: [],
+  humanStyle: 'natural',
+  selfLearning: { enabled: false },
   variableDefaults: {
     company_name: '',
     agent_name: '',
@@ -143,6 +150,7 @@ const EDITOR_TABS = [
   { id: 'basics', label: 'Basics', icon: FileText },
   { id: 'prompt', label: 'Prompt & flow', icon: Workflow },
   { id: 'voice', label: 'Voice & audio', icon: AudioLines },
+  { id: 'knowledge', label: 'Knowledge & learning', icon: Brain },
   { id: 'tools', label: 'Tools & post-call', icon: Wrench },
   { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
 ];
@@ -369,6 +377,11 @@ export default function AgentsPage() {
       qaRubric: Array.isArray(agent.qaRubric) ? agent.qaRubric : [],
       scenarios: Array.isArray(agent.scenarios) ? agent.scenarios : [],
       postCall: agent.postCall ?? { autoAnalyze: true, sendFollowUpEmail: false, webhookUrl: '' },
+      templateId: agent.templateId ?? '',
+      profileFields: Array.isArray(agent.profileFields) ? agent.profileFields : [],
+      faqs: Array.isArray(agent.faqs) ? agent.faqs : [],
+      humanStyle: agent.humanStyle ?? 'natural',
+      selfLearning: { enabled: Boolean(agent.selfLearning?.enabled) },
       variableDefaults: {
         company_name: '',
         agent_name: '',
@@ -603,6 +616,12 @@ export default function AgentsPage() {
             voicemailAction: tpl.voicemailAction || 'hangup',
             voicemailMessage: tpl.voicemailMessage || '',
             qaRubric: Array.isArray(tpl.qaRubric) ? tpl.qaRubric : [],
+            scenarios: Array.isArray(tpl.scenarios) ? tpl.scenarios : [],
+            templateId: tpl.templateId || tpl.id || '',
+            profileFields: Array.isArray(tpl.profileFields) ? tpl.profileFields : [],
+            faqs: Array.isArray(tpl.faqs) ? structuredClone(tpl.faqs) : [],
+            humanStyle: tpl.humanStyle || 'natural',
+            selfLearning: { enabled: Boolean(tpl.selfLearning?.enabled) },
             variableDefaults: { ...initialForm().variableDefaults, ...(tpl.variableDefaults || {}) },
           });
           setFormErrors({});
@@ -726,6 +745,37 @@ export default function AgentsPage() {
               </div>
 
               <div className="ov-card-body">
+                {form.profileFields?.length > 0 ? (
+                <div className="ov-card-alt" style={{ padding: 14, marginBottom: 16 }}>
+                  <span className="ov-label">Clinic profile</span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {form.profileFields.map((f) => (
+                      <Field key={f.key} label={f.label || f.key} className={f.multiline ? 'md:col-span-2' : ''} help={f.multiline ? 'One item per line.' : undefined}>
+                        {f.multiline ? (
+                          <textarea
+                            className="ov-textarea"
+                            style={{ minHeight: 76, fontSize: 13 }}
+                            value={form.variableDefaults?.[f.key] || ''}
+                            onChange={(e) => handleChange('variableDefaults', { ...(form.variableDefaults || {}), [f.key]: e.target.value })}
+                            placeholder={f.placeholder || `{{${f.key}}}`}
+                          />
+                        ) : (
+                          <input
+                            className="ov-input"
+                            value={form.variableDefaults?.[f.key] || ''}
+                            onChange={(e) => {
+                              const next = { ...(form.variableDefaults || {}), [f.key]: e.target.value };
+                              if (f.key === 'clinic_name') next.company_name = e.target.value;
+                              handleChange('variableDefaults', next);
+                            }}
+                            placeholder={f.placeholder || `{{${f.key}}}`}
+                          />
+                        )}
+                      </Field>
+                    ))}
+                  </div>
+                </div>
+                ) : (
                 <div className="ov-card-alt" style={{ padding: 14, marginBottom: 16 }}>
                   <span className="ov-label">Business profile</span>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -741,6 +791,33 @@ export default function AgentsPage() {
                     ))}
                   </div>
                 </div>
+                )}
+                {tab === 'knowledge' && (
+                  <div className="flex flex-col gap-5 ov-animate-in" key="knowledge">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <Field label="Self-learning" help="After each call, Nemotron drafts answers to questions the agent couldn't handle. You approve them; nothing goes live automatically.">
+                        <label className="flex items-center gap-2" style={{ fontSize: 13, fontWeight: 600 }}>
+                          <Switch checked={Boolean(form.selfLearning?.enabled)} onChange={(v) => handleChange('selfLearning', { enabled: v })} label="Self-learning" />
+                          <span>{form.selfLearning?.enabled ? 'On' : 'Off'}</span>
+                        </label>
+                      </Field>
+                    </div>
+                    {selectedId ? (
+                      <SelfLearningCard
+                        agentId={selectedId}
+                        enabled={Boolean(form.selfLearning?.enabled)}
+                        toast={toast}
+                        onApproved={(agent) => {
+                          if (agent?.faqs) setForm((prev) => ({ ...prev, faqs: agent.faqs }));
+                          loadAgents();
+                        }}
+                      />
+                    ) : (
+                      <div className="ov-text-muted" style={{ fontSize: 13 }}>Save the agent first. Self-Learning Suggestions appear here after real calls.</div>
+                    )}
+                    <ClinicKnowledgeEditor faqs={form.faqs} onChange={(faqs) => handleChange('faqs', faqs)} />
+                  </div>
+                )}
                 {tab === 'basics' && (
                   <div className="flex flex-col gap-5 ov-animate-in" key="basics">
                     {isCreating && (
@@ -827,7 +904,14 @@ export default function AgentsPage() {
 
                 {tab === 'voice' && (
                   <div className="flex flex-col gap-5 ov-animate-in" key="voice">
-                    <Field label="Voice" help="Natural phone voices are listed first. Use Preview to hear the current rate and pitch.">
+                    <Field label="Human expressiveness" help="How much the agent reacts, laughs lightly, and thinks out loud (Hmm, Mm-hmm, Haha). Pace also adapts to the caller's mood.">
+                      <select className="ov-select" value={form.humanStyle || 'natural'} onChange={(e) => handleChange('humanStyle', e.target.value)}>
+                        <option value="subtle">Subtle (polished, few fillers)</option>
+                        <option value="natural">Natural (warm, light reactions)</option>
+                        <option value="expressive">Expressive (most human, recommended for OtoDental)</option>
+                      </select>
+                    </Field>
+                    <Field label="Voice" help="Natural phone voices are listed first. Helena (warm) and Andromeda (casual) sound the most human. Use Preview to hear the current rate and pitch.">
                       <VoicePicker value={form.voice} onChange={(id) => handleChange('voice', id)} onPreview={handlePreview} voices={voices} previewing={previewing} />
                     </Field>
                     <div className="flex items-center gap-2">

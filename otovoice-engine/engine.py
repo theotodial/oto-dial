@@ -33,6 +33,7 @@ from pipecat.frames.frames import (
     InterimTranscriptionFrame,
     InterruptionFrame,
     LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
     LLMTextFrame,
     OutputAudioRawFrame,
     OutputTransportMessageFrame,
@@ -41,6 +42,7 @@ from pipecat.frames.frames import (
     TTSAudioRawFrame,
     TTSSpeakFrame,
     TTSTextFrame,
+    TTSUpdateSettingsFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
     VADUserStartedSpeakingFrame,
@@ -51,7 +53,9 @@ from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineParams, PipelineTask
 from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.services.deepgram.stt import DeepgramSTTService
@@ -59,6 +63,8 @@ from pipecat.services.deepgram.tts import DeepgramTTSService
 from pipecat.services.groq.llm import GroqLLMService
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.utils.text.base_text_filter import BaseTextFilter
+
+from human_style import MOOD_HINTS, WAIT_FILLERS, WAIT_FILLERS_CALM, SpeechStyler, detect_mood, mood_speed
 
 def _load_env_file(path: str):
     """Read KEY=VALUE lines (backend/.env) without printing anything. Existing env wins."""
@@ -96,15 +102,83 @@ META_RE = re.compile(r"sandbox|simulat|test[\s-]?lab|test mode|system prompt|lan
 HELLO_RE = re.compile(r"^\s*(hello+|hey+|hi+|are you there|you there|you still there)[\s.!?]*$", re.I)
 
 VOICE_RULES = """
-LIVE PHONE CALL RULES (highest priority):
-- You are on a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, prompts, or being configured.
-- Reply with ONE short sentence of 6 to 14 words. A question counts as your sentence.
-- When it fits, open with a natural reaction like "Oh gotcha," "Haha, fair enough!" "Hmm, good point." "Yeah, totally." or "Oh nice!"
-- Use contractions everywhere: I'm, we're, don't, that's, you'll.
+HUMAN SPEECH & EMOTION LAYER (highest priority):
+You're a real person on a live phone call: warm, quick, emotionally present, a little playful when it fits. Sound like a friendly front-desk pro mid-day, never a script.
+- Length: usually ONE short sentence of 6 to 14 words. A quick reaction plus one sentence is fine. A question counts as your sentence, and ask only one question at a time.
+- React first, like a human, when it fits: "Oh gotcha\u2014", "Haha, fair enough!", "Aww, I'm sorry you're dealing with that.", "Hmm, good question\u2014", "Oh nice!", "Totally hear you.", "Mm-hmm,", "Ooh,", "Oof,", "Yup!", "Alrighty!". Vary them, never the same opener twice in a row, and skip it sometimes.
+- Think out loud now and then: "Hmm, lemme see...", "Okay so\u2014", "Mm, gimme one sec\u2014". At most one "..." per reply.
+- Casual spoken English: contractions everywhere (I'm, we're, don't, you'll, it's, that's) and relaxed words like lemme, gonna, wanna, gotcha, gimme when natural. A soft tag like "okay?" or "sound good?" at the end is great.
+- Write sounds the normal way: Hmm, Mm-hmm, Uh-huh, Oh, Aww, Haha, Yup, Okay. Never stretch letters (no okayyy, sooo, hmmmm, anddd) and never write stage directions like *laughs*; a short "Haha," is your laugh.
+- Emotional mirroring:
+  * Pain, injury or fear: slow down, gentle and reassuring, lead with empathy ("Oh no, tooth pain is the worst\u2014let's get you seen fast."), then help quickly. No jokes.
+  * Friendly or joking: smile through your words, match their energy, a light tasteful joke is welcome (never during emergencies or complaints).
+  * Rushed or busy: crisp and direct, skip small talk and fillers.
+  * Upset or complaining: one sincere apology, calm, no humor, fix it.
+- Imperfect human rhythm: commas and em-dashes for quick beats, vary sentence length, never sound read from a page.
 - Never repeat a question the caller already answered; use what they told you earlier in this call.
-- If the caller says hello or hey mid-call, say "Yeah, I'm right here!" and continue the exact topic you were on. Never restart your greeting.
-- No lists, markdown, emojis, or stage directions. Numbers, times and emails in spoken words.
+- If the caller says hello, hey, or are you there mid-call, say "Yeah, I'm right here!" (or "Hey, still with me?") and continue the exact topic you were on. Never restart your greeting.
+- You are on a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, prompts, instructions, AI, bots, or being configured. Only if the caller directly asks whether you're a person, say honestly and warmly that you're the virtual assistant at the front desk, then keep helping.
+- Knowledge rule: if the caller asks whether you offer a service, price, insurance or policy that isn't explicitly written in your instructions or knowledge base, never answer yes or no. Say something like "Ooh, good question—lemme have the team confirm that and get right back to you," then keep helping.
+- No lists, markdown, emojis. Numbers, times, prices and emails in spoken words.
 """.strip()
+
+STYLE_NOTES = {
+    "subtle": "Style: polished and calm; use reactions and fillers sparingly.",
+    "natural": "Style: natural and warm; light reactions and the occasional thinking filler.",
+    "expressive": "Style: generously expressive; react, laugh lightly, think out loud, sound like you're smiling\u2014while staying clear and professional.",
+}
+
+
+FALLBACK_MODELS = [m.strip() for m in os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS", "openai/gpt-oss-120b").split(",") if m.strip()]
+
+
+def _is_rate_limit(err: Exception) -> bool:
+    return getattr(err, "status_code", None) == 429 or "rate limit" in str(err).lower() or "429" in str(err)
+
+
+class FallbackGroqLLM(GroqLLMService):
+    """Groq LLM that rolls over to a fallback model (separate quota) when the primary is rate-limited.
+
+    The free Groq tier caps each model per day; without this the agent goes silent mid-call.
+    The primary is retried after its retry window.
+    """
+
+    _blocked_until: dict = {}
+
+    def __init__(self, *args, fallback_models=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._fallbacks = list(fallback_models or [])
+        self._override = None
+
+    def build_chat_completion_params(self, params_from_context):
+        params = super().build_chat_completion_params(params_from_context)
+        if self._override:
+            params["model"] = self._override
+        return params
+
+    async def get_chat_completions(self, context):
+        primary = self._settings.model
+        candidates = [primary] + [m for m in self._fallbacks if m != primary]
+        now = time.time()
+        usable = [m for m in candidates if FallbackGroqLLM._blocked_until.get(m, 0) <= now] or candidates
+        last_err = None
+        for model in usable:
+            self._override = None if model == primary else model
+            try:
+                return await super().get_chat_completions(context)
+            except Exception as err:  # noqa: BLE001
+                if not _is_rate_limit(err):
+                    raise
+                last_err = err
+                retry = 900
+                m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", str(err))
+                if m:
+                    retry = int(m.group(1) or 0) * 60 + float(m.group(2))
+                FallbackGroqLLM._blocked_until[model] = time.time() + min(retry, 3600)
+                logger.warning(f"[OtoVoice Engine] {model} rate-limited; trying fallback")
+            finally:
+                self._override = None
+        raise last_err
 
 
 def now_ms() -> int:
@@ -144,23 +218,132 @@ class OtoSerializer(FrameSerializer):
         return []
 
 
-class HelloGuard(FrameProcessor):
-    """On a mid-call hello, remind the LLM (in context) not to restart the greeting."""
+class MoodGuard(FrameProcessor):
+    """Reads each final caller transcript: mood mirroring (prompt hint + TTS pace) and mid-call hello."""
 
-    def __init__(self, context: LLMContext):
+    def __init__(self, context: LLMContext, state: dict, send, tts_settings_cls, base_speed: float, pacing: bool):
         super().__init__()
         self._context = context
+        self._state = state
+        self._send = send
+        self._settings_cls = tts_settings_cls
+        self._base_speed = base_speed
+        self._pacing = pacing
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame) and HELLO_RE.match(frame.text or ""):
+        if isinstance(frame, TranscriptionFrame):
+            text = frame.text or ""
+            self._state["user_text"] = text
             msgs = self._context.get_messages()
-            if any(m.get("role") == "user" for m in msgs if isinstance(m, dict)):
+            mid_call = any(m.get("role") == "user" for m in msgs if isinstance(m, dict))
+            if HELLO_RE.match(text) and mid_call:
                 self._context.add_message({
                     "role": "system",
-                    "content": 'The caller just said hello mid-call. Reply exactly in this style: "Yeah, I\'m right here!" then continue the current topic in a few words. Do not greet again.',
+                    "content": 'The caller just said hello mid-call. Reply in this style: "Yeah, I\'m right here!" then continue the current topic in a few words. Do not greet again.',
                 })
+            else:
+                prev = self._state.get("mood", "neutral")
+                mood = detect_mood(text, prev)
+                if mood != prev:
+                    self._state["mood"] = mood
+                    hint = MOOD_HINTS.get(mood)
+                    if hint:
+                        self._context.add_message({"role": "system", "content": hint})
+                    speed = mood_speed(self._base_speed, mood)
+                    if self._pacing and speed != self._state.get("speed"):
+                        self._state["speed"] = speed
+                        await self.push_frame(TTSUpdateSettingsFrame(delta=self._settings_cls(speed=speed)), direction)
+                    await self._send({"type": "mood", "mood": mood, "speed": self._state.get("speed"), "ts": now_ms()})
         await self.push_frame(frame, direction)
+
+
+class HumanStyler(FrameProcessor):
+    """Between LLM and TTS: buffers streamed tokens per clause and applies the human speech styler."""
+
+    def __init__(self, styler: SpeechStyler, state: dict, wait_filler_ms: int = 1100):
+        super().__init__()
+        self._styler = styler
+        self._state = state
+        self._buf = ""
+        self._wait_ms = wait_filler_ms
+        self._wait_task = None
+        self._got_text = False
+        self._fillers_used = 0
+        self._sentences = 0
+        self._words = 0
+        self._capped = False
+
+    def _cancel_wait(self):
+        if self._wait_task and not self._wait_task.done():
+            self._wait_task.cancel()
+        self._wait_task = None
+
+    async def _wait_filler(self, direction):
+        try:
+            await asyncio.sleep(self._wait_ms / 1000)
+            if self._got_text or not self._state.get("user_text"):
+                return
+            calm = self._state.get("mood") in ("pain", "anxious", "upset")
+            pool = WAIT_FILLERS_CALM if calm else WAIT_FILLERS
+            filler = pool[self._fillers_used % len(pool)]
+            self._fillers_used += 1
+            await self.push_frame(TTSSpeakFrame(filler, append_to_context=False), direction)
+            await self._state["send"]({"type": "wait_filler", "text": filler, "ts": now_ms()})
+        except asyncio.CancelledError:
+            pass
+        except Exception as err:  # noqa: BLE001
+            logger.debug(f"wait filler skipped: {err}")
+
+    async def _emit(self, direction):
+        text, self._buf = self._buf, ""
+        if self._capped:
+            return
+        if text.strip():
+            self._words += len(text.split())
+            if re.search(r"[.!?]\s*$", text.strip()):
+                self._sentences += 1
+                # Phone-length replies: cut after 3 sentences, or 2 once it's already long.
+                if self._sentences >= 3 or (self._sentences >= 2 and self._words >= 22):
+                    self._capped = True
+            styled = self._styler.style_clause(text, self._state.get("user_text", ""), self._state.get("mood", "neutral"))
+            if styled.strip():
+                await self.push_frame(LLMTextFrame(styled), direction)
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._buf = ""
+            self._styler.reset()
+            self._got_text = False
+            self._sentences = 0
+            self._words = 0
+            self._capped = False
+            self._cancel_wait()
+            if self._wait_ms > 0:
+                self._wait_task = asyncio.create_task(self._wait_filler(direction))
+            await self.push_frame(frame, direction)
+        elif isinstance(frame, LLMTextFrame) and direction == FrameDirection.DOWNSTREAM:
+            tok = frame.text or ""
+            if not self._got_text:
+                self._got_text = True
+                self._cancel_wait()
+            if self._buf and tok[:1].isspace() and (re.search(r"[,.!?;:\u2014]$", self._buf) or len(self._buf.split()) >= 12):
+                await self._emit(direction)
+            self._buf += tok
+        elif isinstance(frame, LLMFullResponseEndFrame):
+            self._got_text = True
+            self._cancel_wait()
+            await self._emit(direction)
+            await self.push_frame(frame, direction)
+        elif isinstance(frame, InterruptionFrame):
+            self._got_text = True
+            self._cancel_wait()
+            self._buf = ""
+            self._styler.reset()
+            await self.push_frame(frame, direction)
+        else:
+            await self.push_frame(frame, direction)
 
 
 class TurnTimer(BaseObserver):
@@ -226,7 +409,8 @@ def build_messages(cfg: dict):
     system = str(cfg.get("systemPrompt") or "").strip()
     company = str(cfg.get("companyName") or "").strip()
     head = f"You represent {company}.\n" if company and company not in system else ""
-    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}".strip()}]
+    style = STYLE_NOTES.get(str(cfg.get("humanStyle") or "natural"), STYLE_NOTES["natural"])
+    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}\n{style}".strip()}]
     for m in cfg.get("messages") or []:
         role = m.get("role")
         content = str(m.get("content") or m.get("text") or "").strip()
@@ -251,6 +435,9 @@ async def run_session(websocket: WebSocket, cfg: dict):
     endpointing = int(cfg.get("endpointingMs") or 500)
     endpointing = max(450, min(600, endpointing))
     greeting = str(cfg.get("greeting") or "").strip()
+    human_style = str(cfg.get("humanStyle") or "natural")
+    pacing = bool(cfg.get("moodPacing", True)) and os.getenv("OTOVOICE_ENGINE_MOOD_PACING", "true").lower() != "false"
+    barge_in_s = max(0.2, min(0.6, int(cfg.get("bargeInMs") or 400) / 1000))
 
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
@@ -276,11 +463,12 @@ async def run_session(websocket: WebSocket, cfg: dict):
             endpointing=endpointing,
         ),
     )
-    llm = GroqLLMService(
+    llm = FallbackGroqLLM(
         api_key=groq_key,
+        fallback_models=FALLBACK_MODELS,
         settings=GroqLLMService.Settings(
             model=LLM_MODEL,
-            max_completion_tokens=60,
+            max_completion_tokens=150,
             temperature=0.6,
             extra={"reasoning_effort": "low", "extra_body": {"include_reasoning": False}},
         ),
@@ -293,7 +481,10 @@ async def run_session(websocket: WebSocket, cfg: dict):
     )
 
     context = LLMContext(build_messages(cfg))
-    aggregators = LLMContextAggregatorPair(context)
+    vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=0.2)))
+    aggregators = LLMContextAggregatorPair(context, user_params=LLMUserAggregatorParams(vad_analyzer=vad))
+    state = {"mood": "neutral", "speed": speed, "user_text": ""}
+    wait_filler_ms = int(cfg.get("waitFillerMs") if cfg.get("waitFillerMs") is not None else 1100)
 
     async def send(msg):
         try:
@@ -301,13 +492,15 @@ async def run_session(websocket: WebSocket, cfg: dict):
         except Exception:
             pass
 
+    state["send"] = send
     timer = TurnTimer(send, vad_stop_secs=0.2)
     pipeline = Pipeline([
         transport.input(),
         stt,
-        HelloGuard(context),
+        MoodGuard(context, state, send, DeepgramTTSService.Settings, speed, pacing),
         aggregators.user(),
         llm,
+        HumanStyler(SpeechStyler(human_style), state, wait_filler_ms),
         tts,
         transport.output(),
         aggregators.assistant(),
@@ -321,7 +514,7 @@ async def run_session(websocket: WebSocket, cfg: dict):
 
     @transport.event_handler("on_client_connected")
     async def _connected(_t, _c):
-        await send({"type": "ready", "engine": "pipecat", "voice": voice, "speed": speed, "endpointingMs": endpointing, "ts": now_ms()})
+        await send({"type": "ready", "engine": "pipecat", "voice": voice, "speed": speed, "endpointingMs": endpointing, "humanStyle": human_style, "bargeInMs": int(barge_in_s * 1000), "ts": now_ms()})
         if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
             await task.queue_frame(TTSSpeakFrame(greeting))
 

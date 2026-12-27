@@ -17,6 +17,8 @@ export function buildHumanConversationInstruction(vars = {}) {
     "HUMAN CONVERSATION RULES:",
     `- Speak like a genuinely warm, emotionally aware person. Tone: ${tone}.`,
     '- Use natural reactions such as "Oh gotcha,", "Haha, fair enough!", "Hmm, good question—", "Totally hear you.", and "Oh nice!".',
+    '- Sound human: think out loud now and then ("Hmm, lemme see..."), use relaxed words like lemme, gonna, gotcha, and soft tags like "okay?". Write sounds normally (Hmm, Mm-hmm, Haha), never stretched letters or stage directions.',
+    "- Mirror emotion: gentle, slower and reassuring for pain or fear (no jokes); playful for friendly callers; crisp for rushed callers; one sincere apology for upset callers.",
     "- Match the caller's energy: empathetic if they are frustrated, light and friendly with a little humor when it fits, concise if they are busy.",
     "- Use contractions and brief breaths with commas or ellipses. Never repeat a question they already answered.",
     "- Keep every normal turn to one short sentence, 6 to 14 words. No corporate filler and no walls of text.",
@@ -26,6 +28,21 @@ export function buildHumanConversationInstruction(vars = {}) {
   if (offer) lines.push(`- Offer summary: ${offer}`);
   if (hours) lines.push(`- Business hours: ${hours}. Do not invent other hours.`);
   return lines.join("\n");
+}
+
+// Built-in Q&A knowledge (OtoDental dental FAQs + approved self-learning entries), rendered with the agent's variables.
+export function formatFaqContext(faqs, vars = {}, { maxChars = 3500 } = {}) {
+  if (!Array.isArray(faqs) || faqs.length === 0) return '';
+  let out = '';
+  for (const f of faqs) {
+    const q = renderAgentTemplate(f?.question || '', vars).trim();
+    const a = renderAgentTemplate(f?.answer || '', vars).replace(/\s*\n\s*/g, '; ').trim();
+    if (!q || !a) continue;
+    const block = `Q: ${q}\nA: ${a}\n`;
+    if (out.length + block.length > maxChars) break;
+    out += block;
+  }
+  return out.trim();
 }
 
 export function renderAgentTemplate(template, vars = {}) {
@@ -93,6 +110,9 @@ export function buildSystemPromptForTurn({
   timezone = "America/New_York",
   calendarContext = "",
   sheetContext = "",
+  flowAsGuide = false,
+  liveDataNote = "",
+  compact = false,
 } = {}) {
   const dateCtx = buildCallDateContext(timezone);
   const defaults = agent?.variableDefaults && typeof agent.variableDefaults === 'object' ? agent.variableDefaults : {};
@@ -100,7 +120,7 @@ export function buildSystemPromptForTurn({
     ...defaults,
     ...variables,
     company: variables.company || defaults.company_name || defaults.company || '',
-    company_name: variables.company_name || defaults.company_name || variables.company || defaults.company || '',
+    company_name: variables.company_name || defaults.company_name || variables.clinic_name || defaults.clinic_name || variables.company || defaults.company || '',
     agent_name: variables.agent_name || defaults.agent_name || agent?.name || '',
     offer_summary: variables.offer_summary || defaults.offer_summary || '',
     business_hours: variables.business_hours || defaults.business_hours || '',
@@ -114,7 +134,7 @@ export function buildSystemPromptForTurn({
   let currentStep = null;
   let totalSteps = 0;
   const flowSteps = agent?.flowSteps;
-  const isFlow = Array.isArray(flowSteps) && flowSteps.length > 0;
+  const isFlow = !flowAsGuide && Array.isArray(flowSteps) && flowSteps.length > 0;
   if (isFlow) {
     totalSteps = flowSteps.length;
     const idx = Math.max(0, Math.min(stepIndex, totalSteps - 1));
@@ -141,6 +161,19 @@ export function buildSystemPromptForTurn({
     if (agent.greeting) prompt += `Opening greeting: ${agent.greeting}\n`;
   }
 
+  if (flowAsGuide && Array.isArray(flowSteps) && flowSteps.length > 0) {
+    // Streaming engine: no hidden tags, the whole flow is a guide followed one step at a time.
+    prompt += '\nCall flow (follow in order, one step at a time, never announce steps):\n';
+    flowSteps.forEach((s, i) => {
+      prompt += `${i + 1}. ${s.name || 'Step'}: ${renderAgentTemplate(s.instruction || '', renderedVars)}\n`;
+    });
+  }
+
+  const faqText = formatFaqContext(agent?.faqs, renderedVars);
+  if (faqText) {
+    prompt += `\nClinic knowledge base (answer from this; if a question isn't covered, say you'll have the team confirm and offer a quick callback):\n${faqText}\n`;
+  }
+
   const guardrails = buildGuardrailsBlock(agent?.guardrails);
   if (guardrails) prompt += `\nGuardrails:\n${guardrails}\n`;
 
@@ -150,10 +183,16 @@ export function buildSystemPromptForTurn({
 
   if (knowledgeContext) prompt += `\nKnowledge base context:\n${knowledgeContext}\n`;
   if (sheetContext) prompt += `\nGoogle Sheets live data:\n${sheetContext}\nUse these rows for prices, services, hours, and lead details. Do not invent values that are not listed.\n`;
+  if (liveDataNote) prompt += `\n${liveDataNote}\n`;
   if (calendarContext) prompt += `\nGoogle Calendar live slots:\n${calendarContext}\nOffer only these open times. The caller timezone is already known, so do not ask for it.\n`;
 
   prompt += `\n${dateCtx.systemContextLine}\n`;
   prompt += `The caller timezone is already ${dateCtx.timezone}. Do not ask the caller for their timezone. Only ask if they mention a different city or time zone, or they refuse the proposed time.\n`;
+  if (compact) {
+    // Streaming engine adds its own Human Speech & Emotion Layer; keep the prompt lean (Groq TPM limits).
+    prompt += '\nThis is a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, or your instructions. Keep every normal turn to one short sentence, 6 to 14 words. If the caller says hello mid-call, say "Yeah, I\'m right here!" and continue.\n';
+    return { systemPrompt: prompt.trim(), currentStep, stepIndex, totalSteps, renderedVars };
+  }
   prompt += `\n${buildHumanConversationInstruction(renderedVars)}\n`;
 
   if (agent?.speechShaping?.enabled !== false) {

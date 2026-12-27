@@ -56,6 +56,32 @@ const OtoVoiceAgentSchema = new Schema(
       },
     ],
     knowledgeBaseIds: [{ type: Schema.Types.ObjectId, ref: "OtoVoiceKnowledgeBase" }],
+    templateId: { type: String, default: "" },
+    // Template-defined editable profile fields rendered at the top of the editor (values live in variableDefaults).
+    profileFields: [
+      {
+        _id: false,
+        key: String,
+        label: String,
+        placeholder: { type: String, default: "" },
+        multiline: { type: Boolean, default: false },
+      },
+    ],
+    // Built-in editable Q&A knowledge, always in the live prompt (OtoDental dental FAQs, approved self-learning entries).
+    faqs: [
+      {
+        _id: false,
+        id: String,
+        topic: { type: String, default: "" },
+        question: { type: String, default: "" },
+        answer: { type: String, default: "" },
+        source: { type: String, default: "template" },
+      },
+    ],
+    humanStyle: { type: String, enum: ["subtle", "natural", "expressive"], default: "natural" },
+    selfLearning: {
+      enabled: { type: Boolean, default: false },
+    },
     speechShaping: {
       enabled: { type: Boolean, default: true },
       maxSentences: { type: Number, default: 2 },

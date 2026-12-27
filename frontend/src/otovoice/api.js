@@ -315,3 +315,19 @@ export async function markPhoneDnc(phone, reason = 'Marked DNC from Campaigns UI
 export function getCampaignExportUrl(id) {
   return `${BASE}/campaigns/${id}/export`;
 }
+
+// Self-learning suggestions (pending knowledge gaps from real calls)
+export async function listKbSuggestions(agentId) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${agentId}/kb-suggestions`);
+  return asObject(data);
+}
+
+export async function approveKbSuggestion(id, payload = {}) {
+  const { data } = await axiosInstance.post(`${BASE}/kb-suggestions/${id}/approve`, payload);
+  return asObject(data);
+}
+
+export async function dismissKbSuggestion(id) {
+  const { data } = await axiosInstance.post(`${BASE}/kb-suggestions/${id}/dismiss`);
+  return asObject(data);
+}

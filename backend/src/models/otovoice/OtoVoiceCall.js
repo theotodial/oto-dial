@@ -52,6 +52,7 @@ const OtoVoiceCallSchema = new Schema(
     endedAt: { type: Date },
     callerPhone: { type: String, default: "" },
     contactId: { type: Schema.Types.ObjectId, ref: "OtoVoiceContact" },
+    selfLearning: { type: Schema.Types.Mixed, default: null },
     qaResult: {
       sentiment: { type: String, enum: ["Positive", "Neutral", "Negative", ""], default: "" },
       goalAchieved: { type: Boolean, default: false },
