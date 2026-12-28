@@ -106,12 +106,23 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
     if (botTrackId !== track.id || !audioEl.srcObject) {
       botTrackId = track.id;
       audioEl.srcObject = new MediaStream([track]);
+      lowLatencyPlayout(track);
     }
     if (!audioEl.paused) return;
     const p = audioEl.play();
     if (p?.catch) p.catch(() => onError?.("Tap the page once to let the agent's voice play."));
   };
   let rtc = null; // our SmallWebRTCTransport (its RTCPeerConnection is rtc.pc)
+  // Ask Chrome's jitter buffer to play as early as the network allows (it still adapts to real jitter):
+  // measured ~300 ms average buffering on a 250 ms-RTT link without this hint.
+  const lowLatencyPlayout = (track) => {
+    try {
+      const r = rtc?.pc?.getReceivers?.().find((x) => x.track === track || x.track?.id === track.id);
+      if (!r) return;
+      if ("jitterBufferTarget" in r) r.jitterBufferTarget = 0;
+      if ("playoutDelayHint" in r) r.playoutDelayHint = 0;
+    } catch {}
+  };
   const attachFromClient = () => {
     try {
       const local = client?.tracks?.()?.local?.audio;

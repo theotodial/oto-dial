@@ -19,6 +19,7 @@ import re
 import time
 
 import httpx
+import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -33,6 +34,7 @@ logger.remove()
 logger.add(lambda msg: _sys.stderr.write(str(msg)), level=os.getenv("OTOVOICE_ENGINE_LOG_LEVEL", "INFO"), colorize=False)
 
 from pipecat.frames.frames import (
+    InputAudioRawFrame,
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     CancelFrame,
@@ -209,6 +211,8 @@ LLM_HEDGE_SECS = float(os.getenv("OTOVOICE_ENGINE_LLM_HEDGE_SECS", "0.45"))
 # Smart-turn: when the model thinks the caller is mid-thought it waits for more speech. Pipecat's default
 # waits 3 s of silence, which was the ~3.5-4 s "latency spikes". 0.8 s still covers a breath.
 TURN_MAX_PAUSE = float(os.getenv("OTOVOICE_ENGINE_TURN_MAX_PAUSE", "0.55"))
+# Silence before VAD calls the caller done. Measured VAD lag behind the real end of speech: 260-460 ms at 0.2.
+VAD_STOP = float(os.getenv("OTOVOICE_ENGINE_VAD_STOP_SECS", "0.15"))
 DEFAULT_VOICE = "aura-2-thalia-en"
 CARTESIA_FALLBACK_VOICE = "aura-2-helena-en"
 CARTESIA_MODEL = os.getenv("OTOVOICE_ENGINE_CARTESIA_MODEL", "sonic-3.6")
@@ -909,6 +913,7 @@ class TurnTimer(BaseObserver):
         self._vad_stop_ms = int(vad_stop_secs * 1000)
         self._seen = set()
         self.turns = []
+        self._last_loud = 0
         self._reset()
 
     def _reset(self):
@@ -917,6 +922,15 @@ class TurnTimer(BaseObserver):
 
     async def on_push_frame(self, data: FramePushed):
         f = data.frame
+        if isinstance(f, InputAudioRawFrame):
+            # Real end of the caller's speech as the engine hears it (VAD stop lags it by stop_secs + smoothing).
+            try:
+                a = np.frombuffer(f.audio, dtype=np.int16)
+                if a.size and float(np.sqrt(np.mean(a.astype(np.float32) ** 2))) > 400:
+                    self._last_loud = now_ms()
+            except Exception:  # noqa: BLE001
+                pass
+            return
         if f.id in self._seen:
             return
         self._seen.add(f.id)
@@ -929,6 +943,7 @@ class TurnTimer(BaseObserver):
                 self.t["speechStart"] = now_ms()
         elif isinstance(f, VADUserStoppedSpeakingFrame):
             self.t["micStop"] = now_ms() - self._vad_stop_ms
+            self.t["speechEnd"] = self._last_loud or self.t["micStop"]
             for k in ("sttDone", "llmFirstToken", "ttsFirstByte", "audioPlayStart"):
                 self.t.pop(k, None)
         elif isinstance(f, InterimTranscriptionFrame):
@@ -949,7 +964,9 @@ class TurnTimer(BaseObserver):
                 t["audioPlayStart"] = now_ms()
                 base = t["micStop"]
                 rel = {k: max(0, t[k] - base) for k in ("sttDone", "llmFirstToken", "ttsFirstByte", "audioPlayStart") if k in t}
-                turn = {"type": "timing", "turn": len(self.turns) + 1, "ttfaMs": rel.get("audioPlayStart"), **{k + "Ms": v for k, v in rel.items()}, "userText": self.user_text, "ts": now_ms()}
+                speech_end = t.get("speechEnd") or base
+                turn = {"type": "timing", "turn": len(self.turns) + 1, "ttfaMs": rel.get("audioPlayStart"),
+                        "fromSpeechEndMs": max(0, t["audioPlayStart"] - speech_end), "vadLagMs": max(0, base + self._vad_stop_ms - speech_end), **{k + "Ms": v for k, v in rel.items()}, "userText": self.user_text, "ts": now_ms()}
                 self.turns.append(turn)
                 logger.info(f"[OtoVoice Engine] timing {json.dumps({k: v for k, v in turn.items() if k != 'userText'})}")
                 await self._send(turn)
@@ -1175,8 +1192,8 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
     asyncio.create_task(llm.warm(_sys_text))
     for _name, _handler in (meta.get("functions") or {}).items():
         llm.register_function(_name, _handler, cancel_on_interruption=False)
-    vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=0.2)))
-    turn_stop = BoundedSmartTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)), max_pause=TURN_MAX_PAUSE, vad_stop_secs=0.2)
+    vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=VAD_STOP)))
+    turn_stop = BoundedSmartTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)), max_pause=TURN_MAX_PAUSE, vad_stop_secs=VAD_STOP)
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop]), user_turn_stop_timeout=1.2),
@@ -1207,7 +1224,7 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
             pass
 
     state["send"] = send
-    timer = TurnTimer(send, vad_stop_secs=0.2)
+    timer = TurnTimer(send, vad_stop_secs=VAD_STOP)
     pipeline = Pipeline([
         transport.input(),
         stt,
