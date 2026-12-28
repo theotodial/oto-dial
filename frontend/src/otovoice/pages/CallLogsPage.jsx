@@ -260,6 +260,24 @@ export default function CallLogsPage() {
                   <div className="ov-card-alt" style={{ padding: 16 }}>
                     <SectionTitle icon={Sparkles}>AI summary</SectionTitle>
                     {selected.summary ? <p style={{ fontSize: 13.5, lineHeight: 1.65 }}>{selected.summary}</p> : <p className="ov-text-muted" style={{ fontSize: 13 }}>No summary yet. Run AI analysis to generate one.</p>}
+                    {selected.extracted && typeof selected.extracted === "object" && Object.keys(selected.extracted).length > 0 && (
+                      <div style={{ marginTop: 14 }}>
+                        <SectionTitle icon={ListChecks}>Extracted fields</SectionTitle>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" style={{ fontSize: 13 }}>
+                          {Object.entries(selected.extracted).map(([k, v]) => (
+                            <div key={k} className="flex justify-between gap-2" style={{ borderBottom: "1px solid var(--ov-border)", padding: "4px 0" }}>
+                              <span className="ov-text-muted">{k.replace(/_/g, " ")}</span>
+                              <b>{v === null || v === undefined ? "—" : v === true ? "Yes" : v === false ? "No" : String(v)}</b>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {(selected.endReason || selected.carrier?.hangupCause || selected.testCall) && (
+                      <p className="ov-text-muted" style={{ fontSize: 12, marginTop: 10 }}>
+                        {selected.testCall ? "Free test call. " : ""}{selected.endReason ? `Ended: ${String(selected.endReason).replace(/_/g, " ")}` : ""}{selected.agentVersion ? ` · agent v${selected.agentVersion}` : ""}
+                      </p>
+                    )}
                     {Array.isArray(selected.actionItems) && selected.actionItems.length > 0 && (
                       <div style={{ marginTop: 14 }}>
                         <SectionTitle icon={ListChecks}>Action items</SectionTitle>

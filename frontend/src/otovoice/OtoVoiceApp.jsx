@@ -8,6 +8,8 @@ import TestLabPage from "./pages/TestLabPage";
 import ConnectorsPage from "./pages/ConnectorsPage";
 import CallLogsPage from "./pages/CallLogsPage";
 import BillingPage from "./pages/BillingPage";
+import AnalyticsPage from "./pages/AnalyticsPage";
+import DevelopersPage from "./pages/DevelopersPage";
 
 export default function OtoVoiceApp() {
   return (
@@ -21,6 +23,8 @@ export default function OtoVoiceApp() {
         <Route path="connectors" element={<ConnectorsPage />} />
         <Route path="calls" element={<CallLogsPage />} />
         <Route path="billing" element={<BillingPage />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="developers" element={<DevelopersPage />} />
         <Route path="*" element={<Navigate to="/otovoice" replace />} />
       </Routes>
     </OtoVoiceLayout>

@@ -6,6 +6,7 @@ import {
   PhoneIncoming, Mail, Webhook, Sparkles, Braces, Check, Brain,
 } from 'lucide-react';
 import SelfLearningCard from '../components/SelfLearningCard';
+import AgentLiveCallSettings, { AgentVersionsCard } from '../components/AgentLiveCallSettings';
 import ClinicKnowledgeEditor from '../components/ClinicKnowledgeEditor';
 import {
   listAgents,
@@ -68,6 +69,9 @@ const initialForm = () => ({
   bargeIn: true,
   maxDurationMinutes: 5,
   amdEnabled: false,
+  interruptionSensitivity: 'medium',
+  transferNumber: '',
+  analysisFields: [],
   comfortNoise: true,
   comfortNoiseDb: -38,
   active: true,
@@ -363,6 +367,9 @@ export default function AgentsPage() {
       bargeIn: agent.bargeIn ?? true,
       maxDurationMinutes: agent.maxDurationMinutes ?? 5,
       amdEnabled: agent.amdEnabled ?? false,
+      interruptionSensitivity: agent.interruptionSensitivity ?? 'medium',
+      transferNumber: agent.transferNumber ?? '',
+      analysisFields: Array.isArray(agent.analysisFields) ? agent.analysisFields : [],
       comfortNoise: agent.comfortNoise ?? true,
       comfortNoiseDb: agent.comfortNoiseDb ?? -38,
       active: agent.active ?? true,
@@ -983,6 +990,8 @@ export default function AgentsPage() {
                         help="Keep this very low. -38 dB is a soft office bed under the voice."
                       />
                     )}
+                    <AgentLiveCallSettings form={form} handleChange={handleChange} />
+                    {selectedId && <AgentVersionsCard agentId={selectedId} onRestored={() => window.location.reload()} />}
                   </div>
                 )}
 

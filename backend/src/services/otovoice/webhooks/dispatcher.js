@@ -38,7 +38,7 @@ export function buildCallWebhookPayload({ call, agent = null } = {}) {
     goalMet: Boolean(qaResult?.goalAchieved),
     summary: call?.summary || "",
     qaRubricResults: Array.isArray(qaResult?.checklist) ? qaResult.checklist : [],
-    extractedFields: call?.outcomeJson ?? {},
+    extractedFields: call?.extracted ?? call?.outcomeJson ?? {},
     recordingUrl: call?.audioUrl || "",
     transcript: Array.isArray(call?.transcript) ? call.transcript : [],
     calendarEventId: call?.calendarEventId || "",

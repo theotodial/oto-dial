@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import {
+import { BarChart3, Code2,
   LayoutDashboard,
   Bot,
   Mic,
@@ -38,12 +38,14 @@ const navGroups = [
     items: [
       { to: "/otovoice/test-lab", label: "Test Lab", icon: Mic, title: "Test Lab", sub: "Talk to your agents in real time" },
       { to: "/otovoice/calls", label: "Call Logs", icon: PhoneCall, title: "Call Logs", sub: "Recordings, transcripts and QA" },
+      { to: "/otovoice/analytics", label: "Analytics", icon: BarChart3, title: "Analytics", sub: "Success, latency, cost and outcomes" },
     ],
   },
   {
     label: "Settings",
     items: [
       { to: "/otovoice/connectors", label: "Connectors & AI", icon: PlugZap, title: "Connectors & AI", sub: "Providers, integrations and API keys" },
+      { to: "/otovoice/developers", label: "Developers", icon: Code2, title: "Developers", sub: "API, webhooks and keys" },
       { to: "/otovoice/billing", label: "Billing", icon: Wallet, title: "Billing & Credits", sub: "Wallet, usage and pricing" },
     ],
   },

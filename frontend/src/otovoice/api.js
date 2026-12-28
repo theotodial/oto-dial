@@ -118,6 +118,27 @@ export async function hangupCall(id) {
   return asObject(data);
 }
 
+export async function publishAgent(id, note = '') {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${encodeURIComponent(id)}/publish`, { note });
+  return asObject(data);
+}
+
+export async function listAgentVersions(id) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${encodeURIComponent(id)}/versions`);
+  const obj = asObject(data);
+  return { ...obj, versions: asArray(obj.versions) };
+}
+
+export async function restoreAgentVersion(id, version) {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${encodeURIComponent(id)}/versions/${version}/restore`);
+  return asObject(data);
+}
+
+export async function getAnalytics(days = 30) {
+  const { data } = await axiosInstance.get(`${BASE}/analytics`, { params: { days } });
+  return asObject(data);
+}
+
 export async function getProviderStatus() {
   const { data } = await axiosInstance.get(`${BASE}/status`);
   const obj = asObject(data);

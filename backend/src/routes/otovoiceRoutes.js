@@ -32,6 +32,7 @@ import OtoVoiceKbSuggestion from '../models/otovoice/OtoVoiceKbSuggestion.js';
 import otovoicePhase3Routes from './otovoicePhase3Routes.js';
 import otovoiceWebhooksAndTemplatesRoutes from './otovoiceWebhooksAndTemplatesRoutes.js';
 import otovoiceCampaignRoutes from './otovoiceCampaignRoutes.js';
+import otovoiceAnalyticsRoutes from './otovoiceAnalyticsRoutes.js';
 import { dispatchCallWebhook } from '../services/otovoice/webhooks/dispatcher.js';
 import { retrieveKnowledgeChunks, formatKnowledgeContext } from '../services/otovoice/knowledge/index.js';
 import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition } from '../services/otovoice/flow/engine.js';
@@ -931,5 +932,6 @@ export async function googleCalendarCallbackHandler(req, res) {
 router.use(otovoicePhase3Routes);
 router.use(otovoiceWebhooksAndTemplatesRoutes);
 router.use(otovoiceCampaignRoutes);
+router.use(otovoiceAnalyticsRoutes);
 
 export default router;

@@ -330,8 +330,16 @@ async function maybeSettle(s, deps = {}) {
       integration: s.integration,
     });
     if (!deps.skipWebhook) {
-      const call = await Call.findById(s.callId).lean();
-      dispatchCallWebhook({ userId: s.userId, call, agent: s.agent }).catch(() => {});
+      // Post-call analysis runs in the background: wait (max ~30 s) so the webhook carries summary + extracted fields.
+      (async () => {
+        let call = null;
+        for (let i = 0; i < 10; i += 1) {
+          await new Promise((r) => setTimeout(r, 3000));
+          call = await Call.findById(s.callId).lean();
+          if (call?.summary || (call?.outcome && !["neutral", "unknown"].includes(call.outcome))) break;
+        }
+        if (call) await dispatchCallWebhook({ userId: s.userId, call, agent: s.agent });
+      })().catch(() => {});
     }
     console.log("[OtoVoice Phone] settled callId=" + s.callId + " seconds=" + seconds + " billedMin=" + settled.billedMinutes + " turns=" + timings.length);
   } catch (err) {
