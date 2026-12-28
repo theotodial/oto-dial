@@ -1,0 +1,91 @@
+# OTO Voice — market-readiness audit & build log
+
+Started 2026-12-28 (PKT). Branch work: `gb39-market` -> fast-forward to `tenant-isolation`.
+This file is updated as each phase lands, so an interrupted run never loses findings.
+
+## 1. Competitor research (Dec 2026)
+
+Sources: retellai.com/pricing, retellai.com/features/post-call-analysis, docs.retellai.com (batch call / Dialer),
+docs.vapi.ai (call-analysis, voicemail-detection, tools), bland.ai/pricing, bland.ai/blog/introducing-dashboard-v2,
+dograh.com Bland feature breakdown, toolcrew.app per-minute pricing survey (checked 2026-12-28), morphllm.com comparison (2026-12-19).
+
+| Area | Retell AI | Vapi | Bland AI |
+|---|---|---|---|
+| Price (all-in, ~10k min/mo) | $0.07–0.44/min list; ~$0.124 all-in (platform $0.055 + AI + phone) | $0.05 platform + ~$0.055 AI + phone ≈ $0.111 | $0.12–0.14/min, AI included ≈ $0.146 |
+| Builder | Single/multi-prompt + Conversation Flow, templates, versioning | Assistants, Squads (multi-agent handoff), Workflows | "Bland Agents" (replaced Pathways Oct 2026), Draft/Staging/Production versions, Guardrails tab, Norm builder assistant |
+| Testing | Web call, **phone test call**, LLM simulation testing / test suites | Web call, phone call, **Test Suites / Evals** with simulated callers | Web call, phone call, **Evals on real calls** |
+| Telephony | Buy numbers, import via SIP trunk, inbound + outbound, batch calls -> **Dialer** (retries, SMS steps, federal DNC screening) | Buy/import numbers (Twilio, Telnyx, Vonage, SIP), outbound campaigns | Numbers, inbound, outbound, batch calls, transfers (briefed/live transfers on Enterprise) |
+| Call handling | Voicemail detection (+ leave message), warm/cold transfer, IVR navigation, DTMF, backchannel, interruption sensitivity, responsiveness | Voicemail detection/tool, transfer tool, end-call tool, endpointing/interruption plans, background denoising | Voicemail detection, transfers, wait-for-greeting, interruption threshold |
+| Post-call | **Post-call analysis** fields: Boolean / Text / Number / Selector, summary, sentiment, success; dashboard + webhook + API | **Structured outputs** (JSON schema), summary, success evaluation | Summaries, extraction, Evals |
+| Analytics | Dashboard: call counts, success rate, latency, sentiment, disconnection reasons, cost | Boards / analytics API (custom charts) | Analytics dashboard, call logs |
+| Tools | Custom functions (HTTP), cal.com booking, transfer, end call, MCP | Custom HTTP tools, MCP, GHL/Make/Zapier | Custom tools (HTTP), knowledge bases, memory |
+| Developer | REST API + SDKs, webhooks, API keys | REST API + SDKs, server URL events, API keys, CLI | REST API, webhooks, API keys |
+| Concurrency | 20 free concurrent calls (PAYG) | Plan-based concurrency | Plan caps |
+| Compliance | SOC2 Type II, HIPAA, GDPR, RBAC + SSO on Enterprise | SOC2, HIPAA (add-on), GDPR | SOC2, HIPAA, GDPR |
+
+What reviewers praise: Retell — sub-second latency, turn-taking quality, post-call analysis, easy phone test call;
+Vapi — flexibility / bring-your-own models, developer tooling, test suites; Bland — all-in pricing, enterprise
+self-hosted stack, guardrails. Common complaints: Vapi bills stack up on top of $0.05; Bland's pricing and builder churn;
+Retell gets expensive on premium models.
+
+**Where OTO Voice can stand out:** all-in low cost (Groq + Deepgram + Cartesia on our own stack, no per-minute platform
+markup), built-in vertical Pro Templates (OtoDental) with self-learning KB suggestions, numbers + human dialer + AI in one
+product (same numbers, same account), and a real phone test call from the dashboard.
+
+## 2. What OTO Voice already has (from code, commit 6afd0ef)
+
+Pages: Overview (numbers on Overview), Agents Builder, Knowledge Base, Campaigns, Test Lab (Pipecat SmallWebRTC),
+Call Logs (recordings/transcripts/QA/latency cards), Connectors & AI (providers, Google Calendar/Sheets, webhooks,
+API keys), Billing.
+Backend: agents CRUD + duplicate, KB (file/text/url/sync/search), contacts + DNC, campaigns (CSV import,
+start/pause/resume/stop/export, concurrency, calling window), webhooks (config, deliveries, signed test), workspace
+API keys (sha256-hashed, `ovk_` prefix), public `POST /api/otovoice/triggers/call`, templates gallery + clone,
+self-learning suggestions, scenario suite runner, post-call QA evaluator, number->agent routing,
+FreeSWITCH originate (`otovoice_ai_call` + mod_audio_stream -> legacy Node pipeline).
+
+## 3. Gap map (filled in as work lands — see §6)
+
+| Feature buyers expect | Retell / Vapi / Bland | OTO Voice before | Status |
+|---|---|---|---|
+| Real phone test call from dashboard | ✓ / ✓ / ✓ | Legacy FS + Node pipeline, never verified, not on Pipecat | building |
+| Inbound calls answered by the agent | ✓ / ✓ / ✓ | Number routes saved, not wired to the AI | building / needs Oto |
+| Analytics dashboard (success, latency, cost, outcomes) | ✓ / ✓ / ✓ | Overview counters only | building |
+| Post-call extraction fields (bool/text/number/selector) | ✓ / ✓ / ~ | Fixed summary/QA only | building |
+| Agent versioning / publish | ✓ / ~ / ✓ | none | building |
+| Calling-hours / DNC / concurrency on single API calls | ✓ / ~ / ✓ | campaigns only; API trigger capped at 2 | partly |
+| Developer API docs page | ✓ / ✓ / ✓ | none (keys + webhooks only) | building |
+| Per-agent latency / interruption settings | ✓ / ✓ / ✓ | engine fields exist (endpointing/bargeIn) | verify UI |
+| Voicemail detection | ✓ / ✓ / ✓ | campaign flag + VAD heuristic (legacy path) | review |
+| Transfer to human | ✓ / ✓ / ✓ | tool exists on legacy path | review |
+| Template gallery | ✓ / ✓ / ✓ | ✓ Pro Templates | have |
+| Batch campaigns w/ retry & schedule | ✓ / ✓ / ✓ | ✓ | have |
+
+## 4. Security audit findings
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| S1 | **Critical** | ESL command injection: `callerId` and `timezone` from the request body are interpolated unescaped into `bgapi originate {...}` (`/test/call-phone`, and `timezone` on the public API trigger). A logged-in user could add arbitrary channel variables (e.g. `api_on_answer`) and run FreeSWITCH API commands. Also allowed caller-ID spoofing (any number). | pending |
+| S2 | High | Public API trigger `POST /triggers/call` (live mode) used `skipWalletGate: true` — any API-key holder could place unlimited PSTN calls with no balance. | pending |
+| S3 | High | SSRF in KB URL ingestion: hostname-string check only (no DNS resolution, no IPv6/mapped/decimal/0.0.0.0/CGNAT checks, redirects followed). A domain resolving to 127.0.0.1 could reach internal ports (engine 8765, ESL 8021 is TCP-only but HTTP probing still possible). | pending |
+| S4 | High | Webhook URL (`PUT /webhooks/config`, agent post-call webhook) not validated at all -> SSRF to localhost/internal services on every call event. | pending |
+| S5 | Medium | `/ws/otovoice` (FS audio bridge) trusts `userId/agentId/callId` query params with no auth. Mitigated today by ufw (5000 not public, not proxied by nginx) but one config change away from open. | pending |
+| S6 | Medium | `POST /calls/:id/hangup-hook` accepts `rawDurationSeconds`/transcript from the client -> a user can under-bill their own calls. | pending |
+| S7 | Low | JWT fallback secret `'otovoice-state'` when `JWT_SECRET` unset (it is set in prod). | pending |
+| S8 | Low | `OTOVOICE_ALLOW_DEMO_SKIP=true` would let every user skip the wallet gate (not set in prod). | pending |
+| S9 | Medium | No rate limits on expensive OTO Voice endpoints (`/test/chat`, `/voices/preview`, `/test/call-phone`, KB ingest, public trigger). | pending |
+| S10 | Info | Global CORS reflects any origin with credentials, but auth is Bearer-header only (no cookies), so no cross-site data theft. Left as is (shared by the whole app). | n/a |
+| S11 | Info | Workspace API keys are sha256-hashed and only shown once — good. Secrets in logs: console mask installed globally (`installConsoleMask`), engine `secret_mask`. | ok |
+
+Dependency audit (`npm audit --omit=dev`, `pip-audit`):
+- backend: 2 critical (mongoose/mongodb), 4 high (exceljs/unzipper, nodemailer, ip-address via geoip-lite) — **all fixes are major-version upgrades of libraries shared by the whole live app** (human dialer, billing). Not upgraded in this pass to avoid breaking paid users; recommended as a separate, tested upgrade.
+- frontend: 3 high (react-router 7 major, d3-color fixable, ip-address).
+- engine: pillow 13.0.0 CVE-2026-137940 (no fixed release listed yet; used only transitively).
+
+## 5. Bugs found
+
+- Backend test suite: 370 pass / 2 skipped / 0 fail at 6afd0ef.
+- (more as they are found)
+
+## 6. Build log
+
+(appended per increment)
