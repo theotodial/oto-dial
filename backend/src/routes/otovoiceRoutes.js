@@ -1,5 +1,5 @@
 import express from 'express';
-import { engineHealth, ENGINE_WS_PATH } from '../services/otovoice/engine/engineProxy.js';
+import { engineHealth, ENGINE_OFFER_PATH, iceServersFor, handleEngineOffer, handleEngineIcePatch } from '../services/otovoice/engine/engineProxy.js';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import { buildGoogleAuthUrl, exchangeCodeForTokens, getGoogleRedirectUri } from '../services/otovoice/connectors/googleCalendar.js';
@@ -224,8 +224,17 @@ router.get('/status', asyncHandler(async (req, res) => {
 // Static in-memory edge-tts catalog; allow private browser caching so it is not refetched constantly.
 router.get('/engine/status', asyncHandler(async (_req, res) => {
   const h = await engineHealth();
-  res.json({ enabled: h.enabled, healthy: h.healthy, wsPath: ENGINE_WS_PATH });
+  res.json({ enabled: h.enabled, healthy: h.healthy, transport: 'webrtc', offerPath: ENGINE_OFFER_PATH });
 }));
+
+// WebRTC Test Lab: fresh ICE servers (Google STUN + our coturn with short-lived credentials) per call.
+router.get('/engine/ice', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ iceServers: iceServersFor(String(req.userId)) });
+});
+// SDP offer (new call or renegotiation) and trickle ICE, proxied to the engine on 127.0.0.1.
+router.post('/engine/offer', asyncHandler((req, res) => handleEngineOffer(req, res)));
+router.patch('/engine/offer', asyncHandler((req, res) => handleEngineIcePatch(req, res)));
 
 router.get('/voices', (_req, res) => {
   res.set('Cache-Control', 'private, max-age=3600');

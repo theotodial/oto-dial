@@ -1,13 +1,15 @@
 """OTO Voice streaming engine (Pipecat).
 
-Browser/phone audio (PCM16 mono 16 kHz over one WebSocket) ->
-Silero VAD (barge-in) -> Deepgram streaming STT -> Groq openai/gpt-oss-120b
-(streaming, 20b fallback) -> Deepgram Aura-2 or Cartesia Sonic streaming TTS
-(Aura-2 failover) -> PCM back on the same socket.
+Browser mic over WebRTC (Pipecat SmallWebRTCTransport, Opus/RTP) ->
+Silero VAD (barge-in) -> Deepgram nova-3 streaming STT -> Groq openai/gpt-oss-120b
+(streaming, 20b fallback, key rotation, code-level reply cap) -> Cartesia Sonic or
+Deepgram Aura-2 streaming TTS (Aura-2 failover) -> WebRTC audio track back.
 
-Bound to 127.0.0.1 only. The Node backend authenticates the user, loads the
-saved agent, and sends a {"type": "config", ...} message first. Keys are read
-from the environment (loaded from backend/.env by run.sh / pm2), never logged.
+HTTP bound to 127.0.0.1 only: POST/PATCH /api/offer (SDP + trickle ICE) is reached
+through the Node backend, which authenticates the user, checks agent ownership and
+passes the session config in requestData. Media flows browser <-> engine over UDP
+(OTOVOICE_WEBRTC_UDP_PORTS), via coturn when the network needs a relay.
+Keys are read from the environment (backend/.env), never logged.
 """
 
 import asyncio
@@ -18,7 +20,8 @@ import time
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from loguru import logger
 import sys as _sys
 
@@ -36,15 +39,12 @@ from pipecat.frames.frames import (
     EndFrame,
     ErrorFrame,
     Frame,
-    InputAudioRawFrame,
     InterimTranscriptionFrame,
     InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
     OutputAudioRawFrame,
-    OutputTransportMessageFrame,
-    OutputTransportMessageUrgentFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
     TTSSpeakFrame,
@@ -64,7 +64,6 @@ from pipecat.processors.aggregators.llm_response_universal import LLMContextAggr
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.deepgram.tts import DeepgramTTSService
 from pipecat.pipeline.service_switcher import ServiceSwitcher, ServiceSwitcherStrategyFailover
@@ -75,7 +74,23 @@ except Exception:  # noqa: BLE001 - cartesia extra not installed: Aura-2 only
     CartesiaTTSService = None
     GenerationConfig = None
 from pipecat.services.groq.llm import GroqLLMService
-from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
+from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
+from pipecat.transports.base_transport import TransportParams
+
+try:  # pipecat-ai[webrtc] (aiortc). Missing extra -> /api/offer answers 503 and Node falls back; never crashes.
+    from pipecat.transports.smallwebrtc.connection import IceServer, SmallWebRTCConnection
+    from pipecat.transports.smallwebrtc.request_handler import (
+        IceCandidate,
+        SmallWebRTCPatchRequest,
+        SmallWebRTCRequest,
+        SmallWebRTCRequestHandler,
+    )
+    from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+    WEBRTC_IMPORT_ERROR = ""
+except Exception as _webrtc_err:  # noqa: BLE001
+    SmallWebRTCTransport = None
+    WEBRTC_IMPORT_ERROR = type(_webrtc_err).__name__
+import webrtc_net
 from pipecat.utils.text.base_text_filter import BaseTextFilter
 from pipecat.utils.types import assert_given
 
@@ -135,7 +150,6 @@ SPOKEN_MAX_TOKENS = int(os.getenv("OTOVOICE_ENGINE_MAX_TOKENS", "32"))
 LLM_STOP = ["\n\n"]
 # Audio may be sent up to this far ahead of real time so mobile network jitter never starves the
 # browser player (short clips like "Got it." arrive in one burst). Barge-in flushes the browser queue.
-PACING_LEAD_SECS = float(os.getenv("OTOVOICE_ENGINE_PACING_LEAD", "0.6"))
 REASONING_HEADROOM = int(os.getenv("OTOVOICE_ENGINE_REASONING_HEADROOM", "211"))
 # A request that hasn't started streaming by now is abandoned and the next key/model is tried.
 LLM_START_TIMEOUT = float(os.getenv("OTOVOICE_ENGINE_LLM_START_TIMEOUT", "3.0"))
@@ -522,37 +536,6 @@ class MetaCommentaryFilter(BaseTextFilter):
         return text
 
 
-class OtoSerializer(FrameSerializer):
-    """Wire format: binary = PCM16 mono audio; text = JSON events."""
-
-    def __init__(self, counters: dict | None = None, **kwargs):
-        super().__init__(**kwargs)
-        # Shared with BargeInTracker: bytes the transport actually sent to the caller.
-        self._counters = counters if counters is not None else {}
-
-    async def serialize(self, frame: Frame):
-        if isinstance(frame, OutputAudioRawFrame):
-            self._counters["sent_bytes"] = self._counters.get("sent_bytes", 0) + len(frame.audio)
-            self._counters["any_audio"] = True
-            return [bytes(frame.audio)]
-        if isinstance(frame, InterruptionFrame):
-            info = self._counters.pop("barge_in", None) or {}
-            return [json.dumps({"type": "clear_audio", **info, "ts": now_ms()})]
-        if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
-            msg = frame.message if isinstance(frame.message, dict) else {}
-            if msg.get("label") == "rtvi-ai":
-                return [json.dumps({"type": "engine_notice", "ts": now_ms()})] if msg.get("type") == "error" else []
-            return [json.dumps(msg)]
-        return []
-
-    async def deserialize(self, data):
-        if isinstance(data, (bytes, bytearray)):
-            if not data:
-                return []
-            return [InputAudioRawFrame(audio=bytes(data), sample_rate=IN_RATE, num_channels=1)]
-        return []
-
-
 class MoodGuard(FrameProcessor):
     """Reads each final caller transcript: mood mirroring (prompt hint + TTS pace/emotion), corrections, mid-call hello."""
 
@@ -601,12 +584,47 @@ class MoodGuard(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+def flush_output_track(output) -> int:
+    """Drop audio already handed to the WebRTC track (at most a few 10 ms chunks) so nothing plays after a barge-in.
+    Returns the flushed milliseconds. Best effort: never raises."""
+    try:
+        track = getattr(getattr(output, "_client", None), "_audio_output_track", None)
+        queue = getattr(track, "_chunk_queue", None)
+        if not queue:
+            return 0
+        n = len(queue)
+        for _chunk, fut in list(queue):
+            if fut is not None and not fut.done():
+                fut.set_result(False)
+        queue.clear()
+        return n * 10
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def count_sent_audio(transport, counters: dict):
+    """Count agent audio bytes the WebRTC track actually accepted (BargeInTracker compares with what TTS pushed)."""
+    client = getattr(transport, "_client", None)
+    orig = getattr(client, "write_audio_frame", None)
+    if orig is None:
+        return
+
+    async def _counted(frame):
+        ok = await orig(frame)
+        if ok:
+            counters["sent_bytes"] = counters.get("sent_bytes", 0) + len(frame.audio)
+            counters["any_audio"] = True
+        return ok
+
+    client.write_audio_frame = _counted
+
+
 class BargeInTracker(FrameProcessor):
     """Between TTS and the output transport: counts agent audio not yet sent when the caller barges in.
 
     On an interruption the output transport drops its queue; what was still queued is logged as
-    [BargeIn] aborted=true flushedChunks=<N> (N = 40 ms transport chunks) and sent to the browser on
-    the clear_audio event so it flushes its own playback buffer too. The next reply gets a one-time
+    [BargeIn] aborted=true flushedChunks=<N> (N = 40 ms chunks) and reported to the browser as a clear_audio
+    server message; WebRTC itself stops the audio (no browser-side queue to flush). The next reply gets a one-time
     note to apologize briefly and never repeat the cut-off sentence.
     """
 
@@ -654,7 +672,12 @@ class BargeInTracker(FrameProcessor):
                 flushed_ms = int(pending / (self._bytes_per_chunk / self.CHUNK_MS)) if pending else 0
                 said = " ".join(self._spoken).strip()
                 logger.info(f"[BargeIn] aborted=true flushedChunks={chunks} flushedMs={flushed_ms} wasSpeaking={str(self._speaking).lower()}")
-                self._c["barge_in"] = {"bargeIn": True, "aborted": True, "flushedChunks": chunks, "flushedMs": flushed_ms}
+                flushed_track_ms = flush_output_track(self._c.get("output"))
+                info = {"bargeIn": True, "aborted": True, "flushedChunks": chunks, "flushedMs": flushed_ms, "trackFlushedMs": flushed_track_ms}
+                self._c["barge_ins"] = self._c.get("barge_ins", 0) + 1
+                send = self._state.get("send")
+                if send:
+                    await send({"type": "clear_audio", **info, "ts": now_ms()})
                 notes = self._state.setdefault("turn_notes", [])
                 if self._speaking:
                     snippet = f' (you had said: "{said[-120:]}")' if said else ""
@@ -672,27 +695,6 @@ class BargeInTracker(FrameProcessor):
 
 
 SENTENCE_RE = re.compile(r"[.!?](?=\s|$)")
-
-
-def install_pacing_lead(output, lead_secs: float):
-    """Let the websocket output run up to lead_secs ahead of real time (default pacing is exactly real time,
-    so any mobile network hiccup starved the browser and stuttered short words). Still paced after that, and
-    barge-in flushes whatever the browser has queued (clear_audio)."""
-    if lead_secs <= 0 or output is None or not hasattr(output, "_write_audio_sleep"):
-        return
-
-    async def _lead_sleep():
-        if output._params.audio_out_skip_pacing:
-            return
-        now = time.monotonic()
-        if output._next_send_time < now:
-            output._next_send_time = now
-        ahead = output._next_send_time - now
-        if ahead > lead_secs:
-            await asyncio.sleep(ahead - lead_secs)
-        output._next_send_time += output._send_interval
-
-    output._write_audio_sleep = _lead_sleep
 
 
 class HumanStyler(FrameProcessor):
@@ -728,7 +730,8 @@ class HumanStyler(FrameProcessor):
         )
         try:
             await self._state["send"]({"type": "reply_check", "chars": len(spoken), "words": words, "short": 0 < words <= 3,
-                                       "capped": self._guard.capped, "interrupted": interrupted, "ts": now_ms()})
+                                       "sentences": sentences, "text": spoken[:240], "capped": self._guard.capped,
+                                       "interrupted": interrupted, "ts": now_ms()})
         except Exception:  # noqa: BLE001
             pass
 
@@ -946,14 +949,31 @@ class TTSFailover(ServiceSwitcherStrategyFailover):
         return await super().handle_error(error)
 
 
-async def run_session(websocket: WebSocket, cfg: dict):
+def missing_keys() -> bool:
+    return not os.getenv("GROQ_API_KEY") or not os.getenv("DEEPGRAM_API_KEY")
+
+
+async def post_call_report(meta: dict, report: dict):
+    """Hand the finished call (transcript, timings) back to Node, which saves it and runs the post-call
+    analysis + self-learning summary. Loopback only, per-call one-time token. Never raises."""
+    url = str(meta.get("callbackUrl") or "")
+    token = str(meta.get("callbackToken") or "")
+    if not url.startswith("http://127.0.0.1:") or not token:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            res = await client.post(url, json={"sessionId": meta.get("sessionId"), "token": token, **report})
+            logger.info(f"[OtoVoice Engine] post-call report status={res.status_code}")
+    except Exception as err:  # noqa: BLE001
+        logger.warning(f"[OtoVoice Engine] post-call report failed: {type(err).__name__}")
+
+
+async def run_session(connection, cfg: dict, meta: dict | None = None):
+    """One Test Lab call over SmallWebRTC: transport.input() -> STT -> LLM -> TTS -> transport.output()."""
+    meta = meta or {}
     groq_key = os.getenv("GROQ_API_KEY", "")
     dg_key = os.getenv("DEEPGRAM_API_KEY", "")
     cartesia_key = os.getenv("CARTESIA_API_KEY", "")
-    if not groq_key or not dg_key:
-        await websocket.send_text(json.dumps({"type": "error", "code": "engine_missing_keys"}))
-        await websocket.close()
-        return
 
     voice = str(cfg.get("voiceId") or "")
     if not voice.startswith("aura-"):
@@ -979,20 +999,20 @@ async def run_session(websocket: WebSocket, cfg: dict):
     cartesia_speed = 1.0
 
     counters = {}
-    transport = FastAPIWebsocketTransport(
-        websocket=websocket,
-        params=FastAPIWebsocketParams(
+    # Native WebRTC audio both ways: Opus over RTP/UDP with the browser's echo cancellation and jitter buffer.
+    # No manual PCM chunking, no browser playback queue; interruptions stop the outgoing track at once.
+    transport = SmallWebRTCTransport(
+        webrtc_connection=connection,
+        params=TransportParams(
             audio_in_enabled=True,
             audio_in_sample_rate=IN_RATE,
             audio_out_enabled=True,
             audio_out_sample_rate=OUT_RATE,
-            add_wav_header=False,
-            serializer=OtoSerializer(counters),
-            session_timeout=int(cfg.get("maxSeconds") or 900),
         ),
     )
-
-    install_pacing_lead(transport.output(), PACING_LEAD_SECS)
+    count_sent_audio(transport, counters)
+    counters["output"] = transport.output()
+    call_log = {"transcript": [], "timings": [], "startedAt": 0, "endedAt": 0}
 
     stt = DeepgramSTTService(
         api_key=dg_key,
@@ -1075,8 +1095,25 @@ async def run_session(websocket: WebSocket, cfg: dict):
     wait_filler_ms = int(cfg.get("waitFillerMs") if cfg.get("waitFillerMs") is not None else 1100)
 
     async def send(msg):
+        # Live events for the Test Lab UI ride the WebRTC data channel as RTVI server messages.
+        t = msg.get("type") if isinstance(msg, dict) else None
+        if t == "transcript" and msg.get("text"):
+            call_log["transcript"].append({"role": "user", "text": msg["text"], "ts": now_ms()})
+        elif t == "agent_text" and msg.get("text"):
+            last = call_log["transcript"][-1] if call_log["transcript"] else None
+            if last and last["role"] == "assistant" and not last.get("closed"):
+                last["text"] = (last["text"] + " " + msg["text"]).strip()
+            else:
+                call_log["transcript"].append({"role": "assistant", "text": msg["text"], "ts": now_ms()})
+        elif t in ("bot_stopped",) and call_log["transcript"] and call_log["transcript"][-1]["role"] == "assistant":
+            call_log["transcript"][-1]["closed"] = True
+        elif t == "clear_audio" and msg.get("bargeIn") and call_log["transcript"] and call_log["transcript"][-1]["role"] == "assistant":
+            call_log["transcript"][-1]["interrupted"] = True
+            call_log["transcript"][-1]["closed"] = True
+        elif t == "timing":
+            call_log["timings"].append({k: v for k, v in msg.items() if k != "type"})
         try:
-            await task.queue_frame(OutputTransportMessageUrgentFrame(message=msg))
+            await task.queue_frame(RTVIServerMessageFrame(data=msg))
         except Exception:
             pass
 
@@ -1096,37 +1133,94 @@ async def run_session(websocket: WebSocket, cfg: dict):
     ])
     task = PipelineTask(
         pipeline,
-        params=PipelineParams(enable_metrics=False, audio_in_sample_rate=IN_RATE, audio_out_sample_rate=OUT_RATE),
+        params=PipelineParams(enable_metrics=False, allow_interruptions=True, audio_in_sample_rate=IN_RATE, audio_out_sample_rate=OUT_RATE),
         observers=[timer],
         idle_timeout_secs=int(cfg.get("idleSeconds") or 180),
     )
+    max_secs = int(cfg.get("maxSeconds") or 900)
+    started = {"connected": False}
+
+    async def _greet():
+        if started.get("greeted"):
+            return
+        started["greeted"] = True
+        await send({
+            "type": "ready", "engine": "pipecat", "transport": "webrtc", "voice": cartesia_voice if use_cartesia else voice,
+            "ttsProvider": state["tts_provider"], "emotion": state.get("emotion"), "llmModel": llm_model,
+            "speed": state.get("speed"), "endpointingMs": endpointing, "humanStyle": human_style,
+            "bargeInMs": int(barge_in_s * 1000), "outRate": OUT_RATE, "ts": now_ms(),
+        })
+        if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
+            call_log["transcript"].append({"role": "assistant", "text": greeting, "ts": now_ms(), "closed": True})
+            await send({"type": "speak_hint", "words": len(greeting.split()), "short": len(greeting.split()) <= 3, "ts": now_ms()})
+            await task.queue_frame(TTSSpeakFrame(greeting))
+
+    @task.rtvi.event_handler("on_client_ready")
+    async def _client_ready(_rtvi):
+        await _greet()
 
     @transport.event_handler("on_client_connected")
     async def _connected(_t, _c):
-        await send({
-            "type": "ready", "engine": "pipecat", "voice": cartesia_voice if use_cartesia else voice,
-            "ttsProvider": state["tts_provider"], "emotion": state.get("emotion"), "llmModel": llm_model,
-            "speed": state.get("speed"), "endpointingMs": endpointing, "humanStyle": human_style,
-            "bargeInMs": int(barge_in_s * 1000), "outRate": OUT_RATE, "pacingLeadMs": int(PACING_LEAD_SECS * 1000),
-            "ts": now_ms(),
-        })
-        if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
-            # Short clips ("Got it.") are collected whole by the browser and played as one buffer.
-            await send({"type": "speak_hint", "words": len(greeting.split()), "short": len(greeting.split()) <= 3, "ts": now_ms()})
-            await task.queue_frame(TTSSpeakFrame(greeting))
+        started["connected"] = True
+        call_log["startedAt"] = now_ms()
+        logger.info(f"[OtoVoice Engine] call start pc={getattr(connection, 'pc_id', '')} session={meta.get('sessionId', '')}")
+
+        async def _greet_anyway():
+            # Clients without RTVI client-ready (raw WebRTC peers) still get the greeting.
+            await asyncio.sleep(2.0)
+            await _greet()
+
+        asyncio.create_task(_greet_anyway())
 
     @transport.event_handler("on_client_disconnected")
     async def _disconnected(_t, _c):
         await task.cancel()
 
+    async def _watchdog():
+        # ICE never completed (blocked UDP, no TURN) -> end instead of holding a worker; hard cap on call length.
+        await asyncio.sleep(30)
+        if not started["connected"]:
+            logger.warning("[OtoVoice Engine] ICE/connect timeout after 30s; ending session")
+            await task.cancel()
+            return
+        await asyncio.sleep(max(30, max_secs - 30))
+        await task.cancel()
+
+    watchdog = asyncio.create_task(_watchdog())
     ACTIVE["sessions"] += 1
-    logger.info(f"[OtoVoice Engine] session start llm={llm_model} tts={state['tts_provider']} emotion={state.get('emotion')}")
+    logger.info(f"[OtoVoice Engine] session start llm={llm_model} tts={state['tts_provider']} emotion={state.get('emotion')} transport=webrtc")
     try:
         await PipelineRunner(handle_sigint=False).run(task)
     finally:
+        watchdog.cancel()
         ACTIVE["sessions"] -= 1
-        logger.info(f"[OtoVoice Engine] session ended turns={len(timer.turns)}")
+        call_log["endedAt"] = now_ms()
+        ttfas = [t.get("ttfaMs") for t in timer.turns if t.get("ttfaMs")]
+        avg = int(sum(ttfas) / len(ttfas)) if ttfas else 0
+        logger.info(f"[OtoVoice Engine] session ended turns={len(timer.turns)} avgTtfaMs={avg} bargeIns={counters.get('barge_ins', 0)} "
+                    f"durationSec={max(0, (call_log['endedAt'] - (call_log['startedAt'] or call_log['endedAt'])) // 1000)}")
+        try:
+            await connection.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        if started["connected"]:
+            await post_call_report(meta, {
+                "transcript": [{k: v for k, v in t.items() if k != "closed"} for t in call_log["transcript"]],
+                "timings": call_log["timings"], "startedAt": call_log["startedAt"], "endedAt": call_log["endedAt"],
+                "bargeIns": counters.get("barge_ins", 0), "ttsProvider": state.get("tts_provider"), "llmModel": llm_model,
+            })
 
+
+MAX_SESSIONS = int(os.getenv("OTOVOICE_ENGINE_MAX_SESSIONS", "20"))
+UDP_RANGE = webrtc_net.bind_udp_port_range() if SmallWebRTCTransport is not None else None
+
+
+def server_ice_servers():
+    return [IceServer(urls=u) for u in webrtc_net.stun_urls()]
+
+
+HANDLER = SmallWebRTCRequestHandler(ice_servers=server_ice_servers()) if SmallWebRTCTransport is not None else None
+SESSION_TASKS: set = set()
 
 app = FastAPI()
 
@@ -1136,6 +1230,9 @@ async def health():
     return {
         "ok": True,
         "engine": "pipecat",
+        "transport": "webrtc",
+        "webrtc": SmallWebRTCTransport is not None,
+        "udpPorts": f"{UDP_RANGE[0]}-{UDP_RANGE[1]}" if UDP_RANGE else None,
         "uptimeSec": int(time.time() - STARTED),
         "sessions": ACTIVE["sessions"],
         "keys": {"groq": bool(os.getenv("GROQ_API_KEY")), "deepgram": bool(os.getenv("DEEPGRAM_API_KEY")), "cartesia": bool(os.getenv("CARTESIA_API_KEY")) and CartesiaTTSService is not None},
@@ -1143,20 +1240,63 @@ async def health():
     }
 
 
-@app.websocket("/session")
-async def session(websocket: WebSocket):
-    await websocket.accept()
+@app.post("/api/offer")
+async def offer(request: Request):
+    """SmallWebRTC signaling (SDP offer -> answer). Bound to 127.0.0.1: only the Node backend reaches it, after it has
+    authenticated the user and checked agent ownership. requestData = { config, sessionId, callbackUrl, callbackToken }."""
+    if HANDLER is None:
+        return JSONResponse({"error": "webrtc_unavailable", "detail": WEBRTC_IMPORT_ERROR}, status_code=503)
     try:
-        raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
-        cfg = json.loads(raw)
-        if cfg.get("type") != "config":
-            raise ValueError("first message must be config")
-    except Exception as err:  # noqa: BLE001
-        logger.warning(f"[OtoVoice Engine] bad session start: {err}")
-        await websocket.close(code=1008)
-        return
-    await run_session(websocket, cfg)
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail="invalid json")
+    if not isinstance(body, dict) or not body.get("sdp") or body.get("type") != "offer":
+        raise HTTPException(status_code=400, detail="sdp offer required")
+    req = SmallWebRTCRequest.from_dict({k: body.get(k) for k in ("sdp", "type", "pc_id", "restart_pc", "requestData", "request_data") if k in body})
+    data = req.request_data if isinstance(req.request_data, dict) else {}
+    new_call = not req.pc_id
+    if new_call:
+        cfg = data.get("config") if isinstance(data.get("config"), dict) else None
+        if not cfg or cfg.get("type") != "config":
+            raise HTTPException(status_code=400, detail="config required")
+        if missing_keys():
+            return JSONResponse({"error": "engine_missing_keys"}, status_code=503)
+        if ACTIVE["sessions"] >= MAX_SESSIONS:
+            return JSONResponse({"error": "engine_busy"}, status_code=429)
+    meta = {k: data.get(k) for k in ("sessionId", "callbackUrl", "callbackToken")}
+
+    async def on_connection(connection):
+        t = asyncio.create_task(run_session(connection, cfg, meta))
+        SESSION_TASKS.add(t)
+        t.add_done_callback(SESSION_TASKS.discard)
+
+    answer = await HANDLER.handle_web_request(req, on_connection)
+    return answer
+
+
+@app.patch("/api/offer")
+async def ice_candidate(request: Request):
+    """Trickle ICE: the browser sends its candidates in batches after the answer."""
+    if HANDLER is None:
+        return JSONResponse({"error": "webrtc_unavailable"}, status_code=503)
+    body = await request.json()
+    try:
+        patch = SmallWebRTCPatchRequest(
+            pc_id=str(body["pc_id"]),
+            candidates=[IceCandidate(candidate=c.get("candidate", ""), sdp_mid=c.get("sdp_mid"), sdp_mline_index=c.get("sdp_mline_index"))
+                        for c in (body.get("candidates") or [])],
+        )
+    except Exception:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail="invalid candidates")
+    await HANDLER.handle_patch_request(patch)
+    return {"ok": True}
+
+
+@app.on_event("shutdown")
+async def _shutdown():
+    if HANDLER is not None:
+        await HANDLER.close()
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=HOST, port=PORT, log_level="warning", ws_ping_interval=20)
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

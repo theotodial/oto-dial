@@ -133,9 +133,12 @@ describe("OTO Voice soul fixes: 120b default, short turns, barge-in, Cartesia, k
     assert.match(read("otovoice-engine/requirements.txt"), /cartesia/);
   });
 
-  it("browser flushes its playback buffer on barge-in and reports it", () => {
+  it("barge-in is server side over WebRTC: the engine flushes its track and reports clear_audio", () => {
+    const py = read("otovoice-engine/engine.py");
+    assert.match(py, /"type": "clear_audio"/);
+    assert.match(py, /def flush_output_track/);
+    assert.match(py, /allow_interruptions=True/);
     const js = read("frontend/src/otovoice/engineClient.js");
-    assert.match(js, /evt\.type === "clear_audio"/);
-    assert.match(js, /clientFlushedMs/);
+    assert.doesNotMatch(js, /activeSources|nextPlayTime/);
   });
 });

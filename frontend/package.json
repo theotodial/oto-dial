@@ -20,6 +20,8 @@
     "react-dom": "^18.2.0"
   },
   "dependencies": {
+    "@pipecat-ai/client-js": "1.20.0",
+    "@pipecat-ai/small-webrtc-transport": "1.12.1",
     "@telnyx/webrtc": "^2.25.15",
     "@tensorflow/tfjs": "^4.22.0",
     "@tensorflow/tfjs-backend-webgl": "^4.22.0",

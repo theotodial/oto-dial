@@ -130,40 +130,66 @@ def test_key_pool_env(monkey=None):
             else:
                 os.environ[n] = v
 
+
+def test_webrtc_udp_port_range_and_turn_credentials():
+    import asyncio as _a
+    import base64, hashlib, hmac
+    import webrtc_net
+
+    assert webrtc_net.parse_port_range("40000-40199") == (40000, 40199)
+    assert webrtc_net.parse_port_range("bad") == (40000, 40199)
+    assert webrtc_net.parse_port_range("80-90") == (40000, 40199)
+    user, cred = webrtc_net.turn_rest_credentials("s3cret", "u1", ttl=600, now=1000)
+    assert user == "1600:u1"
+    assert cred == base64.b64encode(hmac.new(b"s3cret", b"1600:u1", hashlib.sha1).digest()).decode()
+
+    async def run():
+        loop = _a.get_running_loop()
+        proxy = webrtc_net._LoopProxy(loop, 40150, 40152)
+        made = []
+        for _ in range(3):
+            tr, _p = await proxy.create_datagram_endpoint(_a.DatagramProtocol, local_addr=("127.0.0.1", 0))
+            made.append(tr)
+        ports = sorted(t.get_extra_info("sockname")[1] for t in made)
+        assert ports == [40150, 40151, 40152], ports
+        try:
+            await proxy.create_datagram_endpoint(_a.DatagramProtocol, local_addr=("127.0.0.1", 0))
+            raise AssertionError("range should be exhausted")
+        except OSError:
+            pass
+        for t in made:
+            t.close()
+
+    _a.run(run())
+
+
+def test_webrtc_signaling_and_barge_in_flush():
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), "engine.py")).read()
+    assert '@app.post("/api/offer")' in src and '@app.patch("/api/offer")' in src
+    assert "SmallWebRTCRequestHandler(ice_servers=server_ice_servers())" in src
+    assert "allow_interruptions=True" in src
+    assert "@app.websocket" not in src
+    from types import SimpleNamespace
+    from collections import deque
+    import asyncio as _a
+
+    async def run():
+        fut = _a.get_running_loop().create_future()
+        q = deque([(b"x", None), (b"y", fut)])
+        out = SimpleNamespace(_client=SimpleNamespace(_audio_output_track=SimpleNamespace(_chunk_queue=q)))
+        assert engine.flush_output_track(out) == 20
+        assert not q and fut.result() is False
+        assert engine.flush_output_track(None) == 0
+
+    _a.run(run())
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
             fn(); n += 1
     print(f"ok {n} engine guard tests")
-
-
-def test_pacing_lead_lets_audio_run_ahead_then_paces():
-    import asyncio as _a
-    from types import SimpleNamespace
-
-    out = SimpleNamespace(_params=SimpleNamespace(audio_out_skip_pacing=False), _next_send_time=0.0, _send_interval=0.04,
-                          _write_audio_sleep=None)
-    engine.install_pacing_lead(out, 0.6)
-    slept = []
-    real_sleep = _a.sleep
-
-    async def fake_sleep(s):
-        slept.append(s)
-
-    async def run():
-        engine.asyncio.sleep = fake_sleep
-        try:
-            for _ in range(15):  # first 600 ms of audio go out without waiting
-                await out._write_audio_sleep()
-            assert not slept
-            await out._write_audio_sleep()
-            await out._write_audio_sleep()
-            assert slept and slept[-1] > 0
-        finally:
-            engine.asyncio.sleep = real_sleep
-
-    _a.run(run())
 
 
 def test_reply_check_logged_every_turn():

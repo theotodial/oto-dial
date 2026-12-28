@@ -1,20 +1,17 @@
-// OTO Voice streaming engine client (Pipecat worker behind /api/otovoice/engine/ws).
-// One persistent WebSocket per call: mic PCM16 mono 16 kHz goes up continuously,
-// agent PCM16 audio + JSON events come back. No per-turn uploads.
+// OTO Voice streaming engine client: Pipecat's official WebRTC transport (SmallWebRTCTransport).
+// The browser sends its SDP offer to /api/otovoice/engine/offer (JWT auth; Node checks agent ownership and
+// forwards to the Pipecat worker). Mic and agent audio then flow as native WebRTC tracks (Opus over UDP,
+// via our TURN relay when the network needs it): the browser's own jitter buffer and echo cancellation,
+// no PCM chunks, no hand-made playback queue. Barge-in is handled by the engine: it stops the outgoing
+// track the moment the caller speaks, so nothing stale can keep playing here.
+// Live UI events (transcript, agent text, timing, clear_audio, ...) arrive as RTVI server messages.
 
-import { createPcmPlayer, STREAM_RATE } from "./pcmPlayer.js";
+import { resolvedApiBaseURL } from "../api";
 
-const IN_RATE = 16000;
-const OUT_RATE = STREAM_RATE;
+export const ENGINE_OFFER_PATH = "/api/otovoice/engine/offer";
+export const ENGINE_ICE_PATH = "/api/otovoice/engine/ice";
 
-export const ENGINE_WS_PATH = "/api/otovoice/engine/ws";
-
-// Agent audio is played by pcmPlayer.js: pre-buffer cushion, 1:1 sample-rate lock, a continuous timeline of
-// AudioBufferSourceNodes tracked in activeSources[], short clips as one contiguous buffer, and an instant
-// 5 ms fade + stop of every scheduled node on barge-in.
-export { PREBUFFER_MS as CUSHION_MS, FADE_S } from "./pcmPlayer.js";
-
-// Mic constraints: forced on so the agent's own voice from the phone speaker never re-triggers barge-in.
+// Forced on so the agent's own voice from the phone speaker never re-triggers barge-in.
 export const MIC_CONSTRAINTS = {
   echoCancellation: true,
   noiseSuppression: true,
@@ -22,197 +19,189 @@ export const MIC_CONSTRAINTS = {
   channelCount: 1,
 };
 
-// Local barge-in detector (on top of the browser's echo cancellation): sustained caller speech while the
-// agent is talking ducks the agent at once; the engine's clear_audio then stops every queued node.
-export const LOCAL_VAD_RMS = 0.045;
-export const LOCAL_VAD_FRAMES = 3;
+const DEFAULT_ICE = [{ urls: ["stun:stun.l.google.com:19302"] }];
 
-function engineUrl(token) {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}${ENGINE_WS_PATH}?token=${encodeURIComponent(token || "")}`;
+function apiUrl(path) {
+  const base = String(resolvedApiBaseURL || "").replace(/\/$/, "");
+  return base ? base + path : path;
 }
 
-function downsampleToInt16(input, fromRate) {
-  const ratio = fromRate / IN_RATE;
-  const outLen = Math.floor(input.length / ratio);
-  const out = new Int16Array(outLen);
-  for (let i = 0; i < outLen; i++) {
-    const start = Math.floor(i * ratio);
-    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
-    let sum = 0;
-    for (let j = start; j < end; j++) sum += input[j];
-    const s = Math.max(-1, Math.min(1, sum / Math.max(1, end - start)));
-    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+async function fetchIceServers(token) {
+  try {
+    const res = await fetch(apiUrl(ENGINE_ICE_PATH), { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+    if (!res.ok) return DEFAULT_ICE;
+    const data = await res.json();
+    return Array.isArray(data?.iceServers) && data.iceServers.length ? data.iceServers : DEFAULT_ICE;
+  } catch {
+    return DEFAULT_ICE;
   }
-  return out;
+}
+
+/** Warm the WebRTC client chunks while the user looks at the Test Lab, so Start Call doesn't wait on a download. */
+export function preloadWebRTC() {
+  import("@pipecat-ai/client-js").catch(() => {});
+  import("@pipecat-ai/small-webrtc-transport").catch(() => {});
+}
+
+/** Plain-language reason for a failed start, shown in the Test Lab. */
+export function describeStartError(err) {
+  const name = err?.name || "";
+  const msg = String(err?.message || err || "");
+  if (name === "NotAllowedError" || name === "SecurityError" || /permission|denied|not allowed/i.test(msg)) {
+    return "Microphone blocked. Allow mic access for otodial.com in your browser settings, then start the call again.";
+  }
+  if (name === "NotFoundError" || /requested device not found/i.test(msg)) return "No microphone found on this device.";
+  if (name === "NotReadableError") return "Your microphone is busy in another app. Close it and try again.";
+  return "";
 }
 
 export function createEngineCall({ token, agentId, variables = {}, timezone = "", messages = [], onEvent, onFallback, onEnded, onError } = {}) {
-  let ws = null;
-  let stream = null;
-  let micCtx = null;
-  let processor = null;
-  let source = null;
-  let playCtx = null;
-  let player = null;
+  let client = null;
+  let audioEl = null;
   let ready = false;
-  let stopped = false;
+  let ended = false;
   let fellBack = false;
-  let lastPlayLagMs = 0;
-  let loudFrames = 0;
+  let connectTimer = null;
 
   const emit = (evt) => {
     try { onEvent?.(evt); } catch {}
   };
 
-  const clearPlayback = (reason = "barge_in") => {
-    if (!player) return null;
-    const res = player.flush(reason);
-    emit({ type: "client_flush", clientFlushedMs: res.clientFlushedMs, stoppedSources: res.stoppedSources, reason });
-    return res;
-  };
-
-  const playPcm = (buf) => {
-    if (!player || !buf?.byteLength) return;
-    player.push(buf);
-  };
-
-  const startMic = async () => {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_CONSTRAINTS } });
-    // Re-apply on the live track too (some mobile builds drop constraints after a device switch).
-    for (const track of stream.getAudioTracks()) {
-      try { await track.applyConstraints({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }); } catch {}
-      try {
-        const st = track.getSettings?.() || {};
-        emit({ type: "mic_settings", echoCancellation: st.echoCancellation, noiseSuppression: st.noiseSuppression, autoGainControl: st.autoGainControl });
-      } catch {}
-    }
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    try {
-      micCtx = new Ctx({ sampleRate: IN_RATE });
-    } catch {
-      micCtx = new Ctx();
-    }
-    if (micCtx.state === "suspended") await micCtx.resume();
-    source = micCtx.createMediaStreamSource(stream);
-    processor = micCtx.createScriptProcessor(1024, 1, 1);
-    const rate = micCtx.sampleRate || 48000;
-    processor.onaudioprocess = (e) => {
-      if (!ready || stopped || ws?.readyState !== 1) return;
-      const input = e.inputBuffer.getChannelData(0);
-      if (player?.isPlaying()) {
-        let sum = 0;
-        for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-        const rms = Math.sqrt(sum / Math.max(1, input.length));
-        loudFrames = rms > LOCAL_VAD_RMS ? loudFrames + 1 : 0;
-        if (loudFrames === LOCAL_VAD_FRAMES) player.duck();
-      } else loudFrames = 0;
-      const pcm = rate === IN_RATE
-        ? Int16Array.from(input, (v) => { const s = Math.max(-1, Math.min(1, v)); return s < 0 ? s * 0x8000 : s * 0x7fff; })
-        : downsampleToInt16(input, rate);
-      ws.send(pcm.buffer);
-    };
-    const mute = micCtx.createGain();
-    mute.gain.value = 0;
-    source.connect(processor);
-    processor.connect(mute);
-    mute.connect(micCtx.destination);
-  };
-
   const cleanup = () => {
-    stopped = true;
-    ready = false;
-    try { player?.destroy(); } catch {}
-    try { processor?.disconnect(); } catch {}
-    try { source?.disconnect(); } catch {}
-    stream?.getTracks().forEach((t) => t.stop());
-    if (micCtx && micCtx.state !== "closed") micCtx.close().catch(() => {});
-    player = null;
-    if (playCtx && playCtx.state !== "closed") playCtx.close().catch(() => {});
-    micCtx = null;
-    playCtx = null;
-    stream = null;
+    if (connectTimer) clearTimeout(connectTimer);
+    connectTimer = null;
+    if (audioEl) {
+      try { audioEl.pause(); } catch {}
+      audioEl.srcObject = null;
+      audioEl.remove();
+    }
+    audioEl = null;
+  };
+
+  const fallBack = (reason) => {
+    if (fellBack || ended) return;
+    fellBack = true;
+    const c = client;
+    client = null;
+    cleanup();
+    c?.disconnect().catch(() => {});
+    onFallback?.(reason);
+  };
+
+  const finish = () => {
+    if (ended || fellBack) return;
+    ended = true;
+    cleanup();
+    onEnded?.();
+  };
+
+  const playBotTrack = (track) => {
+    if (!audioEl) return;
+    audioEl.srcObject = new MediaStream([track]);
+    const p = audioEl.play();
+    if (p?.catch) p.catch(() => onError?.("Tap the page once to let the agent's voice play."));
   };
 
   return {
     async start() {
-      // Unlock audio output inside the user's tap (required on mobile Chrome).
-      const Ctx = window.AudioContext || window.webkitAudioContext;
+      // Unlock audio output inside the user's tap (mobile Chrome autoplay rules).
+      audioEl = document.createElement("audio");
+      audioEl.autoplay = true;
+      audioEl.setAttribute("playsinline", "");
+      audioEl.style.display = "none";
+      document.body.appendChild(audioEl);
+      try { audioEl.play().catch(() => {}); } catch {}
+
+      // Ask for the mic first so a denied permission gets a clear message (not a silent fallback).
       try {
-        playCtx = new Ctx({ sampleRate: OUT_RATE, latencyHint: "interactive" });
-      } catch {
-        playCtx = new Ctx({ latencyHint: "interactive" });
+        const probe = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_CONSTRAINTS } });
+        probe.getTracks().forEach((t) => t.stop());
+      } catch (err) {
+        cleanup();
+        const friendly = describeStartError(err);
+        const e = new Error(friendly || "Microphone unavailable: " + (err?.message || err));
+        e.micDenied = true;
+        throw e;
       }
-      if (playCtx.state === "suspended") await playCtx.resume().catch(() => {});
-      player = createPcmPlayer({
-        ctx: playCtx,
-        rate: OUT_RATE,
-        onEvent: (e) => {
-          if (e.type === "started") lastPlayLagMs = e.lagMs + Math.round(Number(playCtx?.outputLatency || playCtx?.baseLatency || 0) * 1000);
-          if (e.type === "clip" || e.type === "started" || e.type === "ducked") emit({ ...e, type: "player_" + e.type });
+
+      const [{ PipecatClient }, { SmallWebRTCTransport }, iceServers] = await Promise.all([
+        import("@pipecat-ai/client-js"),
+        import("@pipecat-ai/small-webrtc-transport"),
+        fetchIceServers(token),
+      ]);
+      emit({ type: "transport_info", transport: "webrtc", iceServers: iceServers.length, turn: iceServers.some((s) => [].concat(s.urls).some((u) => /^turns?:/.test(u))) });
+
+      const transport = new SmallWebRTCTransport({
+        iceServers,
+        waitForICEGathering: false,
+        webrtcRequestParams: {
+          endpoint: apiUrl(ENGINE_OFFER_PATH),
+          headers: new Headers({ Authorization: "Bearer " + token }),
+          requestData: { agentId, variables, timezone, messages },
+          timeout: 20000,
         },
       });
-      emit({ type: "audio_info", ctxRate: playCtx.sampleRate, streamRate: OUT_RATE, resampled: playCtx.sampleRate !== OUT_RATE });
-      await startMic();
-      ws = new WebSocket(engineUrl(token));
-      ws.binaryType = "arraybuffer";
-      ws.onopen = () => {
-        ws.send(JSON.stringify({ type: "start", agentId, variables, timezone, messages }));
-      };
-      ws.onmessage = (ev) => {
-        if (typeof ev.data !== "string") {
-          playPcm(ev.data);
-          return;
-        }
-        let evt;
-        try { evt = JSON.parse(ev.data); } catch { return; }
-        if (evt.type === "fallback") {
-          fellBack = true;
-          cleanup();
-          onFallback?.(evt.reason || "engine_unavailable");
-          return;
-        }
-        if (evt.type === "ready") {
-          ready = true;
-          if (evt.outRate) player?.setRate(evt.outRate);
-          emit({ type: "audio_info", ctxRate: playCtx?.sampleRate, streamRate: evt.outRate || OUT_RATE, resampled: playCtx?.sampleRate !== (evt.outRate || OUT_RATE) });
-        }
-        if (evt.type === "clear_audio" || evt.type === "barge_in") clearPlayback("server_" + evt.type);
-        if (evt.type === "wait_filler" || ((evt.type === "reply_check" || evt.type === "speak_hint") && evt.short)) player?.markShort();
-        if (evt.type === "bot_stopped") player?.endOfTurn();
-        if (evt.type === "timing") {
-          evt.clientPlayLagMs = lastPlayLagMs;
-          evt.audioPlayStartMs = (evt.audioPlayStartMs || 0) + lastPlayLagMs;
-          evt.ttfaMs = evt.audioPlayStartMs;
-        }
-        emit(evt);
-      };
-      ws.onerror = () => {
-        if (!ready && !fellBack) {
-          fellBack = true;
-          cleanup();
-          onFallback?.("engine_unreachable");
-        } else onError?.("Voice engine connection error");
-      };
-      ws.onclose = () => {
-        if (fellBack) return;
+
+      client = new PipecatClient({
+        transport,
+        enableMic: true,
+        enableCam: false,
+        callbacks: {
+          onServerMessage: (data) => {
+            if (!data || typeof data !== "object") return;
+            if (data.type === "ready") {
+              ready = true;
+              if (connectTimer) clearTimeout(connectTimer);
+            }
+            emit(data);
+          },
+          onTrackStarted: (track, participant) => {
+            if (track?.kind === "audio" && participant && !participant.local) playBotTrack(track);
+          },
+          onTransportStateChanged: (state) => {
+            emit({ type: "transport_state", state });
+            if (state === "error" && !ready) fallBack("webrtc_error");
+          },
+          onDisconnected: () => {
+            if (!ready) fallBack("webrtc_closed");
+            else finish();
+          },
+          onBotDisconnected: () => {
+            if (ready) finish();
+          },
+          onError: (msg) => {
+            const text = msg?.data?.message || msg?.data?.error || "";
+            if (!ready) fallBack("webrtc_error");
+            else if (text) onError?.("Voice engine: " + text);
+          },
+        },
+      });
+
+      // ICE that never completes (strict firewall) -> fall back to the legacy loop instead of hanging.
+      connectTimer = setTimeout(() => {
         if (!ready) {
-          fellBack = true;
-          cleanup();
-          onFallback?.("engine_closed");
-          return;
+          onError?.("Couldn't open a live audio connection on this network. Switched to the backup voice loop.");
+          fallBack("ice_timeout");
         }
-        cleanup();
-        onEnded?.();
-      };
+      }, 15000);
+
+      try {
+        await client.connect();
+      } catch (err) {
+        if (!ready) fallBack("offer_failed");
+        else onError?.("Voice engine connection error");
+      }
     },
     stop() {
-      try { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "stop" })); } catch {}
-      try { ws?.close(); } catch {}
+      const c = client;
+      client = null;
+      ended = true;
       cleanup();
+      c?.disconnect().catch(() => {});
     },
     interrupt() {
-      clearPlayback("local");
+      // WebRTC barge-in is server side (the engine stops the outgoing track as soon as you speak).
+      emit({ type: "client_flush", clientFlushedMs: 0, stoppedSources: 0, reason: "webrtc" });
     },
   };
 }

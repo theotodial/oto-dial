@@ -1,5 +1,4 @@
-import WebSocket, { WebSocketServer } from "ws";
-import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import OtoVoiceAgent from "../../../models/otovoice/OtoVoiceAgent.js";
 import OtoVoiceCall from "../../../models/otovoice/OtoVoiceCall.js";
 import { buildSystemPromptForTurn, renderAgentTemplate } from "../flow/engine.js";
@@ -36,15 +35,15 @@ export function resolveEngineTts(agent, integration = null) {
 }
 
 /**
- * Bridge between the Test Lab browser socket and the Pipecat streaming engine
- * (otovoice-engine, bound to 127.0.0.1). Node keeps auth + agent ownership;
- * the engine never sees a JWT or a Mongo connection.
+ * Test Lab <-> Pipecat streaming engine (otovoice-engine, HTTP on 127.0.0.1) over WebRTC.
+ * Node keeps auth + agent ownership; the engine never sees a JWT or a Mongo connection.
  *
- * Flag: USE_PIPECAT_ENGINE=true|false (default false). If the flag is off or the
- * worker is down, the browser gets {type:"fallback"} and uses the legacy loop.
+ * Flag: USE_PIPECAT_ENGINE=true|false (default false). If the flag is off or the worker is
+ * down, /engine/offer answers 503 {fallback:true} and the browser uses the legacy loop.
  */
 
-export const ENGINE_WS_PATH = "/api/otovoice/engine/ws";
+export const ENGINE_OFFER_PATH = "/api/otovoice/engine/offer";
+export const ENGINE_REPORT_PATH = "/api/otovoice-engine-internal/call-report";
 
 export function pipecatEngineEnabled() {
   return String(process.env.USE_PIPECAT_ENGINE || "").trim().toLowerCase() === "true";
@@ -65,7 +64,7 @@ export async function engineHealth({ force = false, timeoutMs = 800 } = {}) {
     const body = res.ok ? await res.json().catch(() => ({})) : {};
     value = {
       enabled: true,
-      healthy: res.ok && body.ok === true && body.keys?.groq === true && body.keys?.deepgram === true,
+      healthy: res.ok && body.ok === true && body.webrtc === true && body.keys?.groq === true && body.keys?.deepgram === true,
       sessions: body.sessions ?? 0,
     };
   } catch {
@@ -184,28 +183,14 @@ export function buildEngineSessionConfig({ agent, variables = {}, timezone = "",
   };
 }
 
-function verifyToken(token) {
-  try {
-    const decoded = jwt.verify(String(token || ""), process.env.JWT_SECRET);
-    return decoded?.userId ? String(decoded.userId) : null;
-  } catch {
-    return null;
-  }
-}
-
-function safeSend(ws, data) {
-  try {
-    if (ws.readyState === WebSocket.OPEN) ws.send(data);
-  } catch {}
-}
-
-async function saveEngineCall({ userId, agent, startedAt, transcript, timings, integration = null }) {
+async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), transcript, timings, integration = null, deps = {} }) {
   if (!transcript.some((t) => t.role === "user")) return null;
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
   const avg = (k) => {
     const vals = timings.map((t) => t[k]).filter((v) => Number.isFinite(v));
     return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
   };
-  const call = await OtoVoiceCall.create({
+  const call = await Call.create({
     userId,
     agentId: agent?._id || null,
     agentName: agent?.name || "",
@@ -213,8 +198,8 @@ async function saveEngineCall({ userId, agent, startedAt, transcript, timings, i
     direction: "inbound",
     status: "completed",
     startedAt: new Date(startedAt),
-    endedAt: new Date(),
-    rawDurationSeconds: Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
+    endedAt: new Date(endedAt),
+    rawDurationSeconds: Math.max(0, Math.round((endedAt - startedAt) / 1000)),
     billedMinutes: 0,
     costUsd: 0,
     latency: {
@@ -236,6 +221,7 @@ async function saveEngineCall({ userId, agent, startedAt, transcript, timings, i
     transcript,
     toolCalls: [],
   });
+  if (deps.skipAnalysis) return call;
   (async () => {
     try {
       const analysis = await analyzePostCall(transcript);
@@ -254,124 +240,203 @@ async function saveEngineCall({ userId, agent, startedAt, transcript, timings, i
   return call;
 }
 
-export function attachOtoVoiceEngineProxy(httpServer) {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+// ---------------------------------------------------------------------------------------------
+// WebRTC signaling (Pipecat SmallWebRTCTransport). The browser POSTs its SDP offer to
+// /api/otovoice/engine/offer (JWT auth, agent ownership checked here); Node adds the session
+// config and forwards to the engine's 127.0.0.1 /api/offer. Trickle ICE goes through PATCH.
+// Media then flows browser <-> engine over UDP (or the coturn relay). When the call ends the
+// engine posts the transcript + timings back on loopback with a one-time token, and Node saves
+// the call and runs the post-call analysis + self-learning summary.
+// ---------------------------------------------------------------------------------------------
 
-  httpServer.on("upgrade", (req, socket, head) => {
-    let url;
-    try {
-      url = new URL(req.url, "http://localhost");
-    } catch {
-      return;
+const SESSION_TTL_MS = 45 * 60 * 1000;
+const sessions = new Map(); // sessionId -> { userId, agent, integration, token, pcId, createdAt, reported }
+const pcOwners = new Map(); // pcId -> { userId, sessionId }
+const offerHits = new Map(); // userId -> [timestamps]
+
+function pruneSessions(now = Date.now()) {
+  for (const [id, s] of sessions) {
+    if (now - s.createdAt > SESSION_TTL_MS) {
+      sessions.delete(id);
+      if (s.pcId) pcOwners.delete(s.pcId);
     }
-    if (url.pathname !== ENGINE_WS_PATH) return;
-    const userId = verifyToken(url.searchParams.get("token"));
-    if (!userId) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      ws.userId = userId;
-      wss.emit("connection", ws, req);
-    });
-  });
-
-  wss.on("connection", (client) => {
-    const userId = client.userId;
-    let upstream = null;
-    let agent = null;
-    let startedAt = 0;
-    let integration = null;
-    let closed = false;
-    const transcript = [];
-    const timings = [];
-
-    const fallback = (reason) => {
-      console.log(`[OtoVoice Engine] fallback userId=${userId} reason=${reason}`);
-      safeSend(client, JSON.stringify({ type: "fallback", reason }));
-      try { client.close(1000, "fallback"); } catch {}
-    };
-
-    const finish = async () => {
-      if (closed) return;
-      closed = true;
-      try { upstream?.close(); } catch {}
-      if (startedAt && agent) {
-        try {
-          await saveEngineCall({ userId, agent, startedAt, transcript, timings, integration });
-        } catch (err) {
-          console.log(`[OtoVoice Engine] save failed: ${err.message}`);
-        }
-      }
-    };
-
-    client.on("message", async (data, isBinary) => {
-      if (isBinary) {
-        if (upstream?.readyState === WebSocket.OPEN) upstream.send(data, { binary: true });
-        return;
-      }
-      let msg;
-      try { msg = JSON.parse(String(data)); } catch { return; }
-      if (msg.type === "start" && !upstream) {
-        try {
-          const health = await engineHealth();
-          if (!health.enabled) return fallback("disabled");
-          if (!health.healthy) return fallback("engine_down");
-          agent = await OtoVoiceAgent.findOne({ _id: msg.agentId, userId }).lean();
-          if (!agent) return fallback("agent_not_found");
-          const tz = resolveCallTimezone(agent, msg.timezone || "");
-          const live = await prepareEngineLiveData({ agent, userId, timezone: tz });
-          integration = live.integration;
-          const cfg = buildEngineSessionConfig({ agent, variables: msg.variables || {}, timezone: tz, messages: msg.messages || [], live });
-          upstream = new WebSocket(`${engineBaseUrl().replace(/^http/, "ws")}/session`, { handshakeTimeout: 3000 });
-          upstream.on("open", () => {
-            startedAt = Date.now();
-            upstream.send(JSON.stringify(cfg));
-            if (cfg.greeting) transcript.push({ role: "assistant", text: cfg.greeting, ts: new Date() });
-            console.log(`[OtoVoice Engine] session start userId=${userId} agent=${agent._id} voice=${cfg.voiceId} tts=${cfg.ttsProvider} llm=${cfg.llmModel}`);
-          });
-          upstream.on("message", (payload, bin) => {
-            if (bin) {
-              safeSend(client, payload);
-              return;
-            }
-            const text = String(payload);
-            try {
-              const evt = JSON.parse(text);
-              if (evt.type === "transcript" && evt.text) transcript.push({ role: "user", text: evt.text, ts: new Date() });
-              if (evt.type === "agent_text" && evt.text) transcript.push({ role: "assistant", text: evt.text, ts: new Date() });
-              if (evt.type === "timing") timings.push(evt);
-              if (evt.type === "clear_audio" && evt.bargeIn) {
-                const last = transcript[transcript.length - 1];
-                if (last && last.role === "assistant") last.interrupted = true;
-              }
-            } catch {}
-            safeSend(client, text);
-          });
-          upstream.on("error", () => {
-            if (!startedAt) fallback("engine_unreachable");
-          });
-          upstream.on("close", () => {
-            if (startedAt) {
-              safeSend(client, JSON.stringify({ type: "ended" }));
-              try { client.close(1000, "ended"); } catch {}
-            }
-            finish();
-          });
-        } catch (err) {
-          fallback("start_failed");
-        }
-        return;
-      }
-      if (msg.type === "stop") {
-        try { client.close(1000, "stop"); } catch {}
-      }
-    });
-
-    client.on("close", finish);
-    client.on("error", finish);
-  });
-
-  return wss;
+  }
+  for (const [uid, hits] of offerHits) {
+    const keep = hits.filter((t) => now - t < 60000);
+    if (keep.length) offerHits.set(uid, keep);
+    else offerHits.delete(uid);
+  }
 }
+
+function allowOffer(userId, now = Date.now()) {
+  const max = Number(process.env.OTOVOICE_WEBRTC_OFFERS_PER_MIN) || 12;
+  const hits = (offerHits.get(userId) || []).filter((t) => now - t < 60000);
+  if (hits.length >= max) return false;
+  hits.push(now);
+  offerHits.set(userId, hits);
+  return true;
+}
+
+export function callbackUrl() {
+  const port = Number(process.env.PORT) || 5000;
+  return "http://127.0.0.1:" + port + ENGINE_REPORT_PATH;
+}
+
+/** coturn use-auth-secret (TURN REST API) credentials: short-lived, per user, nothing stored. */
+export function turnCredentials(secret, user = "otovoice", ttlSec = 3600, now = Date.now()) {
+  const expiry = Math.floor(now / 1000) + Math.max(60, ttlSec);
+  const username = expiry + ":" + String(user).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+  const credential = crypto.createHmac("sha1", secret).update(username).digest("base64");
+  return { username, credential, expiresAt: expiry };
+}
+
+/** ICE servers for the browser: Google STUN + our coturn (TURN over UDP and TCP, TURNS when configured). */
+export function iceServersFor(userId, { now = Date.now() } = {}) {
+  const stun = String(process.env.OTOVOICE_WEBRTC_STUN || "stun:stun.l.google.com:19302")
+    .split(",").map((s) => s.trim()).filter(Boolean);
+  const servers = [{ urls: stun }];
+  const secret = String(process.env.OTOVOICE_TURN_SECRET || "");
+  const urls = String(process.env.OTOVOICE_TURN_URLS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (secret && urls.length) {
+    const ttl = Number(process.env.OTOVOICE_TURN_TTL_SEC) || 3600;
+    const { username, credential } = turnCredentials(secret, userId, ttl, now);
+    servers.push({ urls, username, credential });
+  }
+  return servers;
+}
+
+async function forwardToEngine(method, body, timeoutMs = 15000) {
+  const res = await fetch(engineBaseUrl() + "/api/offer", {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+const cleanSdp = (v) => (typeof v === "string" && v.length < 200000 ? v : "");
+
+/** POST /api/otovoice/engine/offer — authenticated user's SDP offer (new call or renegotiation). */
+export async function handleEngineOffer(req, res, deps = {}) {
+  const userId = String(req.userId || "");
+  if (!userId) return res.status(401).json({ error: "unauthorized" });
+  const body = req.body || {};
+  const sdp = cleanSdp(body.sdp);
+  if (!sdp || body.type !== "offer") return res.status(400).json({ error: "sdp_offer_required" });
+  pruneSessions();
+
+  // Renegotiation / ICE restart of an existing call: only the owner may touch it.
+  if (body.pc_id) {
+    const owner = pcOwners.get(String(body.pc_id));
+    if (!owner || owner.userId !== userId) return res.status(404).json({ error: "peer_not_found" });
+    try {
+      const { status, data } = await (deps.forward || forwardToEngine)("POST", { sdp, type: "offer", pc_id: String(body.pc_id), restart_pc: !!body.restart_pc });
+      return res.status(status).json(data);
+    } catch {
+      return res.status(502).json({ error: "engine_unreachable", fallback: true });
+    }
+  }
+
+  const health = await (deps.health || engineHealth)();
+  if (!health.enabled) return res.status(503).json({ error: "engine_disabled", fallback: true });
+  if (!health.healthy) return res.status(503).json({ error: "engine_down", fallback: true });
+  if (!allowOffer(userId)) return res.status(429).json({ error: "too_many_calls" });
+
+  const rd = body.requestData && typeof body.requestData === "object" ? body.requestData : {};
+  const agentId = String(rd.agentId || "");
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(agentId)) return res.status(400).json({ error: "agent_required" });
+  const findAgent = deps.findAgent || ((id, uid) => OtoVoiceAgent.findOne({ _id: id, userId: uid }).lean());
+  let agent;
+  try {
+    agent = await findAgent(agentId, userId);
+  } catch {
+    agent = null;
+  }
+  if (!agent) return res.status(404).json({ error: "agent_not_found" });
+
+  const variables = rd.variables && typeof rd.variables === "object" ? rd.variables : {};
+  const tz = resolveCallTimezone(agent, String(rd.timezone || ""));
+  const live = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
+  const config = buildEngineSessionConfig({ agent, variables, timezone: tz, messages: Array.isArray(rd.messages) ? rd.messages : [], live });
+  const sessionId = crypto.randomUUID();
+  const token = crypto.randomBytes(32).toString("hex");
+  sessions.set(sessionId, { userId, agent, integration: live.integration || null, token, pcId: "", createdAt: Date.now(), reported: false, greeting: config.greeting });
+
+  let out;
+  try {
+    out = await (deps.forward || forwardToEngine)("POST", {
+      sdp,
+      type: "offer",
+      requestData: { config, sessionId, callbackUrl: callbackUrl(), callbackToken: token },
+    });
+  } catch {
+    sessions.delete(sessionId);
+    return res.status(502).json({ error: "engine_unreachable", fallback: true });
+  }
+  if (out.status !== 200 || !out.data?.sdp || !out.data?.pc_id) {
+    sessions.delete(sessionId);
+    const code = out.data?.error || "engine_offer_failed";
+    return res.status(out.status >= 400 ? out.status : 502).json({ error: code, fallback: out.status === 503 });
+  }
+  const s = sessions.get(sessionId);
+  s.pcId = String(out.data.pc_id);
+  pcOwners.set(s.pcId, { userId, sessionId });
+  console.log("[OtoVoice Engine] webrtc offer ok userId=" + userId + " agent=" + agent._id + " tts=" + config.ttsProvider + " llm=" + config.llmModel);
+  return res.json({ sdp: out.data.sdp, type: out.data.type || "answer", pc_id: s.pcId });
+}
+
+/** PATCH /api/otovoice/engine/offer — trickle ICE candidates for the caller's own peer connection. */
+export async function handleEngineIcePatch(req, res, deps = {}) {
+  const userId = String(req.userId || "");
+  const body = req.body || {};
+  const owner = pcOwners.get(String(body.pc_id || ""));
+  if (!userId || !owner || owner.userId !== userId) return res.status(404).json({ error: "peer_not_found" });
+  const candidates = (Array.isArray(body.candidates) ? body.candidates : []).slice(0, 50).map((c) => ({
+    candidate: typeof c?.candidate === "string" ? c.candidate.slice(0, 1000) : "",
+    sdp_mid: c?.sdp_mid == null ? null : String(c.sdp_mid).slice(0, 32),
+    sdp_mline_index: Number.isInteger(c?.sdp_mline_index) ? c.sdp_mline_index : 0,
+  }));
+  try {
+    const { status, data } = await (deps.forward || forwardToEngine)("PATCH", { pc_id: String(body.pc_id), candidates }, 5000);
+    return res.status(status).json(data);
+  } catch {
+    return res.status(502).json({ error: "engine_unreachable" });
+  }
+}
+
+const isLoopback = (addr) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(String(addr || ""));
+
+/** Internal (engine -> Node, loopback only, one-time token): the call ended; save it and run post-call learning. */
+export async function handleEngineCallReport(req, res, deps = {}) {
+  if (!isLoopback(req.socket?.remoteAddress) || req.headers["x-forwarded-for"] || req.headers["x-real-ip"]) {
+    return res.status(404).end();
+  }
+  const body = req.body || {};
+  const s = sessions.get(String(body.sessionId || ""));
+  const given = Buffer.from(String(body.token || ""));
+  const want = Buffer.from(s?.token || "");
+  if (!s || s.reported || given.length !== want.length || !want.length || !crypto.timingSafeEqual(given, want)) {
+    return res.status(403).json({ error: "invalid_session" });
+  }
+  s.reported = true;
+  sessions.delete(String(body.sessionId));
+  if (s.pcId) pcOwners.delete(s.pcId);
+  const transcript = (Array.isArray(body.transcript) ? body.transcript : []).slice(0, 400)
+    .filter((t) => t && (t.role === "user" || t.role === "assistant") && String(t.text || "").trim())
+    .map((t) => ({ role: t.role, text: String(t.text).slice(0, 2000), ts: new Date(Number(t.ts) || Date.now()), ...(t.interrupted ? { interrupted: true } : {}) }));
+  const timings = (Array.isArray(body.timings) ? body.timings : []).slice(0, 200).filter((t) => t && typeof t === "object");
+  const startedAt = Number(body.startedAt) || s.createdAt;
+  const endedAt = Number(body.endedAt) || Date.now();
+  console.log("[OtoVoice Engine] call ended userId=" + s.userId + " turns=" + timings.length + " bargeIns=" + (Number(body.bargeIns) || 0));
+  try {
+    const call = await saveEngineCall({ userId: s.userId, agent: s.agent, startedAt, endedAt, transcript, timings, integration: s.integration, deps });
+    return res.json({ ok: true, callId: call?._id || null });
+  } catch (err) {
+    console.log("[OtoVoice Engine] save failed: " + err.message);
+    return res.status(500).json({ error: "save_failed" });
+  }
+}
+
+export const __test = { sessions, pcOwners, offerHits };

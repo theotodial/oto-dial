@@ -217,9 +217,8 @@ describe("Human sounds and Agents Builder wiring", () => {
     assert.match(card, /Approve &amp; Add to Knowledge Base|Approve & Add to Knowledge Base/);
     assert.match(card, /Dismiss/);
     const client = read("frontend/src/otovoice/engineClient.js");
-    assert.match(client, /createPcmPlayer/);
-    assert.match(client, /CUSHION_MS/);
-    assert.match(client, /FADE_S/);
+    assert.match(client, /SmallWebRTCTransport/);
+    assert.match(client, /onServerMessage/);
   });
 });
 

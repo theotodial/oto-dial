@@ -10,7 +10,7 @@ import {
   buildEngineSessionConfig,
   engineHealth,
   pipecatEngineEnabled,
-  ENGINE_WS_PATH,
+  ENGINE_OFFER_PATH,
 } from "../src/services/otovoice/engine/engineProxy.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -88,17 +88,19 @@ describe("OTO Voice streaming engine + prompt leak fixes", () => {
     assert.match(py, /reasoning_effort": "low"/);
     assert.match(py, /MetaCommentaryFilter/);
     assert.match(py, /@app\.get\("\/health"\)/);
-    assert.equal(ENGINE_WS_PATH, "/api/otovoice/engine/ws");
+    assert.equal(ENGINE_OFFER_PATH, "/api/otovoice/engine/offer");
+    assert.match(py, /@app\.post\("\/api\/offer"\)/);
+    assert.match(py, /SmallWebRTCRequestHandler/);
   });
 
-  it("Test Lab streams PCM over one WebSocket, shows a timing bar, and falls back to the legacy loop", () => {
+  it("Test Lab talks to the engine over Pipecat WebRTC (no PCM WebSocket), shows a timing bar, falls back to the legacy loop", () => {
     const page = read("frontend/src/otovoice/pages/TestLabPage.jsx");
     const client = read("frontend/src/otovoice/engineClient.js");
-    assert.match(client, /\/api\/otovoice\/engine\/ws/);
-    assert.match(client, /binaryType = "arraybuffer"/);
-    assert.match(client, /fallback/);
+    assert.match(client, /@pipecat-ai\/client-js/);
+    assert.match(client, /@pipecat-ai\/small-webrtc-transport/);
+    assert.match(client, /\/api\/otovoice\/engine\/offer/);
+    assert.doesNotMatch(client, /new WebSocket|binaryType|AudioBufferSourceNode|createScriptProcessor/);
+    assert.match(client, /fallBack/);
     assert.match(page, /TimingBar/);
-    const vite = read("frontend/vite.config.js");
-    assert.match(vite, /'\/api': \{[^}]*ws: true/);
   });
 });

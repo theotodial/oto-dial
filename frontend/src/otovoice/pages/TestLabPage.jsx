@@ -4,7 +4,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { MessageSquareText, Mic, MicOff, Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneCall, Loader2, Activity, Bot, Send, Hand, Wrench, ListChecks, BookOpen, SlidersHorizontal, FlaskConical, Plus, Radio, Timer, Wifi, WifiOff, ChevronDown, Sparkles } from "lucide-react";
 import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
 import { listAgents, runTextTest, callMyPhoneToTest, getEngineStatus } from "../api";
-import { createEngineCall } from "../engineClient";
+import { createEngineCall, preloadWebRTC } from "../engineClient";
 import { createBrowserCapture, blobToBase64 } from "../browserCapture";
 import { createVoicePlayer, bargeInProfile, defaultBargeLevel } from "../voicePlayer";
 import { PageHero, Card, EmptyState, Field, Tabs, errMsg } from "../components/ui";
@@ -179,7 +179,10 @@ export default function TestLabPage() {
   const engineRef = useRef(null);
   const engineStatusRef = useRef(null);
   useEffect(() => {
-    getEngineStatus().then((s) => { engineStatusRef.current = s; });
+    getEngineStatus().then((s) => {
+      engineStatusRef.current = s;
+      if (s?.enabled && s?.healthy) preloadWebRTC();
+    });
   }, []);
   const captureRef = useRef(null);
   const playerRef = useRef(null);
@@ -511,7 +514,7 @@ export default function TestLabPage() {
   }, [resumeListening, stopAudio]);
 
   const startEngineSession = async () => {
-    // Streaming engine (one WebSocket, PCM up/down). Resolves false to use the legacy loop.
+    // Streaming engine over WebRTC (Pipecat SmallWebRTCTransport). Resolves false to use the legacy loop.
     if (!selectedAgent) return false;
     const status = engineStatusRef.current || (await getEngineStatus());
     if (!status.enabled || !status.healthy) return false;
@@ -580,7 +583,7 @@ export default function TestLabPage() {
             setSpeaking(false);
             setTurnState("listening");
             if (evt.bargeIn) {
-              // Barge-in: the engine dropped flushedChunks (40 ms each) of queued agent audio; the browser flushed its buffer too.
+              // Barge-in: the engine stopped the WebRTC audio and dropped flushedChunks (40 ms each) of the unsent reply.
               setTranscript((prev) => {
                 const next = [...prev];
                 for (let i = next.length - 1; i >= 0; i--) {
@@ -623,10 +626,12 @@ export default function TestLabPage() {
       engineRef.current = call;
       call.start().catch((err) => {
         engineRef.current = null;
-        setVoiceError("Microphone unavailable: " + err.message);
-        done(false);
+        setVoiceError(err?.micDenied ? err.message : "Microphone unavailable: " + err.message);
+        // A blocked mic would fail the backup loop too: stop here with the clear message instead.
+        done(err?.micDenied ? "blocked" : false);
       });
-      setTimeout(() => done(false), 8000);
+      // WebRTC needs the offer/answer + ICE; give it 16 s before using the backup loop.
+      setTimeout(() => done(false), 16000);
     });
   };
 
@@ -636,6 +641,10 @@ export default function TestLabPage() {
     setStarting(true);
     setVoiceError(null);
     const ok = await startEngineSession().catch(() => false);
+    if (ok === "blocked") {
+      setStarting(false);
+      return;
+    }
     if (ok) return;
     engineRef.current?.stop();
     engineRef.current = null;
