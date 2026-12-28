@@ -76,6 +76,7 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
       audioEl.remove();
     }
     audioEl = null;
+    rtc = null;
   };
 
   const fallBack = (reason) => {
@@ -95,11 +96,30 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
     onEnded?.();
   };
 
+  let botTrackId = "";
+  const localTrackIds = new Set();
+  // Attach the agent's remote WebRTC track to our <audio> element. SmallWebRTCTransport fires
+  // onTrackStarted for REMOTE tracks without a participant argument (and again on every unmute),
+  // so "no participant" means remote; only the local mic carries { local: true }.
   const playBotTrack = (track) => {
-    if (!audioEl) return;
-    audioEl.srcObject = new MediaStream([track]);
+    if (!audioEl || !track || track.kind !== "audio" || localTrackIds.has(track.id)) return;
+    if (botTrackId !== track.id || !audioEl.srcObject) {
+      botTrackId = track.id;
+      audioEl.srcObject = new MediaStream([track]);
+    }
+    if (!audioEl.paused) return;
     const p = audioEl.play();
     if (p?.catch) p.catch(() => onError?.("Tap the page once to let the agent's voice play."));
+  };
+  let rtc = null; // our SmallWebRTCTransport (its RTCPeerConnection is rtc.pc)
+  const attachFromClient = () => {
+    try {
+      const local = client?.tracks?.()?.local?.audio;
+      if (local) localTrackIds.add(local.id);
+      // Belt and braces: take the agent's audio straight from the peer connection's receiver.
+      const recv = rtc?.pc?.getReceivers?.().find((r) => r.track?.kind === "audio" && r.track.readyState === "live");
+      if (recv?.track) playBotTrack(recv.track);
+    } catch {}
   };
 
   return {
@@ -131,7 +151,7 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
       ]);
       emit({ type: "transport_info", transport: "webrtc", iceServers: iceServers.length, turn: iceServers.some((s) => [].concat(s.urls).some((u) => /^turns?:/.test(u))) });
 
-      const transport = new SmallWebRTCTransport({
+      const transport = (rtc = new SmallWebRTCTransport({
         iceServers,
         waitForICEGathering: false,
         webrtcRequestParams: {
@@ -140,7 +160,7 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
           requestData: { agentId, variables, timezone, messages },
           timeout: 20000,
         },
-      });
+      }));
 
       client = new PipecatClient({
         transport,
@@ -152,11 +172,15 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
             if (data.type === "ready") {
               ready = true;
               if (connectTimer) clearTimeout(connectTimer);
+              attachFromClient();
             }
+            if (data.type === "bot_started") attachFromClient();
             emit(data);
           },
           onTrackStarted: (track, participant) => {
-            if (track?.kind === "audio" && participant && !participant.local) playBotTrack(track);
+            if (track?.kind !== "audio") return;
+            if (participant?.local) { localTrackIds.add(track.id); return; }
+            playBotTrack(track);
           },
           onTransportStateChanged: (state) => {
             emit({ type: "transport_state", state });
@@ -187,6 +211,7 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
 
       try {
         await client.connect();
+        attachFromClient();
       } catch (err) {
         if (!ready) fallBack("offer_failed");
         else onError?.("Voice engine connection error");

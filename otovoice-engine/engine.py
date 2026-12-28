@@ -139,7 +139,11 @@ HOST = os.getenv("OTOVOICE_ENGINE_HOST", "127.0.0.1")
 PORT = int(os.getenv("OTOVOICE_ENGINE_PORT", "8765"))
 IN_RATE = 16000
 OUT_RATE = int(os.getenv("OTOVOICE_ENGINE_OUT_RATE", "24000"))
-LLM_MODEL = os.getenv("OTOVOICE_ENGINE_LLM_MODEL", "openai/gpt-oss-120b")
+# Live default: gpt-oss-20b. Measured on Groq with the real ~8.5k-char prompt: first token 150-310 ms
+# vs 260-360 ms (and slower queueing spikes) on 120b, with the same rule-following on short replies.
+LLM_MODEL = os.getenv("OTOVOICE_ENGINE_LLM_MODEL", "openai/gpt-oss-20b")
+# Live calls always lead with the fast model; an agent that picked 120b gets it as the first fallback.
+PREFER_FAST_MODEL = os.getenv("OTOVOICE_ENGINE_PREFER_FAST", "1") != "0"
 ALLOWED_LLM_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 # Spoken budget per live turn. gpt-oss reasons before it speaks and Groq bills those hidden reasoning
 # tokens against max_completion_tokens, so a literal 45 returns empty replies (measured: 43 of 45 spent
@@ -155,10 +159,10 @@ REASONING_HEADROOM = int(os.getenv("OTOVOICE_ENGINE_REASONING_HEADROOM", "211"))
 LLM_START_TIMEOUT = float(os.getenv("OTOVOICE_ENGINE_LLM_START_TIMEOUT", "3.0"))
 # If the primary model hasn't produced its first spoken token by now, a backup request (20b / next key)
 # races it and whichever speaks first wins. Keeps first audio under ~1.5 s on Groq hiccups.
-LLM_HEDGE_SECS = float(os.getenv("OTOVOICE_ENGINE_LLM_HEDGE_SECS", "0.75"))
+LLM_HEDGE_SECS = float(os.getenv("OTOVOICE_ENGINE_LLM_HEDGE_SECS", "0.45"))
 # Smart-turn: when the model thinks the caller is mid-thought it waits for more speech. Pipecat's default
 # waits 3 s of silence, which was the ~3.5-4 s "latency spikes". 0.8 s still covers a breath.
-TURN_MAX_PAUSE = float(os.getenv("OTOVOICE_ENGINE_TURN_MAX_PAUSE", "0.8"))
+TURN_MAX_PAUSE = float(os.getenv("OTOVOICE_ENGINE_TURN_MAX_PAUSE", "0.55"))
 DEFAULT_VOICE = "aura-2-thalia-en"
 CARTESIA_FALLBACK_VOICE = "aura-2-helena-en"
 CARTESIA_MODEL = os.getenv("OTOVOICE_ENGINE_CARTESIA_MODEL", "sonic-3.6")
@@ -290,6 +294,7 @@ class FallbackGroqLLM(GroqLLMService):
     """
 
     _blocked_until: dict = {}  # (key_name, model) -> until
+    _rr = 0  # round-robin start key, so one free-tier key isn't queued/429'd by every turn
 
     def __init__(self, *args, fallback_models=None, api_keys=None, turn_state=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -314,6 +319,23 @@ class FallbackGroqLLM(GroqLLMService):
         if name not in self._clients:
             self._clients[name] = self.create_client(api_key=key, base_url=str(self._default_client.base_url))
         return self._clients[name]
+
+    async def warm(self, system_text: str = ""):
+        """Open the TLS connection on every key and prime Groq's prompt prefix before the first turn."""
+        async def one(name, key):
+            try:
+                client = self._client_for(name, key) if key is not None else self._default_client
+                params = {"model": self._settings.model, "stream": False, "max_completion_tokens": 16,
+                          "messages": ([{"role": "system", "content": system_text}] if system_text else []) + [{"role": "user", "content": "Hi"}]}
+                if self._settings.model.startswith("openai/gpt-oss"):
+                    params["reasoning_effort"] = "low"
+                t0 = time.time()
+                await asyncio.wait_for(client.chat.completions.create(**params), timeout=6)
+                logger.info(f"[LLM Warm] {name} {self._settings.model} {int((time.time() - t0) * 1000)}ms")
+            except Exception as err:  # noqa: BLE001
+                logger.info(f"[LLM Warm] {name} skipped ({type(err).__name__})")
+        keys = self._keys or [("GROQ_API_KEY", None)]
+        await asyncio.gather(*(one(n, k) for n, k in keys[:3]))
 
     def build_chat_completion_params(self, params_from_context):
         params = super().build_chat_completion_params(params_from_context)
@@ -353,6 +375,9 @@ class FallbackGroqLLM(GroqLLMService):
         primary = self._settings.model
         models = [primary] + [m for m in self._fallbacks if m != primary]
         keys = self._keys or [("GROQ_API_KEY", None)]
+        if len(keys) > 1:
+            FallbackGroqLLM._rr = (FallbackGroqLLM._rr + 1) % len(keys)
+            keys = keys[FallbackGroqLLM._rr:] + keys[:FallbackGroqLLM._rr]
         attempts = [(m, n, k) for m in models for (n, k) in keys if FallbackGroqLLM._blocked_until.get((n, m), 0) <= now]
         return attempts or [(primary, keys[0][0], keys[0][1])]
 
@@ -383,19 +408,21 @@ class FallbackGroqLLM(GroqLLMService):
             except Exception:  # noqa: BLE001
                 pass
             raise
-        return _PeekedStream(stream, it, first)
+        ps = _PeekedStream(stream, it, first)
+        ps.model, ps.key_name = model, name
+        return ps
 
     async def _open_timed(self, context, model, name, key):
         return await asyncio.wait_for(self._open(context, model, name, key), timeout=LLM_START_TIMEOUT)
 
     def _hedge_for(self, attempt, attempts):
-        """Backup for a slow start: the next model (usually 20b), else the next key."""
+        """Backup for a slow start: the same (fast) model on another key, else the next model."""
         model, name, _ = attempt
         for a in attempts:
-            if a[0] != model:
+            if a[0] == model and a[1] != name:
                 return a
         for a in attempts:
-            if a[1] != name:
+            if a[0] != model:
                 return a
         return None
 
@@ -443,6 +470,7 @@ class FallbackGroqLLM(GroqLLMService):
                 try:
                     stream = await self._race(context, (model, name, key), hedge)
                     ok = True
+                    self._last_ttft = (getattr(stream, "model", model), getattr(stream, "key_name", name))
                     return stream
                 except Exception as err:  # noqa: BLE001
                     last_err = err
@@ -486,6 +514,9 @@ class FallbackGroqLLM(GroqLLMService):
                 self._turn_state["last_used_notes"] = list(used)
                 self._used_notes = []
             spent = int((time.time() - started) * 1000)
+            win = getattr(self, "_last_ttft", None) if ok else None
+            logger.info(f"[LLM TTFT] {spent}ms model={win[0] if win else '-'} key={win[1] if win else '-'} ok={ok}")
+            self._last_ttft = None
             if spent > 1200:
                 logger.warning(f"[OtoVoice Engine] llm first token took {spent}ms")
 
@@ -494,6 +525,8 @@ class _PeekedStream:
     """A Groq stream whose first chunks were already read (to know it is really speaking)."""
 
     def __init__(self, stream, it, first):
+        self.model = None
+        self.key_name = None
         self._stream = stream
         self._it = it
         self._first = first
@@ -897,10 +930,11 @@ def build_messages(cfg: dict, tts_provider: str = "deepgram"):
 
 def pick_llm_model(cfg: dict) -> tuple:
     """(primary, fallbacks): the agent's model if allowed (120b default), the other gpt-oss next, then the rest."""
-    primary = str(cfg.get("llmModel") or "").strip()
-    if primary not in ALLOWED_LLM_MODELS:
+    chosen = str(cfg.get("llmModel") or "").strip()
+    primary = chosen if chosen in ALLOWED_LLM_MODELS else LLM_MODEL
+    if PREFER_FAST_MODEL and LLM_MODEL in ALLOWED_LLM_MODELS:
         primary = LLM_MODEL
-    rest = [m for m in ALLOWED_LLM_MODELS if m != primary] + FALLBACK_MODELS
+    rest = ([chosen] if chosen in ALLOWED_LLM_MODELS and chosen != primary else []) + [m for m in ALLOWED_LLM_MODELS if m != primary] + FALLBACK_MODELS
     seen, fallbacks = {primary}, []
     for m in rest:
         if m not in seen:
@@ -1089,7 +1123,10 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
 
     # Phone calls (phone.py) add the agent's own call tools: end_call / transfer_call. Test Lab has none.
     phone_tools = meta.get("tools")
-    context = LLMContext(build_messages(cfg, state["tts_provider"]), **({"tools": phone_tools} if phone_tools else {}))
+    _msgs = build_messages(cfg, state["tts_provider"])
+    context = LLMContext(_msgs, **({"tools": phone_tools} if phone_tools else {}))
+    _sys_text = " ".join(m.get("content", "") for m in _msgs if isinstance(m, dict) and m.get("role") == "system" and isinstance(m.get("content"), str))
+    asyncio.create_task(llm.warm(_sys_text))
     for _name, _handler in (meta.get("functions") or {}).items():
         llm.register_function(_name, _handler, cancel_on_interruption=False)
     vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=0.2)))

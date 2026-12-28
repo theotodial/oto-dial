@@ -3,8 +3,15 @@ import engine
 
 
 def test_fallback_chain_defaults():
-    assert engine.LLM_MODEL == "openai/gpt-oss-120b" or engine.os.getenv("OTOVOICE_ENGINE_LLM_MODEL")
+    assert engine.LLM_MODEL == "openai/gpt-oss-20b" or engine.os.getenv("OTOVOICE_ENGINE_LLM_MODEL")
     assert engine.FALLBACK_MODELS[0] == "openai/gpt-oss-20b" or engine.os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS")
+
+
+def test_live_calls_lead_with_fast_model():
+    if not engine.PREFER_FAST_MODEL:
+        return
+    p, f = engine.pick_llm_model({"llmModel": "openai/gpt-oss-120b"})
+    assert p == engine.LLM_MODEL == "openai/gpt-oss-20b" and f[0] == "openai/gpt-oss-120b"
 
 
 def test_pick_llm_model():
@@ -46,10 +53,14 @@ def test_turn_notes_are_request_only():
     assert contents[-2] == "NOTE-A" and contents[-1] == engine.TURN_REMINDER
 
 
-def test_hedge_picks_other_model():
+def test_hedge_prefers_same_model_on_another_key():
+    engine.FallbackGroqLLM._blocked_until.clear()
     llm = _llm()
     attempts = llm.plan()
-    assert llm._hedge_for(attempts[0], attempts[1:])[0] == "openai/gpt-oss-20b"
+    h = llm._hedge_for(attempts[0], attempts[1:])
+    assert h[0] == attempts[0][0] and h[1] != attempts[0][1]
+    # single key: falls back to the other model
+    assert llm._hedge_for(("openai/gpt-oss-120b", "K", "k"), [("openai/gpt-oss-20b", "K", "k")])[0] == "openai/gpt-oss-20b"
 
 
 def test_client_does_not_hide_retries():
@@ -100,16 +111,20 @@ def test_key_rotation_plan():
         turn_state={},
     )
     engine.FallbackGroqLLM._blocked_until.clear()
+    engine.FallbackGroqLLM._rr = -1
     plan = llm.plan()
+    assert llm.plan()[0][1] == "GROQ_API_KEY_2"  # next turn starts on the next key
     assert [(m, n) for m, n, _ in plan[:4]] == [
         ("openai/gpt-oss-20b", "GROQ_API_KEY"), ("openai/gpt-oss-20b", "GROQ_API_KEY_2"),
         ("openai/gpt-oss-20b", "GROQ_API_KEY_3"), ("openai/gpt-oss-120b", "GROQ_API_KEY"),
     ]
     import time as _t
     engine.FallbackGroqLLM._blocked_until[("GROQ_API_KEY", "openai/gpt-oss-20b")] = _t.time() + 60
+    engine.FallbackGroqLLM._rr = -1
     assert llm.plan()[0][:2] == ("openai/gpt-oss-20b", "GROQ_API_KEY_2")
     for n in ("GROQ_API_KEY_2", "GROQ_API_KEY_3"):
         engine.FallbackGroqLLM._blocked_until[(n, "openai/gpt-oss-20b")] = _t.time() + 60
+    engine.FallbackGroqLLM._rr = -1
     assert llm.plan()[0][:2] == ("openai/gpt-oss-120b", "GROQ_API_KEY")
     c2 = llm._client_for("GROQ_API_KEY_2", "k2")
     assert c2 is not llm._default_client and c2.api_key == "k2"
