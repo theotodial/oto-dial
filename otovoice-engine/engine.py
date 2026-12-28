@@ -213,6 +213,7 @@ LLM_HEDGE_SECS = float(os.getenv("OTOVOICE_ENGINE_LLM_HEDGE_SECS", "0.45"))
 TURN_MAX_PAUSE = float(os.getenv("OTOVOICE_ENGINE_TURN_MAX_PAUSE", "0.55"))
 # Silence before VAD calls the caller done. Measured VAD lag behind the real end of speech: 260-460 ms at 0.2.
 VAD_STOP = float(os.getenv("OTOVOICE_ENGINE_VAD_STOP_SECS", "0.15"))
+AUDIO_IDLE_SECS = float(os.getenv("OTOVOICE_ENGINE_AUDIO_IDLE_SECS", "0.2"))
 DEFAULT_VOICE = "aura-2-thalia-en"
 CARTESIA_FALLBACK_VOICE = "aura-2-helena-en"
 CARTESIA_MODEL = os.getenv("OTOVOICE_ENGINE_CARTESIA_MODEL", "sonic-3.6")
@@ -1196,7 +1197,10 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
     turn_stop = BoundedSmartTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)), max_pause=TURN_MAX_PAUSE, vad_stop_secs=VAD_STOP)
     aggregators = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop]), user_turn_stop_timeout=1.2),
+        user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop]), user_turn_stop_timeout=1.2,
+            # Browsers stop sending mic packets in silence, so Silero never sees the quiet it needs and the
+            # 1 s idle fallback ended every turn (measured vadLag ~1000 ms in real Chrome). End it fast instead.
+            audio_idle_timeout=AUDIO_IDLE_SECS),
     )
     wait_filler_ms = int(cfg.get("waitFillerMs") if cfg.get("waitFillerMs") is not None else 1100)
 
