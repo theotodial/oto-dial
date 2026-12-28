@@ -47,13 +47,13 @@ FreeSWITCH originate (`otovoice_ai_call` + mod_audio_stream -> legacy Node pipel
 
 | Feature buyers expect | Retell / Vapi / Bland | OTO Voice before | Status |
 |---|---|---|---|
-| Real phone test call from dashboard | ✓ / ✓ / ✓ | Legacy FS + Node pipeline, never verified, not on Pipecat | building |
-| Inbound calls answered by the agent | ✓ / ✓ / ✓ | Number routes saved, not wired to the AI | building / needs Oto |
-| Analytics dashboard (success, latency, cost, outcomes) | ✓ / ✓ / ✓ | Overview counters only | building |
-| Post-call extraction fields (bool/text/number/selector) | ✓ / ✓ / ~ | Fixed summary/QA only | building |
-| Agent versioning / publish | ✓ / ~ / ✓ | none | building |
+| Real phone test call from dashboard | ✓ / ✓ / ✓ | Legacy FS + Node pipeline, never verified, not on Pipecat | **built** — Telnyx Call Control + Pipecat engine (same agent as Test Lab), status/hang-up/transcript in Test Lab › Phone |
+| Inbound calls answered by the agent | ✓ / ✓ / ✓ | Number routes saved, not wired to the AI | **built** — auto-answer on the otovoice-ai connection for numbers routed inbound; needs a number pointed at that connection (Oto) |
+| Analytics dashboard (success, latency, cost, outcomes) | ✓ / ✓ / ✓ | Overview counters only | **built** — /otovoice/analytics |
+| Post-call extraction fields (bool/text/number/selector) | ✓ / ✓ / ~ | Fixed summary/QA only | **built** — per-agent fields, shown in Call Logs, sent in webhook |
+| Agent versioning / publish | ✓ / ~ / ✓ | none | **built** — publish snapshots, phone/API calls use published version, restore |
 | Calling-hours / DNC / concurrency on single API calls | ✓ / ~ / ✓ | campaigns only; API trigger capped at 2 | partly |
-| Developer API docs page | ✓ / ✓ / ✓ | none (keys + webhooks only) | building |
+| Developer API docs page | ✓ / ✓ / ✓ | none (keys + webhooks only) | **built** — /otovoice/developers |
 | Per-agent latency / interruption settings | ✓ / ✓ / ✓ | engine fields exist (endpointing/bargeIn) | verify UI |
 | Voicemail detection | ✓ / ✓ / ✓ | campaign flag + VAD heuristic (legacy path) | review |
 | Transfer to human | ✓ / ✓ / ✓ | tool exists on legacy path | review |
@@ -64,15 +64,15 @@ FreeSWITCH originate (`otovoice_ai_call` + mod_audio_stream -> legacy Node pipel
 
 | # | Severity | Finding | Fix |
 |---|---|---|---|
-| S1 | **Critical** | ESL command injection: `callerId` and `timezone` from the request body are interpolated unescaped into `bgapi originate {...}` (`/test/call-phone`, and `timezone` on the public API trigger). A logged-in user could add arbitrary channel variables (e.g. `api_on_answer`) and run FreeSWITCH API commands. Also allowed caller-ID spoofing (any number). | pending |
-| S2 | High | Public API trigger `POST /triggers/call` (live mode) used `skipWalletGate: true` — any API-key holder could place unlimited PSTN calls with no balance. | pending |
-| S3 | High | SSRF in KB URL ingestion: hostname-string check only (no DNS resolution, no IPv6/mapped/decimal/0.0.0.0/CGNAT checks, redirects followed). A domain resolving to 127.0.0.1 could reach internal ports (engine 8765, ESL 8021 is TCP-only but HTTP probing still possible). | pending |
-| S4 | High | Webhook URL (`PUT /webhooks/config`, agent post-call webhook) not validated at all -> SSRF to localhost/internal services on every call event. | pending |
-| S5 | Medium | `/ws/otovoice` (FS audio bridge) trusts `userId/agentId/callId` query params with no auth. Mitigated today by ufw (5000 not public, not proxied by nginx) but one config change away from open. | pending |
-| S6 | Medium | `POST /calls/:id/hangup-hook` accepts `rawDurationSeconds`/transcript from the client -> a user can under-bill their own calls. | pending |
-| S7 | Low | JWT fallback secret `'otovoice-state'` when `JWT_SECRET` unset (it is set in prod). | pending |
-| S8 | Low | `OTOVOICE_ALLOW_DEMO_SKIP=true` would let every user skip the wallet gate (not set in prod). | pending |
-| S9 | Medium | No rate limits on expensive OTO Voice endpoints (`/test/chat`, `/voices/preview`, `/test/call-phone`, KB ingest, public trigger). | pending |
+| S1 | **Critical** | ESL command injection: `callerId` and `timezone` from the request body are interpolated unescaped into `bgapi originate {...}` (`/test/call-phone`, and `timezone` on the public API trigger). A logged-in user could add arbitrary channel variables (e.g. `api_on_answer`) and run FreeSWITCH API commands. Also allowed caller-ID spoofing (any number). | **fixed** |
+| S2 | High | Public API trigger `POST /triggers/call` (live mode) used `skipWalletGate: true` — any API-key holder could place unlimited PSTN calls with no balance. | **fixed** |
+| S3 | High | SSRF in KB URL ingestion: hostname-string check only (no DNS resolution, no IPv6/mapped/decimal/0.0.0.0/CGNAT checks, redirects followed). A domain resolving to 127.0.0.1 could reach internal ports (engine 8765, ESL 8021 is TCP-only but HTTP probing still possible). | **fixed** |
+| S4 | High | Webhook URL (`PUT /webhooks/config`, agent post-call webhook) not validated at all -> SSRF to localhost/internal services on every call event. | **fixed** |
+| S5 | Medium | `/ws/otovoice` (FS audio bridge) trusts `userId/agentId/callId` query params with no auth. Mitigated today by ufw (5000 not public, not proxied by nginx) but one config change away from open. | **fixed** |
+| S6 | Medium | `POST /calls/:id/hangup-hook` accepts `rawDurationSeconds`/transcript from the client -> a user can under-bill their own calls. | **fixed** |
+| S7 | Low | JWT fallback secret `'otovoice-state'` when `JWT_SECRET` unset (it is set in prod). | **fixed** |
+| S8 | Low | `OTOVOICE_ALLOW_DEMO_SKIP=true` would let every user skip the wallet gate (not set in prod). | **fixed** |
+| S9 | Medium | No rate limits on expensive OTO Voice endpoints (`/test/chat`, `/voices/preview`, `/test/call-phone`, KB ingest, public trigger). | **fixed** |
 | S10 | Info | Global CORS reflects any origin with credentials, but auth is Bearer-header only (no cookies), so no cross-site data theft. Left as is (shared by the whole app). | n/a |
 | S11 | Info | Workspace API keys are sha256-hashed and only shown once — good. Secrets in logs: console mask installed globally (`installConsoleMask`), engine `secret_mask`. | ok |
 
@@ -82,6 +82,12 @@ Dependency audit (`npm audit --omit=dev`, `pip-audit`):
 - engine: pillow 13.0.0 CVE-2026-137940 (no fixed release listed yet; used only transitively).
 
 ## 5. Bugs found
+- Pipecat engine had no tool calling: transfer / end-call silently did nothing. Added for phone calls (end_call, transfer_call).
+- Post-call analysis falling back to mock still stored a fake outcome — now "unknown" with empty summary.
+- Caller ID defaulted to +10000000000 when none given — now must be a number the user owns.
+- Webhook fired before analysis finished (empty summary) — now waits up to 30 s.
+- hangup-hook could settle a call twice — now 409 if already settled; duration computed server-side.
+- Public API custom-LLM key could be sent to any baseUrl — now only to the configured env base URL.
 
 - Backend test suite: 370 pass / 2 skipped / 0 fail at 6afd0ef.
 - (more as they are found)
@@ -89,3 +95,5 @@ Dependency audit (`npm audit --omit=dev`, `pip-audit`):
 ## 6. Build log
 
 (appended per increment)
+
+- d491dad — audit doc. a6495b1 — security fixes S1–S9 + tests. 5f9d1f7 — real phone calls (Telnyx Call Control ↔ Pipecat), inbound answer, AMD/voicemail, transfer/end-call tools, concurrency + daily test caps, versioning. a459abd — Analytics + Developers pages, agent live-call settings, extraction fields in Call Logs.
