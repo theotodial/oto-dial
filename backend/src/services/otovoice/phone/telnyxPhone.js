@@ -35,6 +35,7 @@ import { verifyTelnyxSignature } from "../../../middleware/verifyTelnyxWebhook.j
 export const PHONE_STREAM_PREFIX = "/api/otovoice-phone/stream/";
 export const PHONE_EVENTS_PATH = "/api/otovoice-phone/webhooks/telnyx";
 export const PHONE_REPORT_PATH = "/api/otovoice-engine-internal/phone-report";
+export const PHONE_ACTION_PATH = "/api/otovoice-engine-internal/phone-action";
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const sessions = new Map(); // token -> session
 const byCallControl = new Map(); // call_control_id -> token
@@ -62,6 +63,23 @@ export function phoneStatus(env = process.env) {
     maxConcurrent: c.maxConcurrent,
     testCallsPerDay: c.testCallsPerDay,
   };
+}
+
+/** Live calls run the published version when one exists (Test Lab keeps using the draft). */
+export function liveAgent(agent) {
+  const v = Number(agent?.publishedVersion) || 0;
+  const snap = v ? (agent.versions || []).find((x) => Number(x.version) === v)?.snapshot : null;
+  return snap ? { ...agent, ...snap, _id: agent._id, userId: agent.userId, publishedVersion: v } : agent;
+}
+
+function phoneSessionConfig(agent, base, cfg) {
+  base.maxSeconds = Math.min(Number(base.maxSeconds) || cfg.maxSeconds, cfg.maxSeconds);
+  base.channel = "phone";
+  base.bargeInMs = agent.bargeIn === false ? 600 : ({ low: 600, medium: 400, high: 250 }[agent.interruptionSensitivity] || 400);
+  base.phoneTools = { endCall: true, transfer: Boolean(agent.transferNumber && isNanp(agent.transferNumber)) };
+  base.systemPrompt = String(base.systemPrompt || "") + "\n\nThis is a real phone call. When the caller is finished, say one short goodbye and then call end_call." +
+    (base.phoneTools.transfer ? " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_call." : " If the caller asks for a person, offer to take a message; you cannot transfer this call.");
+  return base;
 }
 
 export function toE164(raw) {
@@ -124,9 +142,9 @@ async function forwardPrepare(body, fetchImpl = fetch) {
   return { status: res.status, data };
 }
 
-function reportUrl() {
+function reportUrl(path = PHONE_REPORT_PATH) {
   const port = Number(process.env.PORT || 5000);
-  return "http://127.0.0.1:" + port + PHONE_REPORT_PATH;
+  return "http://127.0.0.1:" + port + path;
 }
 
 /** Ownership-checked caller ID: an active number on this user's account (explicit, agent default, or first). */
@@ -165,8 +183,9 @@ export async function startPhoneCall({
   if (!to) return { ok: false, status: 400, error: "invalid_to_number" };
   if (!isNanp(to)) return { ok: false, status: 400, error: "us_canada_only" };
   if (!/^[a-f0-9]{24}$/i.test(String(agentId || ""))) return { ok: false, status: 400, error: "agent_required" };
-  const agent = await Agent.findOne({ _id: agentId, userId }).lean();
-  if (!agent) return { ok: false, status: 404, error: "agent_not_found" };
+  const draft = await Agent.findOne({ _id: agentId, userId }).lean();
+  if (!draft) return { ok: false, status: 404, error: "agent_not_found" };
+  const agent = liveAgent(draft);
 
   const from = await resolveCallerId({ userId, requested: fromNumber, agent, PhoneModel: deps.PhoneNumber || PhoneNumber });
   if (!from) return { ok: false, status: 400, error: fromNumber ? "caller_id_not_owned" : "no_number_on_account" };
@@ -199,9 +218,7 @@ export async function startPhoneCall({
 
   const tz = resolveCallTimezone(agent, String(timezone || ""));
   const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
-  const sessionCfg = buildEngineSessionConfig({ agent, variables: variables && typeof variables === "object" ? variables : {}, timezone: tz, messages: [], live: liveData });
-  sessionCfg.maxSeconds = Math.min(Number(sessionCfg.maxSeconds) || cfg.maxSeconds, cfg.maxSeconds);
-  sessionCfg.channel = "phone";
+  const sessionCfg = phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: variables && typeof variables === "object" ? variables : {}, timezone: tz, messages: [], live: liveData }), cfg);
 
   const call = await Call.create({
     userId,
@@ -227,7 +244,7 @@ export async function startPhoneCall({
   const prep = await (deps.forwardPrepare || forwardPrepare)({
     token,
     config: sessionCfg,
-    meta: { sessionId: callId, callbackUrl: reportUrl(), callbackToken: reportToken },
+    meta: { sessionId: callId, callbackUrl: reportUrl(), callbackToken: reportToken, actionUrl: reportUrl(PHONE_ACTION_PATH) },
   }, fetchImpl).catch(() => ({ status: 502, data: null }));
   if (prep.status !== 200 || !prep.data?.ok) {
     await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: prep.data?.error || "engine_unreachable" });
@@ -235,7 +252,7 @@ export async function startPhoneCall({
   }
 
   prune();
-  const session = { token, reportToken, callId, userId: String(userId), agent, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
+  const session = { token, reportToken, callId, userId: String(userId), agent, ourNumber: from, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
   sessions.set(token, session);
 
   const dial = await telnyx("POST", "/calls", {
@@ -251,7 +268,7 @@ export async function startPhoneCall({
     webhook_url: cfg.publicBase + PHONE_EVENTS_PATH,
     webhook_url_method: "POST",
     client_state: Buffer.from(JSON.stringify({ ov: callId })).toString("base64"),
-    ...(agent.voicemail?.detect !== false && kind !== "test" ? { answering_machine_detection: "detect" } : {}),
+    ...(agent.amdEnabled && kind !== "test" ? { answering_machine_detection: agent.voicemailAction === "leave_tts" ? "detect_beep" : "detect" } : {}),
   }, { apiKey: cfg.apiKey, fetchImpl }).catch((err) => ({ ok: false, status: 0, data: { errors: [{ detail: err.message }] } }));
 
   if (!dial.ok || !dial.data?.data?.call_control_id) {
@@ -297,7 +314,7 @@ async function maybeSettle(s, deps = {}) {
   const ttfas = timings.map((t) => Number(t.ttfaMs)).filter((n) => n > 0);
   const avg = ttfas.length ? Math.round(ttfas.reduce((a, b) => a + b, 0) / ttfas.length) : undefined;
   await Call.findByIdAndUpdate(s.callId, {
-    endReason: s.hangupCause || "hangup",
+    endReason: s.endReasonOverride || s.hangupCause || "hangup",
     "carrier.hangupCause": s.hangupCause,
     turnLatencies: timings.map((t, i) => ({ turn: i + 1, totalTurnLatencyMs: Number(t.ttfaMs) || undefined, ts: new Date() })),
   });
@@ -349,10 +366,20 @@ export async function handlePhoneEvent(req, res, deps = {}) {
     } else if (ev.event_type === "call.machine.detection.ended") {
       const result = String(p.result || "");
       await Call.findByIdAndUpdate(s.callId, { "carrier.amdResult": result });
-      if (result === "machine" && s.agent?.voicemail?.action !== "leave_message") {
+      if (result === "machine") {
         await Call.findByIdAndUpdate(s.callId, { outcome: "voicemail" });
-        await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
+        if (s.agent?.voicemailAction !== "leave_tts" || !String(s.agent?.voicemailMessage || "").trim()) {
+          await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
+        }
       }
+    } else if (ev.event_type === "call.machine.greeting.ended" && s.agent?.voicemailAction === "leave_tts" && String(s.agent?.voicemailMessage || "").trim()) {
+      // Beep heard: leave the configured message, then hang up when it finishes (call.speak.ended).
+      s.leavingVoicemail = true;
+      await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/speak", {
+        payload: String(s.agent.voicemailMessage).slice(0, 600), voice: "female", language: "en-US",
+      }, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
+    } else if (ev.event_type === "call.speak.ended" && s.leavingVoicemail) {
+      await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
     } else if (ev.event_type === "call.hangup") {
       s.hungUp = true;
       s.endedAt = at;
@@ -383,8 +410,9 @@ export async function answerInboundCall(p, deps = {}) {
   const integration = await (deps.OtoVoiceIntegration || OtoVoiceIntegration).findOne({ userId }).lean();
   const route = (integration?.numberRoutes || []).find((r) => r.phoneNumber === to && r.enabled !== false && r.agentId && ["inbound", "both"].includes(r.direction || "both"));
   if (!route) return reject("CALL_REJECTED");
-  const agent = await (deps.OtoVoiceAgent || OtoVoiceAgent).findOne({ _id: route.agentId, userId }).lean();
-  if (!agent) return reject("CALL_REJECTED");
+  const draft = await (deps.OtoVoiceAgent || OtoVoiceAgent).findOne({ _id: route.agentId, userId }).lean();
+  if (!draft) return reject("CALL_REJECTED");
+  const agent = liveAgent(draft);
   const wallet = await (deps.OtoVoiceWallet || OtoVoiceWallet).findOne({ userId }).lean();
   const free = isTestModeEnabled(wallet);
   if (!free && !canStartCall(wallet?.balanceUsd ?? 0, { mode: "phone_outbound" }).allowed) return reject("USER_BUSY");
@@ -393,9 +421,7 @@ export async function answerInboundCall(p, deps = {}) {
 
   const tz = resolveCallTimezone(agent, "");
   const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
-  const sessionCfg = buildEngineSessionConfig({ agent, variables: { caller_phone: from }, timezone: tz, messages: [], live: liveData });
-  sessionCfg.maxSeconds = Math.min(Number(sessionCfg.maxSeconds) || cfg.maxSeconds, cfg.maxSeconds);
-  sessionCfg.channel = "phone";
+  const sessionCfg = phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: { caller_phone: from }, timezone: tz, messages: [], live: liveData }), cfg);
   const call = await Call.create({
     userId, agentId: agent._id, agentName: agent.name, mode: "phone_inbound", direction: "inbound", status: "ringing",
     testCall: free, toNumber: to, fromNumber: from, callerPhone: from, startedAt: new Date(),
@@ -404,14 +430,14 @@ export async function answerInboundCall(p, deps = {}) {
   const callId = String(call._id);
   const token = crypto.randomBytes(32).toString("hex");
   const reportToken = crypto.randomBytes(32).toString("hex");
-  const prep = await (deps.forwardPrepare || forwardPrepare)({ token, config: sessionCfg, meta: { sessionId: callId, callbackUrl: reportUrl(), callbackToken: reportToken } }, deps.fetchImpl || fetch)
+  const prep = await (deps.forwardPrepare || forwardPrepare)({ token, config: sessionCfg, meta: { sessionId: callId, callbackUrl: reportUrl(), callbackToken: reportToken, actionUrl: reportUrl(PHONE_ACTION_PATH) } }, deps.fetchImpl || fetch)
     .catch(() => ({ status: 502, data: null }));
   if (prep.status !== 200 || !prep.data?.ok) {
     await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: "engine_unavailable" });
     return reject("USER_BUSY");
   }
   prune();
-  const s = { token, reportToken, callId, userId, agent, integration: liveData.integration || null, free, createdAt: Date.now(), callControlId: ccid, reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false, inbound: true };
+  const s = { token, reportToken, callId, userId, agent, ourNumber: to, integration: liveData.integration || null, free, createdAt: Date.now(), callControlId: ccid, reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false, inbound: true };
   sessions.set(token, s);
   byCallControl.set(ccid, token);
   const ans = await telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/answer", {
@@ -454,6 +480,46 @@ export async function handlePhoneReport(req, res, deps = {}) {
     telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
   }
   await maybeSettle(s, deps);
+}
+
+/**
+ * POST /api/otovoice-engine-internal/phone-action — the agent's own tools on a live phone call:
+ * end_call (hang up after the goodbye plays) and transfer_call (to the agent's configured human number).
+ */
+export async function handlePhoneAction(req, res, deps = {}) {
+  const addr = String(req.socket?.remoteAddress || "");
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(addr) || req.headers["x-forwarded-for"] || req.headers["x-real-ip"]) {
+    return res.status(404).end();
+  }
+  const body = req.body || {};
+  const s = [...sessions.values()].find((x) => x.callId === String(body.sessionId || ""));
+  const given = Buffer.from(String(body.token || ""));
+  const want = Buffer.from(s?.reportToken || "");
+  if (!s || !want.length || given.length !== want.length || !crypto.timingSafeEqual(given, want) || !s.callControlId || s.hungUp) {
+    return res.status(403).json({ ok: false, error: "invalid_session" });
+  }
+  const apiKey = (deps.config || phoneConfig()).apiKey;
+  const cc = encodeURIComponent(s.callControlId);
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const delay = (ms) => new Promise((r) => setTimeout(r, deps.noDelay ? 0 : ms));
+  if (body.action === "end_call") {
+    res.json({ ok: true });
+    await delay(3500);
+    s.endReasonOverride = "agent_ended";
+    await telnyx("POST", "/calls/" + cc + "/actions/hangup", {}, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
+    return;
+  }
+  if (body.action === "transfer_call") {
+    const target = String(s.agent?.transferNumber || "");
+    if (!isNanp(target)) return res.json({ ok: false, error: "transfer_not_configured" });
+    res.json({ ok: true, to: target });
+    await delay(2500);
+    const r = await telnyx("POST", "/calls/" + cc + "/actions/transfer", { to: target, from: s.ourNumber || undefined, timeout_secs: 30 }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
+    await Call.findByIdAndUpdate(s.callId, { endReason: r.ok ? "transferred" : "transfer_failed", ...(r.ok ? { outcome: "transferred" } : {}) }).catch(() => {});
+    console.log("[OtoVoice Phone] transfer callId=" + s.callId + " ok=" + Boolean(r.ok));
+    return;
+  }
+  return res.status(400).json({ ok: false, error: "unknown_action" });
 }
 
 /** WebSocket bridge: Telnyx media stream (public, via nginx /api) -> engine /ws/phone/<token> (loopback). */

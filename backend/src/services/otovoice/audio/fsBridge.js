@@ -129,7 +129,15 @@ export async function settleAndAnalyzeCall({
       const provider =
         integration?.providers?.postCallLlm?.provider ||
         "nvidia_nemotron_3_ultra";
-      const analysis = await analyzePostCall(transcript, { provider });
+      const agentForFields = agentId && !models && OtoVoiceAgent.db?.readyState === 1
+        ? await OtoVoiceAgent.findOne({ _id: agentId, userId }).select("analysisFields").lean()
+        : null;
+      const analysis = await analyzePostCall(transcript, { provider, fields: agentForFields?.analysisFields || [] });
+      if (analysis.mock && !models) {
+        // No analysis provider reachable: keep the call honest (no invented summary/outcome).
+        await CallModel.findByIdAndUpdate(callId, { outcome: "unknown", summary: "" });
+        return;
+      }
       const valid = [
         "booked",
         "callback",
@@ -150,6 +158,7 @@ export async function settleAndAnalyzeCall({
         outcome,
         outcomeJson: analysis,
         actionItems,
+        ...(analysis.extracted ? { extracted: analysis.extracted } : {}),
       };
       if (analysis.emailDraft && typeof analysis.emailDraft === "object") {
         analysisUpdate.emailDraft = {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startPhoneCall, toE164, isNanp, resolveCallerId, handlePhoneEvent, handlePhoneReport, __test } from "../src/services/otovoice/phone/telnyxPhone.js";
+import { startPhoneCall, toE164, isNanp, resolveCallerId, handlePhoneEvent, handlePhoneReport, handlePhoneAction, liveAgent, __test } from "../src/services/otovoice/phone/telnyxPhone.js";
 
 const q = (v) => ({ lean: async () => v, select() { return this; } });
 function fakes({ owned = ["+18334932923"], testMode = true, testCallsToday = 0, balance = 0, dnc = false } = {}) {
@@ -69,6 +69,33 @@ test("Call my phone refuses spoofed caller ID, DNC, non-NANP, daily cap and empt
   const broke = await startPhoneCall({ userId: "u", agentId: id, toNumber: "+14155552671", kind: "outbound" }, fakes({ testMode: false, balance: 0 }).deps);
   assert.equal(broke.error, "insufficient_balance");
   assert.equal((await startPhoneCall({ userId: "u", agentId: id, toNumber: "+14155552671" }, fakes({ owned: [] }).deps)).error, "no_number_on_account");
+});
+
+test("live calls run the published agent version, drafts stay in the Test Lab", () => {
+  const draft = { _id: "x", name: "Draft name", firstMessage: "draft hi", publishedVersion: 2, versions: [{ version: 1, snapshot: { name: "v1" } }, { version: 2, snapshot: { name: "v2", firstMessage: "published hi" } }] };
+  const live = liveAgent(draft);
+  assert.equal(live.name, "v2");
+  assert.equal(live.firstMessage, "published hi");
+  assert.equal(liveAgent({ name: "only draft" }).name, "only draft");
+});
+
+test("agent transfer tool goes to the configured human number only", async () => {
+  __test.sessions.clear();
+  const sent = [];
+  __test.sessions.set("t".repeat(64), { token: "t".repeat(64), reportToken: "r".repeat(64), callId: "c1", callControlId: "v3:cc", ourNumber: "+18334932923", agent: { transferNumber: "+14155550123" }, hungUp: false });
+  const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; }, end() { return this; } };
+  await handlePhoneAction({ socket: { remoteAddress: "127.0.0.1" }, headers: {}, body: { sessionId: "c1", token: "r".repeat(64), action: "transfer_call" } }, res, {
+    noDelay: true, config: { apiKey: "k" },
+    OtoVoiceCall: { findByIdAndUpdate: async () => null },
+    fetchImpl: async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({}) }; },
+  });
+  assert.equal(res.body.ok, true);
+  assert.match(sent[0].url, /\/calls\/v3%3Acc\/actions\/transfer$/);
+  assert.equal(sent[0].body.to, "+14155550123");
+  const bad = { ...res, code: 200, body: null };
+  await handlePhoneAction({ socket: { remoteAddress: "127.0.0.1" }, headers: {}, body: { sessionId: "c1", token: "x".repeat(64), action: "end_call" } }, bad);
+  assert.equal(bad.code, 403);
+  __test.sessions.clear();
 });
 
 test("carrier events need a valid signature; engine report needs loopback + token", async () => {

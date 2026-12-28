@@ -18,6 +18,7 @@ import {
   generateReply,
   renderPromptTemplate,
   analyzePostCall,
+  sanitizeAnalysisFields,
   providerStatus,
   buildProviderStack,
   monthStartUtc,
@@ -164,6 +165,17 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   if (body.tools !== undefined) data.tools = body.tools;
   if (body.sheets !== undefined) data.sheets = body.sheets;
   if (body.postCall !== undefined) data.postCall = body.postCall;
+  if (body.interruptionSensitivity !== undefined) {
+    if (!['low', 'medium', 'high'].includes(body.interruptionSensitivity)) return { error: 'Invalid interruption sensitivity' };
+    data.interruptionSensitivity = body.interruptionSensitivity;
+  }
+  if (body.transferNumber !== undefined) {
+    const t = String(body.transferNumber || '').replace(/[^\d+]/g, '');
+    const e164 = /^\+1[2-9]\d{9}$/.test(t) ? t : /^[2-9]\d{9}$/.test(t) ? '+1' + t : /^1[2-9]\d{9}$/.test(t) ? '+' + t : '';
+    if (t && !e164) return { error: 'Transfer number must be a US/Canada phone number' };
+    data.transferNumber = e164;
+  }
+  if (body.analysisFields !== undefined) data.analysisFields = sanitizeAnalysisFields(body.analysisFields);
 
   if (data.silenceThresholdMs !== undefined) {
     const v = Number(data.silenceThresholdMs);
@@ -288,6 +300,40 @@ router.put('/agents/:id', asyncHandler(async (req, res) => {
   );
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
   res.json(serializeAgent(agent));
+}));
+
+// --- Versioning: publish freezes a snapshot; real phone calls run the published version, Test Lab runs the draft.
+const SNAPSHOT_OMIT = new Set(['_id', 'id', 'userId', 'versions', 'publishedVersion', 'createdAt', 'updatedAt', '__v']);
+const agentSnapshot = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([k]) => !SNAPSHOT_OMIT.has(k)));
+
+router.post('/agents/:id/publish', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).lean();
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  const version = Math.max(Number(agent.publishedVersion) || 0, ...(agent.versions || []).map((v) => Number(v.version) || 0)) + 1;
+  const entry = { version, note: clip(req.body?.note, 200), publishedAt: new Date(), snapshot: agentSnapshot(agent) };
+  const updated = await OtoVoiceAgent.findOneAndUpdate(
+    { _id: agent._id, userId: req.userId },
+    { $set: { publishedVersion: version }, $push: { versions: { $each: [entry], $slice: -20 } } },
+    { new: true }
+  ).lean();
+  res.json({ ok: true, publishedVersion: version, versions: (updated.versions || []).map(({ snapshot, ...v }) => v).reverse() });
+}));
+
+router.get('/agents/:id/versions', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).select('versions publishedVersion updatedAt').lean();
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  res.json({ publishedVersion: agent.publishedVersion || 0, draftUpdatedAt: agent.updatedAt, versions: (agent.versions || []).map(({ snapshot, ...v }) => v).reverse() });
+}));
+
+router.post('/agents/:id/versions/:version/restore', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).lean();
+  const v = (agent?.versions || []).find((x) => Number(x.version) === Number(req.params.version));
+  if (!agent || !v?.snapshot) return res.status(404).json({ error: 'Version not found' });
+  const updated = await OtoVoiceAgent.findOneAndUpdate({ _id: agent._id, userId: req.userId }, { $set: agentSnapshot(v.snapshot) }, { new: true });
+  res.json(serializeAgent(updated));
 }));
 
 // Self-learning suggestions (pending knowledge gaps from real calls; owner approves into the agent's KB).

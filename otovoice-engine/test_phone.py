@@ -58,6 +58,14 @@ class PhoneTransportTests(unittest.TestCase):
         phone._prune()
         self.assertNotIn("b" * 64, phone.PENDING)
 
+    def test_call_tools(self):
+        tools, fns = phone.build_call_tools({"endCall": True, "transfer": False}, {"actionUrl": "http://127.0.0.1:5000/x", "sessionId": "s", "callbackToken": "t"})
+        self.assertEqual(sorted(fns), ["end_call"])
+        self.assertEqual([t.name for t in tools.standard_tools], ["end_call"])
+        tools, fns = phone.build_call_tools({"endCall": True, "transfer": True}, {"actionUrl": "http://127.0.0.1:5000/x"})
+        self.assertEqual(sorted(fns), ["end_call", "transfer_call"])
+        self.assertEqual(phone.build_call_tools({"endCall": True}, {"actionUrl": None}), (None, {}))
+
     def test_serializer_available(self):
         self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
 

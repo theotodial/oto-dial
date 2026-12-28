@@ -143,6 +143,36 @@ function _normalizeEmailDraft(value) {
   return { to: '', subject: '', body: String(value ?? '') };
 }
 
+// Custom post-call extraction fields (Retell-style): boolean | text | number | selector.
+export function sanitizeAnalysisFields(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((f) => f && /^[a-z][a-z0-9_]{0,39}$/.test(String(f.key || '')))
+    .slice(0, 15)
+    .map((f) => ({
+      key: String(f.key),
+      label: String(f.label || f.key).slice(0, 60),
+      type: ['boolean', 'text', 'number', 'selector'].includes(f.type) ? f.type : 'text',
+      description: String(f.description || '').slice(0, 240),
+      options: (Array.isArray(f.options) ? f.options : []).map((o) => String(o).trim().slice(0, 40)).filter(Boolean).slice(0, 12),
+    }))
+    .filter((f) => f.type !== 'selector' || f.options.length >= 2);
+}
+
+export function coerceExtracted(raw, fields) {
+  if (!fields?.length) return undefined;
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const f of fields) {
+    const v = src[f.key];
+    if (v === null || v === undefined || v === '') { out[f.key] = null; continue; }
+    if (f.type === 'boolean') out[f.key] = v === true || /^(true|yes)$/i.test(String(v)) ? true : v === false || /^(false|no)$/i.test(String(v)) ? false : null;
+    else if (f.type === 'number') { const n = Number(String(v).replace(/[^0-9.-]/g, '')); out[f.key] = Number.isFinite(n) ? n : null; }
+    else if (f.type === 'selector') out[f.key] = f.options.find((o) => o.toLowerCase() === String(v).toLowerCase()) || null;
+    else out[f.key] = String(v).slice(0, 500);
+  }
+  return out;
+}
+
 export async function analyzePostCall(transcript, opts = {}) {
   const start = NOW();
   const provider = opts.provider || 'nvidia_nemotron_3_ultra';
@@ -184,7 +214,11 @@ export async function analyzePostCall(transcript, opts = {}) {
     if (!apiKey) return fallback();
 
     const transcriptText = Array.isArray(transcript) ? transcript.map((t) => `${t.role || "speaker"}: ${t.text || t.content || ""}`).join("\n") : String(transcript || "");
-    const systemPrompt = `You are a post-call analysis engine. Return ONLY valid JSON with keys: summary, outcome (one of booked, callback, not_interested, voicemail, failed), actionItems (array of short strings), outcomeJson, emailDraft {to, subject, body}. Analyze this transcript: ${transcriptText}`;
+    const fields = sanitizeAnalysisFields(opts.fields);
+    const fieldSpec = fields.length
+      ? ` Also return "extracted": an object with exactly these keys (use null when the call never covered it, never guess): ${fields.map((f) => `${f.key} (${f.type}${f.type === 'selector' ? ': one of ' + f.options.join(' | ') : ''}) = ${f.description || f.label}`).join('; ')}.`
+      : '';
+    const systemPrompt = `You are a post-call analysis engine. Return ONLY valid JSON with keys: summary, outcome (one of booked, callback, not_interested, voicemail, failed), actionItems (array of short strings), outcomeJson, emailDraft {to, subject, body}.${fieldSpec} Analyze this transcript: ${transcriptText}`;
     const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
     const body = { model, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: transcriptText }], temperature: 0.2, stream: false };
 
@@ -203,6 +237,7 @@ export async function analyzePostCall(transcript, opts = {}) {
       outcomeJson: parsed.outcomeJson || {},
       actionItems: _coerceActionItems(parsed.actionItems),
       emailDraft: _normalizeEmailDraft(parsed.emailDraft),
+      extracted: coerceExtracted(parsed.extracted, fields),
       mock: false,
       warning,
       provider,

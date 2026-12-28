@@ -11,6 +11,8 @@ import asyncio
 import json
 import time
 
+import httpx
+
 from fastapi import HTTPException, Request, WebSocket
 from loguru import logger
 
@@ -23,6 +25,13 @@ except Exception as _err:  # noqa: BLE001
     FastAPIWebsocketTransport = None
     FastAPIWebsocketParams = None
     PHONE_IMPORT_ERROR = type(_err).__name__
+
+try:
+    from pipecat.adapters.schemas.function_schema import FunctionSchema
+    from pipecat.adapters.schemas.tools_schema import ToolsSchema
+except Exception:  # noqa: BLE001
+    FunctionSchema = None
+    ToolsSchema = None
 
 PENDING: dict = {}
 TOKEN_TTL_S = 180
@@ -61,6 +70,53 @@ async def wait_for_start(websocket: WebSocket, timeout: float = 15.0) -> dict | 
     return None
 
 
+def build_call_tools(phone_tools: dict, meta: dict):
+    """end_call is always available on phone calls; transfer_call only when the agent has a transfer number.
+    Each tool asks Node (loopback, per-call token) to act on the carrier leg after the spoken line plays."""
+    if not isinstance(phone_tools, dict) or FunctionSchema is None or not meta.get("actionUrl"):
+        return None, {}
+    schemas, handlers = [], {}
+
+    async def _act(action: str, reason: str = "") -> dict:
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.post(meta["actionUrl"], json={"sessionId": meta.get("sessionId"), "token": meta.get("callbackToken"), "action": action, "reason": reason[:200]})
+                return r.json() if r.status_code == 200 else {"ok": False}
+        except Exception:  # noqa: BLE001
+            return {"ok": False}
+
+    if phone_tools.get("endCall"):
+        schemas.append(FunctionSchema(
+            name="end_call",
+            description="Hang up the phone call. Use only after you have said a short goodbye and the caller is done, or the caller asks you to stop calling.",
+            properties={"reason": {"type": "string", "description": "Why the call is ending, in a few words."}},
+            required=[],
+        ))
+
+        async def _end(params):
+            out = await _act("end_call", str((params.arguments or {}).get("reason") or ""))
+            await params.result_callback({"ok": bool(out.get("ok")), "note": "The line will close in a moment. Do not say anything else."})
+
+        handlers["end_call"] = _end
+    if phone_tools.get("transfer"):
+        schemas.append(FunctionSchema(
+            name="transfer_call",
+            description="Transfer the caller to a human team member. Use when the caller asks for a person, or for anything you cannot handle. Tell them you're connecting them first.",
+            properties={"reason": {"type": "string", "description": "Short reason for the transfer."}},
+            required=[],
+        ))
+
+        async def _transfer(params):
+            out = await _act("transfer_call", str((params.arguments or {}).get("reason") or ""))
+            note = "Connecting now; say one short line like 'Connecting you now, one sec.'" if out.get("ok") else "Transfer is not available; offer to take a message instead."
+            await params.result_callback({"ok": bool(out.get("ok")), "note": note})
+
+        handlers["transfer_call"] = _transfer
+    if not schemas:
+        return None, {}
+    return ToolsSchema(standard_tools=schemas), handlers
+
+
 def register(app, run_session, missing_keys, has_capacity):
     @app.post("/api/phone/prepare")
     async def phone_prepare(request: Request):
@@ -78,8 +134,13 @@ def register(app, run_session, missing_keys, has_capacity):
         if not has_capacity():
             return {"ok": False, "error": "engine_busy"}
         _prune()
-        meta = {k: body.get("meta", {}).get(k) for k in ("sessionId", "callbackUrl", "callbackToken")}
+        meta = {k: body.get("meta", {}).get(k) for k in ("sessionId", "callbackUrl", "callbackToken", "actionUrl")}
+        if not str(meta.get("actionUrl") or "").startswith("http://127.0.0.1:"):
+            meta["actionUrl"] = None
         meta["greetDelay"] = 0.35
+        tools, functions = build_call_tools(cfg.get("phoneTools"), meta)
+        if tools is not None:
+            meta["tools"], meta["functions"] = tools, functions
         PENDING[token] = {"cfg": cfg, "meta": meta, "exp": time.time() + TOKEN_TTL_S}
         return {"ok": True}
 

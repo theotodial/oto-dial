@@ -33,6 +33,32 @@ const OtoVoiceAgentSchema = new Schema(
       webhookUrl: { type: String, default: "" },
     },
     silenceThresholdMs: { type: Number, default: 500 },
+    // How quickly the caller can cut the agent off: low = needs ~0.6 s of speech, high = ~0.25 s.
+    interruptionSensitivity: { type: String, enum: ["low", "medium", "high"], default: "medium" },
+    // Live transfer target for real phone calls (E.164, US/Canada). Empty = transfer tool off.
+    transferNumber: { type: String, default: "" },
+    // Custom post-call extraction fields (boolean / text / number / selector).
+    analysisFields: [
+      {
+        _id: false,
+        key: String,
+        label: String,
+        type: { type: String, enum: ["boolean", "text", "number", "selector"], default: "text" },
+        description: { type: String, default: "" },
+        options: { type: [String], default: [] },
+      },
+    ],
+    // Versioning: real phone calls use the published snapshot; the Test Lab always uses the draft.
+    publishedVersion: { type: Number, default: 0 },
+    versions: [
+      {
+        _id: false,
+        version: Number,
+        note: { type: String, default: "" },
+        publishedAt: Date,
+        snapshot: { type: Schema.Types.Mixed },
+      },
+    ],
     bargeIn: { type: Boolean, default: true },
     maxDurationMinutes: { type: Number, default: 5 },
     amdEnabled: { type: Boolean, default: false },

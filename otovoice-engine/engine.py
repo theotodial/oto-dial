@@ -1087,7 +1087,11 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
         state["speed"] = spd
         return DeepgramTTSService.Settings(speed=spd)
 
-    context = LLMContext(build_messages(cfg, state["tts_provider"]))
+    # Phone calls (phone.py) add the agent's own call tools: end_call / transfer_call. Test Lab has none.
+    phone_tools = meta.get("tools")
+    context = LLMContext(build_messages(cfg, state["tts_provider"]), **({"tools": phone_tools} if phone_tools else {}))
+    for _name, _handler in (meta.get("functions") or {}).items():
+        llm.register_function(_name, _handler, cancel_on_interruption=False)
     vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=0.2)))
     turn_stop = TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)))
     aggregators = LLMContextAggregatorPair(
