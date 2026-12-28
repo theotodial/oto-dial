@@ -31,7 +31,10 @@ def test_token_budget_and_reasoning():
     assert p["max_completion_tokens"] == engine.SPOKEN_MAX_TOKENS + engine.REASONING_HEADROOM and "max_tokens" not in p
     assert p["reasoning_effort"] == "low" and p["extra_body"]["include_reasoning"] is False
     q = llm._shape({"model": "qwen/qwen3.8-27b", "messages": [{"role": "system", "content": "x"}], "extra_body": {"include_reasoning": False}}, "qwen/qwen3.8-27b")
-    assert q["max_completion_tokens"] == engine.SPOKEN_MAX_TOKENS == 45 and q["reasoning_effort"] == "none"
+    assert q["max_completion_tokens"] == engine.SPOKEN_MAX_TOKENS == 32 and q["reasoning_effort"] == "none"
+    assert p["stop"] == ["\n\n"] and q["stop"] == ["\n\n"]
+    # 32 spoken tokens is a code-level cap; the API ceiling leaves room for hidden reasoning (no empty replies).
+    assert p["max_completion_tokens"] >= 200
     assert "include_reasoning" not in q["extra_body"]
 
 
@@ -133,3 +136,39 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(fn):
             fn(); n += 1
     print(f"ok {n} engine guard tests")
+
+
+def test_pacing_lead_lets_audio_run_ahead_then_paces():
+    import asyncio as _a
+    from types import SimpleNamespace
+
+    out = SimpleNamespace(_params=SimpleNamespace(audio_out_skip_pacing=False), _next_send_time=0.0, _send_interval=0.04,
+                          _write_audio_sleep=None)
+    engine.install_pacing_lead(out, 0.6)
+    slept = []
+    real_sleep = _a.sleep
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    async def run():
+        engine.asyncio.sleep = fake_sleep
+        try:
+            for _ in range(15):  # first 600 ms of audio go out without waiting
+                await out._write_audio_sleep()
+            assert not slept
+            await out._write_audio_sleep()
+            await out._write_audio_sleep()
+            assert slept and slept[-1] > 0
+        finally:
+            engine.asyncio.sleep = real_sleep
+
+    _a.run(run())
+
+
+def test_reply_check_logged_every_turn():
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), "engine.py")).read()
+    assert "[LLM ReplyCheck] chars={len(spoken)} words={words}" in src
+    assert "await self._reply_check()" in src and "_reply_check(interrupted=True)" in src
+    assert '"outRate": OUT_RATE' in src

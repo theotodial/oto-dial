@@ -252,38 +252,69 @@ def mood_speed(base: float, mood: str) -> float:
 SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
 
 
-class ShortTurnGuard:
-    """One short sentence per turn, then stop.
+# Turns that read back an email, phone number or date may need a second short sentence.
+CONFIRM_RE = re.compile(
+    r"@|\b\w+\s+at\s+\w+\s+dot\s+(com|net|org|co|io|edu|us)\b|\bdot\s+com\b|\bemail\b|e-mail|"
+    r"\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b|\bphone\s+number\b|\bnumber\s+is\b|"
+    r"(\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b[\s,-]+){5,}|"
+    r"\b(jan(uary)?|feb(ruary)?|march|april|june|july|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\s+\d{1,2}|"
+    r"\b\d{1,2}/\d{1,2}(/\d{2,4})?\b|\bdate of birth\b|\bbirthday\b",
+    re.I,
+)
 
-    - A sentence end only counts once the reply has >= min_words words, so a quick reaction
-      ("Oh no!", "Yup!", "Aw man,") is kept together with the sentence that follows it.
-    - Soft cap: at a clause boundary past soft_words, the turn ends.
-    - Hard cap: a run-on past hard_words is cut there.
-    - Token ceiling: max_tokens streamed text tokens (the live spoken budget).
+
+def is_confirming(*texts: str) -> bool:
+    """True when this turn is about reading back / confirming an email, phone number or date."""
+    return any(t and CONFIRM_RE.search(t) for t in texts)
+
+
+class ShortTurnGuard:
+    """Code-level hard cap: one short sentence per turn, then stop (prompt rules alone get ignored).
+
+    - Streaming cut at the FIRST sentence end (. ? !) once >= min_words words were emitted, so a quick
+      reaction ("Oh no!", "Yup!") stays attached to the sentence that follows it.
+    - Confirm turns (email / phone / date read-backs) may use up to confirm_sentences sentences.
+    - Soft cap: at a clause boundary past soft_words, the turn ends. Hard cap: a run-on is cut at hard_words.
+    - Token ceiling: max_tokens streamed spoken tokens (gpt-oss hidden reasoning is not counted).
     """
 
-    def __init__(self, min_words: int = 5, soft_words: int = 12, hard_words: int = 15, max_tokens: int = 45):
+    def __init__(self, min_words: int = 4, soft_words: int = 12, hard_words: int = 15, max_tokens: int = 32,
+                 confirm_sentences: int = 2, confirm_hard_words: int = 30):
         self.min_words = min_words
         self.soft_words = soft_words
         self.hard_words = hard_words
         self.max_tokens = max_tokens
+        self.confirm_sentences = confirm_sentences
+        self.confirm_hard_words = confirm_hard_words
         self.reset()
 
-    def reset(self):
+    def reset(self, confirm: bool = False):
         self.words = 0
         self.tokens = 0
+        self.sentences = 0
         self.capped = False
         self.trimmed = False
+        self.confirm = bool(confirm)
+        self.spoken = ""
+
+    def _limits(self):
+        if self.confirm:
+            return self.confirm_sentences, self.confirm_hard_words, self.confirm_hard_words
+        return 1, self.soft_words, self.hard_words
 
     def token(self) -> bool:
         """Count one streamed token; True once the spoken budget is used up."""
         self.tokens += 1
-        return self.tokens >= self.max_tokens
+        budget = self.max_tokens * (2 if self.confirm else 1)
+        return self.tokens >= budget
 
     def accept(self, clause: str) -> str:
         """Returns the part of this clause to speak ("" once the turn is complete)."""
         if self.capped or not clause or not clause.strip():
             return ""
+        if not self.confirm and is_confirming(clause):
+            self.confirm = True
+        max_sent, soft_words, hard_words = self._limits()
         # An em-dash is a spoken beat: let it be a cut point too ("cleaning\u2014will" -> "cleaning\u2014 will").
         clause = re.sub(r"\u2014(?=\S)", "\u2014 ", clause)
         parts = clause.split(" ")
@@ -294,10 +325,12 @@ class ShortTurnGuard:
             if part.strip():
                 count += 1
             if part.strip() and SENTENCE_END.search(part) and part.rstrip()[-1:] in ".!?" and count >= self.min_words:
-                self.capped = True
-                self.trimmed = i < len(parts) - 1 and any(p.strip() for p in parts[i + 1:])
-                break
-            if count >= self.hard_words:
+                self.sentences += 1
+                if self.sentences >= max_sent:
+                    self.capped = True
+                    self.trimmed = i < len(parts) - 1 and any(p.strip() for p in parts[i + 1:])
+                    break
+            if count >= hard_words:
                 # Run-on: end at the last comma/dash beat inside this clause when there is one.
                 c = self.words
                 cut = None
@@ -314,12 +347,14 @@ class ShortTurnGuard:
                 break
         self.words = count
         text = " ".join(out).replace("\u2014 ", "\u2014")
-        if not self.capped and self.words >= self.soft_words:
+        if not self.capped and self.words >= soft_words and re.search(r"[,.!?;:\u2014]$", text.rstrip()):
             self.capped = True
         if self.capped:
             text = re.sub(r"[\s,;:\u2014-]+$", "", text.rstrip())
             if text and text[-1] not in ".!?":
                 text += "."
+        if text.strip():
+            self.spoken = (self.spoken + (" " if self.spoken and not text[:1].isspace() else "") + text).strip() if self.spoken else text.strip()
         return text
 
     def finish_text(self, text: str) -> str:

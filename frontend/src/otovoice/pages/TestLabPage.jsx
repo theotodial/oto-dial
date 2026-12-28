@@ -597,7 +597,7 @@ export default function TestLabPage() {
               const next = [...prev];
               for (let i = next.length - 1; i >= 0; i--) {
                 if (next[i].role === "agent" && next[i].bargeIn) {
-                  next[i] = { ...next[i], bargeIn: { ...next[i].bargeIn, clientFlushedMs: evt.clientFlushedMs || 0 } };
+                  next[i] = { ...next[i], bargeIn: { ...next[i].bargeIn, clientFlushedMs: evt.clientFlushedMs || 0, stoppedSources: evt.stoppedSources || 0 } };
                   break;
                 }
               }
@@ -1009,7 +1009,7 @@ export default function TestLabPage() {
                         <TimingBar timing={t.timing || legacyTiming(t.latency)} />
                         {t.bargeIn && (
                           <span className="ov-text-muted ov-mono" style={{ fontSize: 10.5, margin: "3px 6px 0" }} title="Caller spoke over the agent: queued audio was dropped instantly">
-                            [BargeIn] aborted=true flushedChunks={t.bargeIn.flushedChunks} · {t.bargeIn.flushedMs}ms cut{t.bargeIn.clientFlushedMs !== undefined ? ` · browser flushed ${t.bargeIn.clientFlushedMs}ms` : ""}
+                            [BargeIn] aborted=true flushedChunks={t.bargeIn.flushedChunks} · {t.bargeIn.flushedMs}ms cut{t.bargeIn.clientFlushedMs !== undefined ? ` · browser stopped ${t.bargeIn.stoppedSources || 0} queued clips (${t.bargeIn.clientFlushedMs}ms)` : ""}
                           </span>
                         )}
                         {t.latency && !t.timing && (

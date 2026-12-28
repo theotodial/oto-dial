@@ -1,6 +1,6 @@
 import random, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from human_style import normalize, SpeechStyler, detect_mood, mood_speed, ShortTurnGuard, is_correction, cartesia_emotion, unlisted_topic
+from human_style import normalize, SpeechStyler, detect_mood, mood_speed, ShortTurnGuard, is_correction, cartesia_emotion, unlisted_topic, is_confirming
 
 def eq(a, b):
     assert a == b, f"{a!r} != {b!r}"
@@ -47,14 +47,24 @@ def turn(clauses):
 # One short sentence per turn: a lead reaction doesn't end it, anything after the sentence is dropped.
 eq(turn(["Oh no!", " Tooth pain is the worst—", " let's get you in today.", " We also have parking."]), "Oh no! Tooth pain is the worst— let's get you in today.")
 eq(turn(["Sure.", " What day works best for you?", " And what time?"]), "Sure. What day works best for you?")
-eq(turn(["Oh, sorry about that!", " Go ahead—"]), "Oh, sorry about that! Go ahead—")
+eq(turn(["Oh, sorry about that!", " Go ahead—"]), "Oh, sorry about that!")
+# Hard cut at the first sentence end once 4+ words were spoken: paragraphs never reach TTS.
+eq(turn(["Great question!", " Our new patient special is ninety-nine dollars.", " It includes X-rays.", " We also take most insurance."]), "Great question! Our new patient special is ninety-nine dollars.")
+eq(turn(["Yeah, we can do that.", " What time works?"]), "Yeah, we can do that.")
+# Confirm turns (email / phone / date read-backs) may use a second short sentence.
+eq(turn(["So that's sam at gmail dot com.", " And your number is five five five, one two one two?", " Anything else?"]), "So that's sam at gmail dot com. And your number is five five five, one two one two?")
+assert is_confirming("my email is sam@x.com") and is_confirming("call me at 555-123-4567") and is_confirming("March 14 at 3") and not is_confirming("how much is a cleaning")
+g = ShortTurnGuard(); g.reset(confirm=True)
+eq("".join(g.accept(c) for c in ["Got it, January fifth works.", " I'll text you a reminder.", " See you then!"]), "Got it, January fifth works. I'll text you a reminder.")
+g = ShortTurnGuard(); g.accept("Our cleaning special is ninety-nine dollars."); g.accept(" More.")
+eq(g.spoken, "Our cleaning special is ninety-nine dollars.")
 # Run-on past the hard cap ends at the last beat (comma/dash), never mid-phrase.
 eq(turn(["Okay,", " so our $99 new patient special covers exam,", " X-rays,", " and cleaning—will you be using insurance or self-pay?"]), "Okay, so our $99 new patient special covers exam, X-rays, and cleaning.")
 for clauses in (["Hmm, let's see, we have a ton of options for that and I can walk you through every single one of them right now if you like"],):
     out = turn(clauses)
     assert len(out.split()) <= 15 and out.endswith("."), out
-g = ShortTurnGuard(max_tokens=45)
-assert not any(g.token() for _ in range(44)) and g.token()
+g = ShortTurnGuard()
+assert g.max_tokens == 32 and not any(g.token() for _ in range(31)) and g.token()
 assert is_correction("No, I said Tuesday") and is_correction("that's not what I said") and not is_correction("No I don't have insurance")
 eq(cartesia_emotion("content", "pain"), "sympathetic")
 eq(cartesia_emotion("auto", "neutral"), None)

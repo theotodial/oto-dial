@@ -1,69 +1,161 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createPcmPlayer, PREBUFFER_MS, START_LEAD_S, FADE_S } from "../../frontend/src/otovoice/pcmPlayer.js";
 
-// Runs the Test Lab AudioWorklet ring-buffer player in Node and checks for clicks/pops:
-// a click is a sample-to-sample jump far bigger than the signal's own slope.
-const root = fileURLToPath(new URL("../..", import.meta.url));
-const client = readFileSync(root + "frontend/src/otovoice/engineClient.js", "utf8");
-const src = client.match(/const PLAYER_WORKLET = `([\s\S]*?)`;/)[1];
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const RATE = 24000;
 
-function loadPlayer(rate = 24000) {
-  let Cls = null;
-  class AudioWorkletProcessor { constructor() { this.port = { posted: [], postMessage(m) { this.posted.push(m); }, onmessage: null }; } }
-  new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", src)(AudioWorkletProcessor, (_n, c) => { Cls = c; }, rate);
-  const p = new Cls({ processorOptions: { cushionMs: 80, fadeMs: 4 } });
-  return p;
+// Minimal Web Audio fake: records every buffer, start/stop time and gain automation.
+export function fakeAudio({ sampleRate = 24000 } = {}) {
+  const log = { sources: [], gain: [], buffers: [] };
+  const ctx = {
+    sampleRate,
+    currentTime: 0,
+    destination: {},
+    createGain() {
+      const g = { value: 1 };
+      g.cancelScheduledValues = (t) => log.gain.push(["cancel", t]);
+      g.setValueAtTime = (v, t) => { log.gain.push(["set", v, t]); };
+      g.linearRampToValueAtTime = (v, t) => { log.gain.push(["ramp", v, t]); };
+      return { gain: g, connect() {}, disconnect() {} };
+    },
+    createBuffer(ch, len, rate) {
+      const data = new Float32Array(len);
+      const b = { numberOfChannels: ch, length: len, sampleRate: rate, duration: len / rate, copyToChannel: (a) => data.set(a), getChannelData: () => data };
+      log.buffers.push(b);
+      return b;
+    },
+    createBufferSource() {
+      const s = { startAt: null, stopAt: null, connect() {}, start(t) { s.startAt = t; }, stop(t) { s.stopAt = t ?? ctx.currentTime; } };
+      log.sources.push(s);
+      return s;
+    },
+  };
+  let clock = 0;
+  const timers = [];
+  const env = {
+    now: () => clock,
+    setTimer: (fn, ms) => { const id = Symbol(); timers.push({ id, at: clock + ms, fn }); return id; },
+    clearTimer: (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
+  };
+  const advance = (ms) => {
+    const until = clock + ms;
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at);
+      const t = timers[0];
+      if (!t || t.at > until) break;
+      timers.shift();
+      clock = t.at; ctx.currentTime = clock / 1000;
+      t.fn();
+    }
+    clock = until; ctx.currentTime = clock / 1000;
+  };
+  return { ctx, log, env, advance };
 }
-const send = (p, msg) => p.port.onmessage({ data: msg });
-function run(p, blocks) {
-  const out = [];
-  for (let b = 0; b < blocks; b++) {
-    const ch = new Float32Array(128);
-    p.process([], [[ch]]);
-    out.push(...ch);
-  }
-  return out;
-}
-const sine = (n, start = 0, f = 440, rate = 24000) => Float32Array.from({ length: n }, (_, i) => 0.8 * Math.sin((2 * Math.PI * f * (start + i)) / rate));
-const maxJump = (xs) => xs.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - xs[i - 1])) : m), 0);
-const NATURAL = 0.8 * 2 * Math.PI * 440 / 24000; // ~0.092 per sample
 
-describe("Test Lab gapless PCM player (AudioWorklet)", () => {
-  it("waits for the ~80 ms cushion, then stitches jittery chunks with no gaps or clicks", () => {
-    const p = loadPlayer();
-    let pos = 0;
-    const out = [];
-    const sizes = [480, 960, 240, 1200, 720, 480, 960, 2400, 360, 1440];
-    send(p, { type: "pcm", samples: sine(sizes[0], pos) }); pos += sizes[0];
-    out.push(...run(p, 4));
-    assert.ok(out.every((v) => v === 0), "no sound before the cushion fills");
-    for (const n of sizes.slice(1)) { send(p, { type: "pcm", samples: sine(n, pos) }); pos += n; out.push(...run(p, 3)); }
-    out.push(...run(p, 80));
-    assert.ok(p.port.posted.some((m) => m.type === "started"));
-    assert.ok(maxJump(out) <= NATURAL * 1.6, "max jump " + maxJump(out));
+const chunk = (ms, v = 1000) => { const a = new Int16Array(Math.round((RATE * ms) / 1000)); a.fill(v); return a.buffer; };
+
+describe("Test Lab PCM player (jitter, sample-rate lock, barge-in flush)", () => {
+  it("waits for a 120-160 ms pre-buffer before starting, then plays one merged buffer", () => {
+    const { ctx, log, env, advance } = fakeAudio();
+    const events = [];
+    const p = createPcmPlayer({ ctx, ...env, onEvent: (e) => events.push(e) });
+    assert.ok(PREBUFFER_MS >= 120 && PREBUFFER_MS <= 160);
+    p.push(chunk(40)); advance(10); p.push(chunk(40)); advance(10); p.push(chunk(40));
+    assert.equal(log.sources.length, 0, "must not start on the first chunk");
+    advance(10); p.push(chunk(40));
+    assert.equal(log.sources.length, 1);
+    assert.equal(log.buffers[0].length, Math.round(RATE * 0.16));
+    assert.ok(Math.abs(log.sources[0].startAt - (ctx.currentTime + START_LEAD_S)) < 1e-9);
+    assert.equal(p.activeSources.length, 1);
+    assert.ok(events.some((e) => e.type === "started"));
   });
 
-  it("barge-in clear fades out in ~4 ms instead of a hard cut", () => {
-    const p = loadPlayer();
-    send(p, { type: "pcm", samples: sine(24000) });
-    const before = run(p, 30);
-    send(p, { type: "clear" });
-    const after = run(p, 6);
-    const all = [...before, ...after];
-    assert.ok(maxJump(all) <= NATURAL * 1.6, "max jump " + maxJump(all));
-    assert.ok(after.slice(200).every((v) => v === 0), "silent after the fade");
-    assert.ok(p.port.posted.some((m) => m.type === "flushed"));
-    send(p, { type: "pcm", samples: sine(4800) });
-    assert.ok(run(p, 40).some((v) => v !== 0), "plays the next turn after a flush");
+  it("locks the sample rate: buffers are created at the stream rate 1:1 even if the context runs at 48 kHz", () => {
+    const { ctx, log, env } = fakeAudio({ sampleRate: 48000 });
+    const p = createPcmPlayer({ ctx, ...env, rate: 24000 });
+    p.push(chunk(200));
+    assert.equal(log.buffers[0].sampleRate, 24000);
+    assert.equal(log.buffers[0].length, 4800);
+    const src = fs.readFileSync(path.join(root, "frontend/src/otovoice/engineClient.js"), "utf8");
+    assert.match(src, /sampleRate: OUT_RATE/);
+    assert.doesNotMatch(src, /resampleLinear/);
   });
 
-  it("an underrun ramps down smoothly at the end of speech", () => {
-    const p = loadPlayer();
-    send(p, { type: "pcm", samples: sine(3000) });
-    const out = run(p, 40);
-    assert.ok(maxJump(out) <= NATURAL * 1.6, "max jump " + maxJump(out));
-    assert.equal(out[out.length - 1], 0);
+  it("keeps one continuous timeline: no overlaps and no gaps between scheduled buffers", () => {
+    const { ctx, log, env, advance } = fakeAudio();
+    const p = createPcmPlayer({ ctx, ...env });
+    for (let i = 0; i < 40; i++) { p.push(chunk(40)); advance(i < 10 ? 5 : 40); }
+    advance(500);
+    const s = log.sources.map((x, i) => ({ start: x.startAt, end: x.startAt + log.buffers[i].duration }));
+    assert.ok(s.length >= 2);
+    for (let i = 1; i < s.length; i++) {
+      const gap = s[i].start - s[i - 1].end;
+      if (s[i].start > s[i - 1].end + 1e-6) assert.ok(s[i].start >= s[i - 1].end, "underrun restart only after the previous ended");
+      assert.ok(gap > -1e-9, "overlap at " + i);
+    }
+    const contiguous = s.slice(1).filter((x, i) => Math.abs(x.start - s[i].end) < 1e-9).length;
+    assert.ok(contiguous >= s.length - 2, "chunks are stitched back to back");
+    assert.ok(log.sources.length < 40, "chunks are merged into larger buffers");
+  });
+
+  it("plays a short filler like \"Got it.\" as ONE contiguous buffer", () => {
+    const { log, env, advance, ctx } = fakeAudio();
+    const p = createPcmPlayer({ ctx, ...env });
+    p.markShort();
+    // 560 ms clip delivered the way Cartesia does it: a burst, a ~180 ms pause, then the rest
+    for (let i = 0; i < 5; i++) { p.push(chunk(40)); advance(1); }
+    advance(180);
+    for (let i = 0; i < 9; i++) { p.push(chunk(40)); advance(1); }
+    assert.equal(log.sources.length, 0, "still collecting the clip");
+    advance(300);
+    assert.equal(log.sources.length, 1);
+    assert.equal(log.buffers[0].length, Math.round(RATE * 0.56));
+  });
+
+  it("a tiny clip that never reaches the cushion still plays, whole, at end of turn", () => {
+    const { log, env, advance, ctx } = fakeAudio();
+    const p = createPcmPlayer({ ctx, ...env });
+    p.push(chunk(40)); p.push(chunk(40));
+    p.endOfTurn();
+    assert.equal(log.sources.length, 1);
+    assert.equal(log.buffers[0].length, Math.round(RATE * 0.08));
+    advance(200);
+    assert.equal(log.sources.length, 1);
+  });
+
+  it("barge-in: 5 ms gain ramp to 0, stop() on every scheduled node, array cleared, nextPlayTime = 0", () => {
+    const { ctx, log, env, advance } = fakeAudio();
+    const p = createPcmPlayer({ ctx, ...env });
+    for (let i = 0; i < 30; i++) { p.push(chunk(40)); advance(3); }
+    advance(50);
+    const scheduled = p.activeSources.length;
+    assert.ok(scheduled >= 2 && p.nextPlayTime > ctx.currentTime + 0.5);
+    const t0 = ctx.currentTime;
+    const res = p.flush("server_clear_audio");
+    assert.equal(res.stoppedSources, scheduled);
+    assert.ok(res.clientFlushedMs > 500);
+    assert.ok(log.sources.every((s) => s.stopAt !== null && s.stopAt <= t0 + FADE_S + 0.002));
+    assert.ok(log.gain.some(([op, v, t]) => op === "ramp" && v === 0 && Math.abs(t - (t0 + 0.005)) < 1e-9));
+    assert.equal(p.activeSources.length, 0);
+    assert.equal(p.nextPlayTime, 0);
+    // the next reply starts cleanly after the flush
+    p.push(chunk(200));
+    assert.equal(p.activeSources.length, 1);
+  });
+
+  it("engine client wires clear_audio / barge_in to the flush and forces mic echo cancellation", () => {
+    const src = fs.readFileSync(path.join(root, "frontend/src/otovoice/engineClient.js"), "utf8");
+    assert.match(src, /evt\.type === "clear_audio" \|\| evt\.type === "barge_in"\) clearPlayback/);
+    assert.match(src, /echoCancellation: true,\n\s+noiseSuppression: true,\n\s+autoGainControl: true/);
+    assert.match(src, /getUserMedia\(\{ audio: \{ \.\.\.MIC_CONSTRAINTS \} \}\)/);
+    assert.match(src, /player\.duck\(\)/);
+    const py = fs.readFileSync(path.join(root, "otovoice-engine/engine.py"), "utf8");
+    assert.match(py, /"type": "clear_audio"/);
+    assert.match(py, /\[LLM ReplyCheck\] chars=/);
+    assert.match(py, /LLM_STOP = \["\\n\\n"\]/);
   });
 });

@@ -87,6 +87,7 @@ from human_style import (
     SpeechStyler,
     cartesia_emotion,
     detect_mood,
+    is_confirming,
     is_correction,
     mood_speed,
     unlisted_topic,
@@ -129,7 +130,12 @@ ALLOWED_LLM_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 # tokens against max_completion_tokens, so a literal 45 returns empty replies (measured: 43 of 45 spent
 # reasoning). The API gets 45 + headroom; ShortTurnGuard enforces the 45-token / one-sentence ceiling
 # on what is actually spoken.
-SPOKEN_MAX_TOKENS = int(os.getenv("OTOVOICE_ENGINE_MAX_TOKENS", "45"))
+SPOKEN_MAX_TOKENS = int(os.getenv("OTOVOICE_ENGINE_MAX_TOKENS", "32"))
+# A blank line means the model started a second paragraph: stop generating right there.
+LLM_STOP = ["\n\n"]
+# Audio may be sent up to this far ahead of real time so mobile network jitter never starves the
+# browser player (short clips like "Got it." arrive in one burst). Barge-in flushes the browser queue.
+PACING_LEAD_SECS = float(os.getenv("OTOVOICE_ENGINE_PACING_LEAD", "0.6"))
 REASONING_HEADROOM = int(os.getenv("OTOVOICE_ENGINE_REASONING_HEADROOM", "211"))
 # A request that hasn't started streaming by now is abandoned and the next key/model is tried.
 LLM_START_TIMEOUT = float(os.getenv("OTOVOICE_ENGINE_LLM_START_TIMEOUT", "3.0"))
@@ -309,8 +315,10 @@ class FallbackGroqLLM(GroqLLMService):
             params["messages"] = list(msgs) + extra + [{"role": "system", "content": TURN_REMINDER}]
         params.pop("max_tokens", None)
         if model.startswith("openai/gpt-oss"):
-            # Hidden reasoning shares max_completion_tokens; the spoken 45 is enforced by ShortTurnGuard.
+            # Hidden reasoning shares max_completion_tokens (a literal 32 returned empty replies 4 of 5 times
+            # on both 120b and 20b), so the spoken 32-token hard cap is enforced by ShortTurnGuard instead.
             params["max_completion_tokens"] = SPOKEN_MAX_TOKENS + REASONING_HEADROOM
+            params["stop"] = list(LLM_STOP)
             params["reasoning_effort"] = "low"
             eb = dict(params.get("extra_body") or {})
             eb["include_reasoning"] = False
@@ -318,6 +326,7 @@ class FallbackGroqLLM(GroqLLMService):
         else:
             # Non gpt-oss fallbacks (e.g. Qwen) reject include_reasoning; turn thinking off for speed.
             params["max_completion_tokens"] = SPOKEN_MAX_TOKENS
+            params["stop"] = list(LLM_STOP)
             params["reasoning_effort"] = "none"
             eb = dict(params.get("extra_body") or {})
             eb.pop("include_reasoning", None)
@@ -608,6 +617,7 @@ class BargeInTracker(FrameProcessor):
         self._c = counters
         self._state = state
         self._bytes_per_chunk = int(out_rate * 2 * self.CHUNK_MS / 1000)
+        self._out_rate = out_rate
         self._reset()
 
     def _reset(self):
@@ -623,6 +633,11 @@ class BargeInTracker(FrameProcessor):
             self._responding = True
         elif isinstance(frame, TTSAudioRawFrame) and direction == FrameDirection.DOWNSTREAM:
             self._c["pushed_bytes"] = self._c.get("pushed_bytes", 0) + len(frame.audio)
+            if not self._c.get("rate_logged"):
+                # Sample-rate lock: the TTS must hand us PCM at exactly the rate the browser plays (no resampling).
+                self._c["rate_logged"] = True
+                logger.info(f"[Audio] tts={self._state.get('tts_provider')} frameRate={frame.sample_rate} outRate={self._out_rate} "
+                            f"channels={frame.num_channels} match={str(frame.sample_rate == self._out_rate).lower()}")
         elif isinstance(frame, TTSTextFrame) and direction == FrameDirection.DOWNSTREAM:
             if frame.text:
                 self._spoken.append(frame.text)
@@ -656,6 +671,30 @@ class BargeInTracker(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+SENTENCE_RE = re.compile(r"[.!?](?=\s|$)")
+
+
+def install_pacing_lead(output, lead_secs: float):
+    """Let the websocket output run up to lead_secs ahead of real time (default pacing is exactly real time,
+    so any mobile network hiccup starved the browser and stuttered short words). Still paced after that, and
+    barge-in flushes whatever the browser has queued (clear_audio)."""
+    if lead_secs <= 0 or output is None or not hasattr(output, "_write_audio_sleep"):
+        return
+
+    async def _lead_sleep():
+        if output._params.audio_out_skip_pacing:
+            return
+        now = time.monotonic()
+        if output._next_send_time < now:
+            output._next_send_time = now
+        ahead = output._next_send_time - now
+        if ahead > lead_secs:
+            await asyncio.sleep(ahead - lead_secs)
+        output._next_send_time += output._send_interval
+
+    output._write_audio_sleep = _lead_sleep
+
+
 class HumanStyler(FrameProcessor):
     """Between LLM and TTS: buffers streamed tokens per clause and applies the human speech styler."""
 
@@ -672,6 +711,26 @@ class HumanStyler(FrameProcessor):
         self._sentences = 0
         self._words = 0
         self._capped = False
+        self._turn_open = False
+
+    async def _reply_check(self, interrupted: bool = False):
+        """[LLM ReplyCheck]: what actually went to TTS this turn (proves no paragraph reaches the voice)."""
+        if not self._turn_open:
+            return
+        self._turn_open = False
+        spoken = self._guard.spoken
+        words = len(spoken.split())
+        sentences = len(SENTENCE_RE.findall(spoken))
+        logger.info(
+            f"[LLM ReplyCheck] chars={len(spoken)} words={words} sentences={sentences} "
+            f"capped={str(self._guard.capped).lower()} confirm={str(self._guard.confirm).lower()} "
+            f"tokens={self._guard.tokens} interrupted={str(interrupted).lower()}"
+        )
+        try:
+            await self._state["send"]({"type": "reply_check", "chars": len(spoken), "words": words, "short": 0 < words <= 3,
+                                       "capped": self._guard.capped, "interrupted": interrupted, "ts": now_ms()})
+        except Exception:  # noqa: BLE001
+            pass
 
     def _cancel_wait(self):
         if self._wait_task and not self._wait_task.done():
@@ -687,8 +746,9 @@ class HumanStyler(FrameProcessor):
             pool = WAIT_FILLERS_CALM if calm else WAIT_FILLERS
             filler = pool[self._fillers_used % len(pool)]
             self._fillers_used += 1
+            # Tell the browser first: a short filler is collected and played as one contiguous buffer.
+            await self._state["send"]({"type": "wait_filler", "text": filler, "short": True, "ts": now_ms()})
             await self.push_frame(TTSSpeakFrame(filler, append_to_context=False), direction)
-            await self._state["send"]({"type": "wait_filler", "text": filler, "ts": now_ms()})
         except asyncio.CancelledError:
             pass
         except Exception as err:  # noqa: BLE001
@@ -720,7 +780,8 @@ class HumanStyler(FrameProcessor):
             self._sentences = 0
             self._words = 0
             self._capped = False
-            self._guard.reset()
+            self._guard.reset(confirm=is_confirming(self._state.get("user_text", "")))
+            self._turn_open = True
             self._cancel_wait()
             if self._wait_ms > 0:
                 self._wait_task = asyncio.create_task(self._wait_filler(direction))
@@ -742,10 +803,14 @@ class HumanStyler(FrameProcessor):
             self._got_text = True
             self._cancel_wait()
             await self._emit(direction)
+            await self._reply_check()
             await self.push_frame(frame, direction)
         elif isinstance(frame, InterruptionFrame):
             self._got_text = True
             self._cancel_wait()
+            if self._guard.spoken:
+                await self._reply_check(interrupted=True)
+            self._turn_open = False
             self._buf = ""
             self._styler.reset()
             await self.push_frame(frame, direction)
@@ -927,6 +992,8 @@ async def run_session(websocket: WebSocket, cfg: dict):
         ),
     )
 
+    install_pacing_lead(transport.output(), PACING_LEAD_SECS)
+
     stt = DeepgramSTTService(
         api_key=dg_key,
         settings=DeepgramSTTService.Settings(
@@ -1040,9 +1107,12 @@ async def run_session(websocket: WebSocket, cfg: dict):
             "type": "ready", "engine": "pipecat", "voice": cartesia_voice if use_cartesia else voice,
             "ttsProvider": state["tts_provider"], "emotion": state.get("emotion"), "llmModel": llm_model,
             "speed": state.get("speed"), "endpointingMs": endpointing, "humanStyle": human_style,
-            "bargeInMs": int(barge_in_s * 1000), "ts": now_ms(),
+            "bargeInMs": int(barge_in_s * 1000), "outRate": OUT_RATE, "pacingLeadMs": int(PACING_LEAD_SECS * 1000),
+            "ts": now_ms(),
         })
         if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
+            # Short clips ("Got it.") are collected whole by the browser and played as one buffer.
+            await send({"type": "speak_hint", "words": len(greeting.split()), "short": len(greeting.split()) <= 3, "ts": now_ms()})
             await task.queue_frame(TTSSpeakFrame(greeting))
 
     @transport.event_handler("on_client_disconnected")
