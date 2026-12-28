@@ -112,6 +112,52 @@ from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnal
 from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import TurnAnalyzerUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+class BoundedSmartTurnStop(TurnAnalyzerUserTurnStopStrategy):
+    """Smart Turn with a hard ceiling. When the model calls a pause "mid-thought" Pipecat waits for its
+    own silence verdict, and if that never lands the 5 s user_turn_stop_timeout ends the turn (measured:
+    a 5.6 s reply in a real browser). Here a guard ends the turn once the caller has been silent for
+    TURN_MAX_PAUSE in total, so a reply always starts within ~TURN_MAX_PAUSE + LLM + TTS."""
+
+    def __init__(self, *args, max_pause: float = 0.55, vad_stop_secs: float = 0.2, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._max_pause = max_pause
+        self._vad_stop = vad_stop_secs
+        self._guard = None
+
+    async def _cancel_guard(self):
+        if self._guard:
+            await self.task_manager.cancel_task(self._guard)
+            self._guard = None
+
+    async def _reset(self):
+        await self._cancel_guard()
+        await super()._reset()
+
+    async def _handle_vad_user_started_speaking(self, frame):
+        await self._cancel_guard()
+        await super()._handle_vad_user_started_speaking(frame)
+
+    async def _handle_vad_user_stopped_speaking(self, frame):
+        await super()._handle_vad_user_stopped_speaking(frame)
+        if not self._turn_complete:
+            await self._cancel_guard()
+            self._guard = self.task_manager.create_task(self._guard_handler(), f"{self}::bounded_turn")
+
+    async def _guard_handler(self):
+        try:
+            await asyncio.sleep(max(0.0, self._max_pause - self._vad_stop))
+        except asyncio.CancelledError:
+            return
+        self._guard = None
+        if self._vad_user_speaking or self._turn_complete:
+            return
+        logger.info(f"[Turn] smart-turn said mid-thought; ending turn after {self._max_pause}s silence")
+        self._turn_complete = True
+        if self._text:
+            self._transcript_finalized = True
+        await self._maybe_report_user_turn_stopped()
+
+
 def _load_env_file(path: str):
     """Read KEY=VALUE lines (backend/.env) without printing anything. Existing env wins."""
     wanted = ("GROQ_API_KEY", "DEEPGRAM_API_KEY", "CARTESIA_API_KEY", "OTOVOICE_ENGINE_")
@@ -1130,10 +1176,10 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
     for _name, _handler in (meta.get("functions") or {}).items():
         llm.register_function(_name, _handler, cancel_on_interruption=False)
     vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=0.2)))
-    turn_stop = TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)))
+    turn_stop = BoundedSmartTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)), max_pause=TURN_MAX_PAUSE, vad_stop_secs=0.2)
     aggregators = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop])),
+        user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop]), user_turn_stop_timeout=1.2),
     )
     wait_filler_ms = int(cfg.get("waitFillerMs") if cfg.get("waitFillerMs") is not None else 1100)
 
