@@ -20,9 +20,14 @@ export const FADE_S = 0.005;
 // TTS providers deliver a clip in bursts (Cartesia: ~200 ms of audio, then a ~180 ms pause), so a short
 // clip is only considered complete after a longer quiet gap.
 export const SHORT_IDLE_MS = 230;
-export const SHORT_MAX_MS = 1600;
+export const SHORT_MAX_MS = 1100;
+// A short-clip hint only applies to audio that starts soon after it (a hint for a reply that never produced
+// audio must not delay the next, longer reply).
+export const SHORT_HINT_TTL_MS = 1500;
 export const SHORT_MAX_WAIT_MS = 900;
-export const TAIL_IDLE_MS = 70;
+// Real utterances are never shorter than the cushion, so a quiet gap here is network jitter: keep waiting.
+// Only a genuinely tiny clip that stays quiet this long (or gets end-of-turn) is played as is.
+export const TAIL_IDLE_MS = 260;
 export const COALESCE_MS = 120;
 export const LOW_WATER_S = 0.12;
 
@@ -56,6 +61,7 @@ export function createPcmPlayer({
   let pendingChunks = 0;
   let playing = false; // an utterance is scheduled / playing
   let shortHint = false; // the next clip is a short filler / short reply: collect it whole
+  let shortHintAt = 0;
   let firstChunkAt = 0;
   let timer = null;
   let duckTimer = null;
@@ -130,6 +136,7 @@ export function createPcmPlayer({
     stats.chunks += 1;
 
     if (!playing) {
+      if (shortHint && pendingChunks === 1 && now() - shortHintAt > SHORT_HINT_TTL_MS) shortHint = false;
       if (shortHint) {
         // Short filler / short reply: wait for the whole clip (idle gap) and play it as one buffer.
         if (pendingMs() >= SHORT_MAX_MS || now() - firstChunkAt >= SHORT_MAX_WAIT_MS) schedule("short_clip");
@@ -203,7 +210,7 @@ export function createPcmPlayer({
     flush,
     duck,
     endOfTurn,
-    markShort() { if (!playing) shortHint = true; },
+    markShort() { if (!playing) { shortHint = true; shortHintAt = now(); } },
     setRate(r) { if (r > 0) streamRate = r; },
     isPlaying: () => playing && activeSources.length > 0,
     get activeSources() { return activeSources; },

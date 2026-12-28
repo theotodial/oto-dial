@@ -116,6 +116,15 @@ describe("Test Lab PCM player (jitter, sample-rate lock, barge-in flush)", () =>
     assert.equal(log.buffers[0].length, Math.round(RATE * 0.56));
   });
 
+  it("a stale short-clip hint (reply that produced no audio) never delays the next long reply", () => {
+    const { log, env, advance, ctx } = fakeAudio();
+    const p = createPcmPlayer({ ctx, ...env });
+    p.markShort();
+    advance(2500);
+    for (let i = 0; i < 4; i++) { p.push(chunk(40)); advance(5); }
+    assert.equal(log.sources.length, 1, "normal pre-buffer start, not held as a short clip");
+  });
+
   it("a tiny clip that never reaches the cushion still plays, whole, at end of turn", () => {
     const { log, env, advance, ctx } = fakeAudio();
     const p = createPcmPlayer({ ctx, ...env });
