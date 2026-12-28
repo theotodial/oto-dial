@@ -97,3 +97,11 @@ Dependency audit (`npm audit --omit=dev`, `pip-audit`):
 (appended per increment)
 
 - d491dad — audit doc. a6495b1 — security fixes S1–S9 + tests. 5f9d1f7 — real phone calls (Telnyx Call Control ↔ Pipecat), inbound answer, AMD/voicemail, transfer/end-call tools, concurrency + daily test caps, versioning. a459abd — Analytics + Developers pages, agent live-call settings, extraction fields in Call Logs.
+
+### Deploy 1 — 2026-12-28 19:47–19:50 UTC (00:47–00:50 PKT), 70d99a9 → 622d4b0 (includes WebRTC Test Lab 6afd0ef)
+- Engine venv: pipecat-ai[webrtc]==1.19.0, aiortc 1.18.0, av 19.1.0, aioice 0.15.1.
+- coturn on 72.62.161.155:3478 udp+tcp, use-auth-secret (TURN REST), relay 49160-49200/udp, private/loopback/CGNAT peers denied. ufw: 3478/udp, 3478/tcp, 49160:49200/udp, 40000:40199/udp.
+- .env: OTOVOICE_TURN_SECRET, OTOVOICE_TURN_URLS, OTOVOICE_WEBRTC_UDP_PORTS=40000-40199, OTOVOICE_WEBRTC_STUN, OTOVOICE_TELNYX_CONNECTION_ID.
+- Checks: backend 200, engine 200 (webrtc:true), buy logged-out 401, site 200, unsigned Telnyx webhook 401, ICE logged-out 401. Frontend chunk assets/index-BJJp8tL-.js (vite 71 s).
+- Rollback: /root/otodial-ops/rb-otovoice-webrtc.sh (= rb-otovoice-market-1.sh). Backups: /root/backups/otovoice-webrtc-20261228-192429, /root/backups/otovoice-market-1.
+- WebRTC probe (VPS-local, OtoDental, Cartesia): normal ICE host/host 207 ms, client TTFA 1670/1359/1227/1194 ms; relay-only via coturn ICE relay/host 88 ms, TTFA 1285/1025/1533/1324 ms; barge-in stopped agent audio 1.3 s / 0.6 s after caller started. LLM first token (~0.8 s) dominates.
