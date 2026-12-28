@@ -579,6 +579,32 @@ export default function TestLabPage() {
           } else if (evt.type === "clear_audio") {
             setSpeaking(false);
             setTurnState("listening");
+            if (evt.bargeIn) {
+              // Barge-in: the engine dropped flushedChunks (40 ms each) of queued agent audio; the browser flushed its buffer too.
+              setTranscript((prev) => {
+                const next = [...prev];
+                for (let i = next.length - 1; i >= 0; i--) {
+                  if (next[i].role === "agent") {
+                    next[i] = { ...next[i], bargeIn: { flushedChunks: evt.flushedChunks || 0, flushedMs: evt.flushedMs || 0 } };
+                    break;
+                  }
+                }
+                return next;
+              });
+            }
+          } else if (evt.type === "client_flush") {
+            setTranscript((prev) => {
+              const next = [...prev];
+              for (let i = next.length - 1; i >= 0; i--) {
+                if (next[i].role === "agent" && next[i].bargeIn) {
+                  next[i] = { ...next[i], bargeIn: { ...next[i].bargeIn, clientFlushedMs: evt.clientFlushedMs || 0 } };
+                  break;
+                }
+              }
+              return next;
+            });
+          } else if (evt.type === "tts_fallback") {
+            setVoiceError(evt.provider === "deepgram" ? "Cartesia voice hiccup: this call switched to Aura-2 automatically." : "");
           } else if (evt.type === "timing") {
             setTelemetry((t) => ({ ...t, sttMs: evt.sttDoneMs || 0, llmTtftMs: (evt.llmFirstTokenMs || 0) - (evt.sttDoneMs || 0), ttsMs: (evt.ttsFirstByteMs || 0) - (evt.llmFirstTokenMs || 0), totalMs: evt.ttfaMs || 0, micStopToAudioStartMs: evt.ttfaMs || 0 }));
             setTranscript((prev) => {
@@ -981,6 +1007,11 @@ export default function TestLabPage() {
                         <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 600, margin: "0 6px 4px" }}>{t.role === "user" ? "Caller" : selectedAgent?.name || "Agent"}</span>
                         <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
                         <TimingBar timing={t.timing || legacyTiming(t.latency)} />
+                        {t.bargeIn && (
+                          <span className="ov-text-muted ov-mono" style={{ fontSize: 10.5, margin: "3px 6px 0" }} title="Caller spoke over the agent: queued audio was dropped instantly">
+                            [BargeIn] aborted=true flushedChunks={t.bargeIn.flushedChunks} · {t.bargeIn.flushedMs}ms cut{t.bargeIn.clientFlushedMs !== undefined ? ` · browser flushed ${t.bargeIn.clientFlushedMs}ms` : ""}
+                          </span>
+                        )}
                         {t.latency && !t.timing && (
                           <span className="ov-text-muted ov-mono" style={{ fontSize: 11, margin: "4px 6px 0" }}>
                             sttMs {t.latency.sttMs} · llmMs {t.latency.llmMs} · ttsMs {t.latency.ttsMs} · ragOrToolMs {t.latency.ragOrToolMs ?? 0} · totalMs {t.latency.totalMs} · micStopToAudioStartMs {t.latency.micStopToAudioStartMs || telemetry.micStopToAudioStartMs || 0}

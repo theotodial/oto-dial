@@ -11,6 +11,29 @@ import OtoVoiceIntegration from "../../../models/otovoice/OtoVoiceIntegration.js
 import { resolveSheetConfig, readSheetRecords, formatSheetContext, calendarTokensFromIntegration } from "../connectors/googleSheets.js";
 import { checkCalendarAvailability } from "../connectors/googleCalendar.js";
 import { runPostCallLearning } from "../learning/selfLearning.js";
+import { CARTESIA_VOICES, cartesiaEnabled, cartesiaFallbackVoice, cartesiaVoiceUuid, isCartesiaVoice, normalizeEmotion } from "../providers/tts/cartesia.js";
+
+export const ENGINE_LLM_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+export const DEFAULT_ENGINE_LLM_MODEL = "openai/gpt-oss-120b";
+
+/** TTS for the streaming engine: the agent's Cartesia voice, or Cartesia picked in Connectors & AI, else Aura-2. */
+export function resolveEngineTts(agent, integration = null) {
+  const voice = agent?.voice || "aura-2-thalia-en";
+  const emotion = normalizeEmotion(agent?.voiceEmotion);
+  if (cartesiaEnabled()) {
+    if (isCartesiaVoice(voice)) {
+      return { ttsProvider: "cartesia", cartesiaVoiceId: cartesiaVoiceUuid(voice), voiceEmotion: emotion, voiceId: cartesiaFallbackVoice(voice), fallbackVoice: cartesiaFallbackVoice(voice) };
+    }
+    if (integration?.providers?.tts?.provider === "cartesia") {
+      const male = /aries|apollo|odysseus|orion|arcas|zeus|Guy|Davis|Andrew|Brian/i.test(voice);
+      const pick = CARTESIA_VOICES.find((v) => v.gender === (male ? "Male" : "Female"));
+      const aura = voice.startsWith("aura-") ? voice : pick.fallbackVoice;
+      return { ttsProvider: "cartesia", cartesiaVoiceId: pick.uuid, voiceEmotion: emotion, voiceId: aura, fallbackVoice: aura };
+    }
+  }
+  const aura = isCartesiaVoice(voice) ? cartesiaFallbackVoice(voice) : voice;
+  return { ttsProvider: "deepgram", voiceId: aura };
+}
 
 /**
  * Bridge between the Test Lab browser socket and the Pipecat streaming engine
@@ -143,11 +166,13 @@ export function buildEngineSessionConfig({ agent, variables = {}, timezone = "",
     .slice(-40)
     .map((m) => ({ role: m.role, content: String(m.content || m.text) }));
   const maxMinutes = Number(agent?.maxDurationMinutes) || 10;
+  const llmModel = ENGINE_LLM_MODELS.includes(agent?.llmModel) ? agent.llmModel : DEFAULT_ENGINE_LLM_MODEL;
   return {
     type: "config",
     systemPrompt,
     companyName,
-    voiceId: agent?.voice || "aura-2-thalia-en",
+    ...resolveEngineTts(agent, live.integration || null),
+    llmModel,
     greeting,
     messages: history,
     endpointingMs: agent?.silenceThresholdMs ?? 500,
@@ -304,7 +329,7 @@ export function attachOtoVoiceEngineProxy(httpServer) {
             startedAt = Date.now();
             upstream.send(JSON.stringify(cfg));
             if (cfg.greeting) transcript.push({ role: "assistant", text: cfg.greeting, ts: new Date() });
-            console.log(`[OtoVoice Engine] session start userId=${userId} agent=${agent._id} voice=${cfg.voiceId}`);
+            console.log(`[OtoVoice Engine] session start userId=${userId} agent=${agent._id} voice=${cfg.voiceId} tts=${cfg.ttsProvider} llm=${cfg.llmModel}`);
           });
           upstream.on("message", (payload, bin) => {
             if (bin) {
@@ -317,7 +342,7 @@ export function attachOtoVoiceEngineProxy(httpServer) {
               if (evt.type === "transcript" && evt.text) transcript.push({ role: "user", text: evt.text, ts: new Date() });
               if (evt.type === "agent_text" && evt.text) transcript.push({ role: "assistant", text: evt.text, ts: new Date() });
               if (evt.type === "timing") timings.push(evt);
-              if (evt.type === "clear_audio") {
+              if (evt.type === "clear_audio" && evt.bargeIn) {
                 const last = transcript[transcript.length - 1];
                 if (last && last.role === "assistant") last.interrupted = true;
               }

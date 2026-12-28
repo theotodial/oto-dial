@@ -79,6 +79,10 @@ const OtoVoiceAgentSchema = new Schema(
       },
     ],
     humanStyle: { type: String, enum: ["subtle", "natural", "expressive"], default: "natural" },
+    // Live LLM for the streaming engine (Groq). 120b answers more carefully; 20b stays as the automatic fallback.
+    llmModel: { type: String, enum: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"], default: "openai/gpt-oss-120b" },
+    // Cartesia Sonic emotion preset (only used with a cartesia:* voice). "auto" follows the caller's mood.
+    voiceEmotion: { type: String, enum: ["auto", "content", "happy", "sympathetic", "calm", "enthusiastic", "affectionate", "confident"], default: "auto" },
     selfLearning: {
       enabled: { type: Boolean, default: false },
     },

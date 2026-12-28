@@ -7,7 +7,7 @@ import { useOtoVoice } from "../OtoVoiceLayout";
 
 const PROVIDER_OPTIONS = {
   liveLlm: [
-    { label: "Groq · GPT-OSS 20B", value: "groq_gpt_oss_20b" },
+    { label: "Groq · GPT-OSS 120B (default) · 20B fallback", value: "groq_gpt_oss_20b" },
     { label: "NVIDIA · Nemotron 3 Ultra", value: "nvidia_nemotron_3_ultra" },
     { label: "Custom OpenAI-compatible", value: "custom_openai_compatible" },
   ],
@@ -22,6 +22,7 @@ const PROVIDER_OPTIONS = {
   ],
   tts: [
     { label: "Deepgram Aura-2 · default", value: "deepgram" },
+    { label: "Cartesia Sonic · expressive emotion", value: "cartesia", requires: "hasCartesiaEnv" },
     { label: "Microsoft Edge TTS · automatic fallback", value: "edge_tts" },
     { label: "Kokoro-82M · local, optional", value: "kokoro_local" },
     { label: "Google Chirp 3 HD · optional free tier", value: "google_chirp3_hd" },
@@ -233,7 +234,7 @@ export default function ConnectorsPage() {
                   <div className="flex flex-col gap-3">
                     <Field label="Provider">
                       <select className="ov-select" value={p.provider} onChange={(e) => set("providers", role, "provider", e.target.value)}>
-                        {PROVIDER_OPTIONS[role].map((o) => (
+                        {PROVIDER_OPTIONS[role].filter((o) => !o.requires || server?.[o.requires] || o.value === p.provider).map((o) => (
                           <option key={o.value} value={o.value}>
                             {o.label}
                           </option>
@@ -250,7 +251,7 @@ export default function ConnectorsPage() {
                         </Field>
                       </div>
                     )}
-                    {keyless ? (
+                    {p.provider === "cartesia" ? null : keyless ? (
                       <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>
                         {p.provider === "kokoro_local"
                           ? "No API key. Kokoro only runs if the local service is already up. Otherwise calls fall back to Edge TTS."
@@ -260,6 +261,12 @@ export default function ConnectorsPage() {
                       <Field label="API key" help={live?.keyVar && !hasKey ? `Falls back to the server's ${live.keyVar} when empty.` : undefined}>
                         <SecretInput value={p.apiKey} onChange={(v) => set("providers", role, "apiKey", v)} placeholder="Paste your API key" configured={hasKey} />
                       </Field>
+                    )}
+                    {role === "tts" && p.provider === "cartesia" && (
+                      <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>Uses CARTESIA_API_KEY on the server. Live calls speak with a Cartesia Sonic voice (warm female or male, matched to each agent) with real emotion, sighs and laughter. Pick a specific Cartesia voice and its emotion (sympathetic, warm, friendly, calm…) per agent in Agents → Voice &amp; audio. If Cartesia fails, the call switches to Aura-2 automatically.</div>
+                    )}
+                    {role === "liveLlm" && p.provider === "groq_gpt_oss_20b" && (
+                      <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>The streaming engine uses GPT-OSS 120B for live calls (fewer invented answers) and falls back to 20B automatically. Each agent can switch to 20B in Agents → Voice &amp; audio → Live model.</div>
                     )}
                     {role === "tts" && p.provider === "deepgram" && (
                       <div className="ov-card-alt ov-text-muted" style={{ padding: "10px 12px", fontSize: 12.5 }}>Uses DEEPGRAM_API_KEY on the server, or the key saved here. Default voice is Aura-2 Thalia. If Deepgram is missing or errors, calls fall back to Edge TTS.</div>

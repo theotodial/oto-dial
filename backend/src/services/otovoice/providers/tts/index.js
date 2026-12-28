@@ -16,8 +16,10 @@ import {
   isTransientDeepgramError,
   isCallerAbort,
 } from './deepgram.js';
+import { CARTESIA_VOICES, cartesiaEnabled, isCartesiaVoice, cartesiaVoice, cartesiaFallbackVoice, synthesizeCartesia } from './cartesia.js';
 
 export { DEFAULT_DEEPGRAM_VOICE, mapVoiceToDeepgram };
+export { CARTESIA_VOICES, CARTESIA_EMOTION_OPTIONS, cartesiaEnabled, isCartesiaVoice } from './cartesia.js';
 
 export const VOICE_CATALOG = [
   ...DEEPGRAM_AURA_VOICES,
@@ -97,12 +99,14 @@ const VOICE_IDS = new Set(VOICE_CATALOG.map((v) => v.id));
 const VOICE_BY_ID = new Map(VOICE_CATALOG.map((v) => [v.id, v]));
 
 export function getVoiceCatalog() {
-  const rank = (v) => (v.provider === 'deepgram' ? 0 : v.natural ? 1 : v.provider === 'kokoro_local' ? 2 : v.provider === 'google_chirp3_hd' ? 3 : 4);
-  return [...VOICE_CATALOG].sort((a, b) => rank(a) - rank(b));
+  const rank = (v) => (v.provider === 'deepgram' ? 0 : v.provider === 'cartesia' ? 1 : v.natural ? 2 : v.provider === 'kokoro_local' ? 3 : v.provider === 'google_chirp3_hd' ? 4 : 5);
+  // Cartesia Sonic voices are listed only when CARTESIA_API_KEY is set on the server.
+  const all = cartesiaEnabled() ? [...VOICE_CATALOG, ...CARTESIA_VOICES] : VOICE_CATALOG;
+  return [...all].sort((a, b) => rank(a) - rank(b));
 }
 
 export function isKnownVoice(id) {
-  return VOICE_IDS.has(id);
+  return VOICE_IDS.has(id) || Boolean(cartesiaVoice(id));
 }
 
 
@@ -151,6 +155,7 @@ export function formatEdgePitch(hz) {
 }
 
 export function providerForVoice(voice, fallback = 'deepgram') {
+  if (isCartesiaVoice(voice)) return 'deepgram'; // legacy/phone paths speak its Aura-2 stand-in
   const entry = VOICE_BY_ID.get(voice);
   if (entry?.provider) return entry.provider;
   if (isDeepgramVoice(voice)) return 'deepgram';
@@ -277,6 +282,22 @@ export async function synthesizeStream(text, voice = DEFAULT_DEEPGRAM_VOICE, opt
   let mimeType = 'audio/mpeg';
   let useBrowserSpeech = false;
   let ttsMs = 0;
+
+  // Cartesia Sonic (voice previews / opt-in callers). Any failure -> Aura-2 stand-in below.
+  if (opts.allowCartesia && isCartesiaVoice(requestedVoice)) {
+    if (cartesiaEnabled()) {
+      try {
+        const res = await synthesizeCartesia(spoken.replace(/\[\[pause:\d+\]\]/g, ' '), requestedVoice, { emotion: opts.emotion, signal: opts.signal });
+        return { audioBase64: res.audio.toString('base64'), mimeType: res.mimeType, useBrowserSpeech: false, provider: 'cartesia', voice: requestedVoice, spokenText: spoken.replace(/\[\[pause:\d+\]\]/g, '').replace(/\s{2,}/g, ' ').trim(), ttsMs: res.ttsMs, mock: false, warning: '' };
+      } catch (err) {
+        if (isCallerAbort(err, opts.signal)) throw err;
+        console.warn(`[OtoVoice TTS] Cartesia unavailable (${err?.message || err}); using Aura-2 ${cartesiaFallbackVoice(requestedVoice)}`);
+        warning = 'Cartesia unavailable; played the Aura-2 stand-in voice.';
+      }
+    } else {
+      warning = 'CARTESIA_API_KEY is not set; played the Aura-2 stand-in voice.';
+    }
+  }
 
   const edgeFallback = async (reason) => {
     try {

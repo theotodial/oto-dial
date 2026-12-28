@@ -3,7 +3,74 @@ import engine
 
 
 def test_fallback_chain_defaults():
-    assert engine.FALLBACK_MODELS[:2] == ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"] or engine.FALLBACK_MODELS
+    assert engine.LLM_MODEL == "openai/gpt-oss-120b" or engine.os.getenv("OTOVOICE_ENGINE_LLM_MODEL")
+    assert engine.FALLBACK_MODELS[0] == "openai/gpt-oss-20b" or engine.os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS")
+
+
+def test_pick_llm_model():
+    assert engine.pick_llm_model({})[0] == engine.LLM_MODEL
+    p, f = engine.pick_llm_model({"llmModel": "openai/gpt-oss-20b"})
+    assert p == "openai/gpt-oss-20b" and f[0] == "openai/gpt-oss-120b"
+    assert engine.pick_llm_model({"llmModel": "evil/model"})[0] == engine.LLM_MODEL
+
+
+def _llm(model="openai/gpt-oss-120b", state=None):
+    return engine.FallbackGroqLLM(
+        api_key="k1",
+        api_keys=[("GROQ_API_KEY", "k1"), ("GROQ_API_KEY_2", "k2"), ("GROQ_API_KEY_3", "k3")],
+        fallback_models=["openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+        turn_state=state if state is not None else {},
+        settings=engine.GroqLLMService.Settings(model=model),
+    )
+
+
+def test_token_budget_and_reasoning():
+    llm = _llm()
+    p = llm._shape({"model": "openai/gpt-oss-120b", "messages": [{"role": "system", "content": "x"}], "max_tokens": 999}, "openai/gpt-oss-120b")
+    # gpt-oss: spoken 45 + reasoning headroom (Groq counts hidden reasoning in max_completion_tokens)
+    assert p["max_completion_tokens"] == engine.SPOKEN_MAX_TOKENS + engine.REASONING_HEADROOM and "max_tokens" not in p
+    assert p["reasoning_effort"] == "low" and p["extra_body"]["include_reasoning"] is False
+    q = llm._shape({"model": "qwen/qwen3.8-27b", "messages": [{"role": "system", "content": "x"}], "extra_body": {"include_reasoning": False}}, "qwen/qwen3.8-27b")
+    assert q["max_completion_tokens"] == engine.SPOKEN_MAX_TOKENS == 45 and q["reasoning_effort"] == "none"
+    assert "include_reasoning" not in q["extra_body"]
+
+
+def test_turn_notes_are_request_only():
+    state = {"turn_notes": ["NOTE-A"]}
+    llm = _llm(state=state)
+    p = llm._shape({"model": "openai/gpt-oss-120b", "messages": [{"role": "user", "content": "hi"}]}, "openai/gpt-oss-120b")
+    contents = [m["content"] for m in p["messages"]]
+    assert contents[-2] == "NOTE-A" and contents[-1] == engine.TURN_REMINDER
+
+
+def test_hedge_picks_other_model():
+    llm = _llm()
+    attempts = llm.plan()
+    assert llm._hedge_for(attempts[0], attempts[1:])[0] == "openai/gpt-oss-20b"
+
+
+def test_client_does_not_hide_retries():
+    llm = _llm()
+    assert llm._default_client.max_retries == 0
+
+
+def test_voice_rules_short_and_honest():
+    msgs = engine.build_messages({"systemPrompt": "You are Helena."}, "deepgram")
+    sysmsg = msgs[0]["content"]
+    assert "5 to 12 words" in sysmsg and "never stretch letters" in sysmsg
+    assert "don't wanna guess" in sysmsg and "shouldn't have assumed" in sysmsg
+    assert "[laughter]" in engine.build_messages({"systemPrompt": "x"}, "cartesia")[0]["content"]
+
+
+def test_secret_mask():
+    import os, secret_mask
+    os.environ["OTOVOICE_TEST_API_KEY"] = "abcdefghijklmnop1234"
+    try:
+        out = secret_mask.mask("failed with key abcdefghijklmnop1234 and gsk_ABCDEFGH12345678 Token deadbeefdeadbeefdeadbeef")
+        assert "abcdefghijklmnop1234" not in out and "gsk_ABCDEFGH" not in out and "deadbeefdeadbeef" not in out, out
+        assert "[masked:OTOVOICE_TEST_API_KEY]" in out
+    finally:
+        os.environ.pop("OTOVOICE_TEST_API_KEY", None)
 
 
 def test_phantom_tool_call_detected():
@@ -17,7 +84,7 @@ def test_rate_limit_detected():
 
 def test_fact_guard_in_system_prompt():
     msgs = engine.build_messages({"systemPrompt": "You are Helena.", "messages": [{"role": "user", "content": "hi"}]})
-    assert msgs[0]["role"] == "system" and "FACT CHECK" in msgs[0]["content"]
+    assert msgs[0]["role"] == "system" and "KNOWLEDGE RULE" in msgs[0]["content"]
     assert msgs[0]["content"].rstrip().endswith(engine.FACT_GUARD.rstrip())
 
 
@@ -27,6 +94,7 @@ def test_key_rotation_plan():
         api_keys=[("GROQ_API_KEY", "k1"), ("GROQ_API_KEY_2", "k2"), ("GROQ_API_KEY_3", "k3")],
         fallback_models=["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
         settings=engine.GroqLLMService.Settings(model="openai/gpt-oss-20b"),
+        turn_state={},
     )
     engine.FallbackGroqLLM._blocked_until.clear()
     plan = llm.plan()

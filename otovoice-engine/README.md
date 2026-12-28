@@ -3,7 +3,7 @@
 Self-contained Python worker for the /otovoice Test Lab voice call (and, later, a FreeSWITCH bridge).
 
 Pipeline: WebSocket (PCM16 mono 16 kHz in) -> Silero VAD (barge-in) -> Deepgram nova-3 streaming STT ->
-Groq `openai/gpt-oss-20b` (streaming, max 60 tokens, reasoning hidden) -> Deepgram Aura-2 streaming TTS
+Groq `openai/gpt-oss-120b` (streaming, 20b fallback + key rotation, 45 spoken tokens / one short sentence, reasoning hidden) -> Deepgram Aura-2 or Cartesia Sonic streaming TTS (emotion, auto-failover to Aura-2)
 (speed 1.1) -> PCM16 24 kHz out on the same socket, plus JSON events (transcript, agent_text, timing, clear_audio).
 
 * Listens on 127.0.0.1:8765 only. The Node backend authenticates the user at `/api/otovoice/engine/ws`,

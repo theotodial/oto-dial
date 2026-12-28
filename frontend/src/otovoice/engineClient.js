@@ -27,7 +27,11 @@ class OtoPcmPlayer extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       const d = e.data || {};
       if (d.type === 'pcm' && !this.flushing) this.push(d.samples);
-      else if (d.type === 'clear') this.flushing = this.playing || this.avail > 0;
+      else if (d.type === 'clear') {
+        // Barge-in: report how much agent audio was still queued, then ramp out and drop it all.
+        this.port.postMessage({ type: 'cleared', droppedMs: Math.round(this.avail / sampleRate * 1000) });
+        this.flushing = this.playing || this.avail > 0;
+      }
     };
   }
   push(s) {
@@ -145,6 +149,9 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
       awaitingFirstAudio = true;
       return;
     }
+    let droppedMs = 0;
+    if (playCtx && nextPlayTime > playCtx.currentTime) droppedMs = Math.round((nextPlayTime - playCtx.currentTime) * 1000);
+    emit({ type: "client_flush", clientFlushedMs: droppedMs });
     for (const s of sources) {
       try { s.stop(); } catch {}
     }
@@ -241,6 +248,11 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
       if (playCtx.state === "suspended") await playCtx.resume().catch(() => {});
       try {
         player = await createWorkletPlayer(playCtx);
+        if (player) {
+          player.port.onmessage = (e) => {
+            if (e.data?.type === "cleared") emit({ type: "client_flush", clientFlushedMs: e.data.droppedMs || 0 });
+          };
+        }
       } catch {
         player = null; // older browsers: scheduled buffer sources with a cushion
       }

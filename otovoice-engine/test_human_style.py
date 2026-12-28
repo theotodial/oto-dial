@@ -1,12 +1,21 @@
 import random, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from human_style import normalize, SpeechStyler, detect_mood, mood_speed
+from human_style import normalize, SpeechStyler, detect_mood, mood_speed, ShortTurnGuard, is_correction, cartesia_emotion, unlisted_topic
 
 def eq(a, b):
     assert a == b, f"{a!r} != {b!r}"
 
 eq(normalize("Hmmmm yuppp! that can workkkk"), "Hmm yup! that can work")
-eq(normalize("anddddd i'll beee rightt backkk, okayyyyyyyyyy."), "and i'll be rightt back, okay.")
+eq(normalize("anddddd i'll beee rightt backkk, okayyyyyyyyyy."), "and i'll be right back, okay.")
+# Aura-2 misreads stretched / doubled spellings; they come back as clean words.
+eq(normalize("Awwww, perfectt, aahhhh okayy"), "Aww, perfect, ah okay")
+eq(normalize("Scott and Glenn will add it at Mann Street"), "Scott and Glenn will add it at Mann Street")
+# Cartesia keeps native expressions: laughs become [laughter], SSML tags pass through.
+eq(normalize("Haha, totally!", "cartesia"), "[laughter] totally!")
+eq(normalize('<emotion value="sympathetic"/> Aww sooo sorry [laughter]', "cartesia"), '<emotion value="sympathetic"/> Aww so sorry [laughter]')
+s = SpeechStyler("natural", provider="cartesia")
+s.reset(); out = s.style_clause("Haha, sure thing.", user_text="it hurts", mood="pain")
+assert "laughter" not in out and "aha" not in out.lower(), out
 eq(normalize("Hehe, totally."), "Haha, totally.")
 eq(normalize("*laughs* fair enough!"), "Haha, fair enough!")
 eq(normalize("Sooo, what day works?"), "So, what day works?")
@@ -30,4 +39,32 @@ for i in range(40):
 assert 8 < hits < 32, hits
 s.reset(); out = s.style_clause("Haha, sure thing.", user_text="it hurts", mood="pain")
 assert "aha" not in out.lower(), out
+
+def turn(clauses):
+    g = ShortTurnGuard()
+    return "".join(g.accept(c) for c in clauses)
+
+# One short sentence per turn: a lead reaction doesn't end it, anything after the sentence is dropped.
+eq(turn(["Oh no!", " Tooth pain is the worst—", " let's get you in today.", " We also have parking."]), "Oh no! Tooth pain is the worst— let's get you in today.")
+eq(turn(["Sure.", " What day works best for you?", " And what time?"]), "Sure. What day works best for you?")
+eq(turn(["Oh, sorry about that!", " Go ahead—"]), "Oh, sorry about that! Go ahead—")
+# Run-on past the hard cap ends at the last beat (comma/dash), never mid-phrase.
+eq(turn(["Okay,", " so our $99 new patient special covers exam,", " X-rays,", " and cleaning—will you be using insurance or self-pay?"]), "Okay, so our $99 new patient special covers exam, X-rays, and cleaning.")
+for clauses in (["Hmm, let's see, we have a ton of options for that and I can walk you through every single one of them right now if you like"],):
+    out = turn(clauses)
+    assert len(out.split()) <= 15 and out.endswith("."), out
+g = ShortTurnGuard(max_tokens=45)
+assert not any(g.token() for _ in range(44)) and g.token()
+assert is_correction("No, I said Tuesday") and is_correction("that's not what I said") and not is_correction("No I don't have insurance")
+eq(cartesia_emotion("content", "pain"), "sympathetic")
+eq(cartesia_emotion("auto", "neutral"), None)
+eq(cartesia_emotion("warm-ish", "neutral"), None)
+kb = "Services: cleanings, fillings, crowns, emergency visits, nitrous oxide sedation. Insurance: Delta Dental, Aetna."
+eq(unlisted_topic("Do you guys also see kids, like my six year old?", kb), "kids, like")
+eq(unlisted_topic("Do you do implants?", kb), "implants")
+eq(unlisted_topic("Do you take Humana insurance?", kb), "Humana insurance")
+eq(unlisted_topic("Do you take Aetna?", kb), None)
+eq(unlisted_topic("Is sedation available?", kb), None)
+eq(unlisted_topic("Do you have any openings Tuesday?", kb), None)
+eq(unlisted_topic("How much is a cleaning?", kb), None)
 print("human_style ok")

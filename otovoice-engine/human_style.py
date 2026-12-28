@@ -8,6 +8,13 @@ Rules come from listening tests against Deepgram Aura-2 (helena, andromeda, thal
   "Sooo" -> "Sue", "Nooo" -> "Noah"), "Hehe"/"Heh" -> "Hey", a bare "Ha!" -> "Hi", stage directions.
 So the styler keeps the human sounds, collapses stretched spellings back to real words, turns
 other laughs into "Haha", limits long pauses, and adds an occasional "thinking" filler.
+
+Cartesia Sonic (provider="cartesia") renders real non-verbals: laughs become Cartesia's native
+"[laughter]" tag and its SSML tags (<emotion/>, <break/>, <speed/>, <volume/>) pass through untouched.
+
+ShortTurnGuard keeps every reply to phone length: one short sentence (a leading "Oh no!" style
+reaction doesn't count as the sentence), a soft word cap at a clause boundary, a hard word cap,
+and a spoken-token ceiling.
 """
 
 import random
@@ -48,6 +55,12 @@ AHS = re.compile(r"\ba+h+\b", re.I)
 AWS = re.compile(r"\ba+w+\b", re.I)
 OOHS = re.compile(r"\bo{2,}h+\b", re.I)
 STRETCH = re.compile(r"([A-Za-z])\1{2,}")
+# "perfectt", "rightt", "backk", "workk", "okayy": a doubled final letter after a consonant is never real English
+# (real words/names like "Scott", "Glenn", "Mann", "butt", "add" keep theirs).
+DOUBLE_TAIL = re.compile(r"\b([A-Za-z]*[b-df-hj-np-tv-xzB-DF-HJ-NP-TV-XZ])([b-dg-hj-kmnp-rtv-xB-DG-HJ-KMNP-RTV-X])\2\b")
+DOUBLE_Y = re.compile(r"\b([A-Za-z]{2,})[yY]{2,}\b")
+DOUBLE_TAIL_KEEP = {"butt", "watt", "mitt", "putt", "mutt", "matt", "jinn", "nutt", "pitt", "witt", "kidd", "todd", "dodd", "budd", "redd", "rudd", "webb", "lamm", "hamm"}
+CARTESIA_TAG = re.compile(r"\[laughter\]|<\s*/?\s*(?:emotion|break|speed|volume|spell)\b[^>]*>", re.I)
 DASHES = re.compile(r"\s*(?:--|\u2013|\s-\s)\s*")
 ELLIPSIS = re.compile(r"\s*(?:\u2026|\.{2,})\s*")
 
@@ -79,12 +92,37 @@ def _case_like(src: str, word: str) -> str:
     return word[:1].upper() + word[1:] if src[:1].isupper() else word
 
 
-def normalize(text: str) -> str:
-    """Make one clause sound right on Aura-2 without changing its meaning."""
+def _collapse_double_tail(m):
+    word = m.group(0)
+    if word.lower() in DOUBLE_TAIL_KEEP or len(word) < 4:
+        return word
+    return word[:-1]
+
+
+def collapse_stretches(t: str) -> str:
+    """Stretched spellings -> real words: "okayyyy" -> "okay", "perfectt" -> "perfect", "workkk" -> "work"."""
+    t = STRETCH.sub(lambda m: m.group(1), t)
+    t = DOUBLE_Y.sub(lambda m: m.group(1) + "y", t)
+    t = DOUBLE_TAIL.sub(_collapse_double_tail, t)
+    return t
+
+
+def normalize(text: str, provider: str = "deepgram") -> str:
+    """Make one clause sound right on the active TTS without changing its meaning."""
     if not text:
         return text
+    cartesia = provider == "cartesia"
     t = text
-    t = STAGE_LAUGH.sub("Haha,", t)
+    tags = []
+    if cartesia:
+        # Protect Cartesia's native expressions so nothing below rewrites them.
+        def _keep(m):
+            tags.append(m.group(0))
+            return f"\u0001{len(tags) - 1}\u0001"
+        t = CARTESIA_TAG.sub(_keep, t)
+    t = STAGE_LAUGH.sub("[laughter]" if cartesia else "Haha,", t)
+    if cartesia:
+        t = t.replace("[laughter]", "\u0002")
     t = STAGE_OTHER.sub("", t)
     t = EMOJI.sub("", t)
     t = t.replace("**", "").replace("__", "").replace("#", "")
@@ -100,8 +138,11 @@ def normalize(text: str) -> str:
     t = OHS.sub(lambda m: _case_like(m.group(0), "oh"), t)
     t = AHS.sub(lambda m: _case_like(m.group(0), "ah"), t)
     t = AWS.sub(lambda m: _case_like(m.group(0), "aww"), t)
-    # Stretched spellings ("okayyyy", "sooo", "anddddd", "workkk") -> the real word.
-    t = STRETCH.sub(lambda m: m.group(1), t)
+    # Stretched spellings ("okayyyy", "sooo", "anddddd", "workkk", "perfectt") -> the real word.
+    t = collapse_stretches(t)
+    if cartesia:
+        # Cartesia laughs for real: "Haha," -> its native [laughter] non-verbal.
+        t = re.sub(r"\bhaha[,!.]?", "\u0002", t, flags=re.I)
     t = DASHES.sub("\u2014", t)
     for rx, rep in CONTRACTIONS:
         t = rx.sub(rep, t)
@@ -110,14 +151,18 @@ def normalize(text: str) -> str:
     t = re.sub(r"\s{2,}", " ", t)
     t = re.sub(r"\s+([,.!?])", r"\1", t)
     t = re.sub(r",\s*,", ",", t)
+    if cartesia:
+        t = t.replace("\u0002", "[laughter]")
+        t = re.sub(r"\u0001(\d+)\u0001", lambda m: tags[int(m.group(1))], t)
     return t
 
 
 class SpeechStyler:
     """Per-response state: at most one long pause, occasional thinking filler, no repeats."""
 
-    def __init__(self, style: str = "natural", rng: random.Random | None = None):
+    def __init__(self, style: str = "natural", rng: random.Random | None = None, provider: str = "deepgram"):
         self.style = style if style in ("subtle", "natural", "expressive") else "natural"
+        self.provider = provider
         self.rng = rng or random.Random()
         self.last_filler = ""
         self.turns = 0
@@ -137,8 +182,9 @@ class SpeechStyler:
             return ", " if m.end() < len(clause) else "."
         return ELLIPSIS.sub(repl, clause)
 
-    def style_clause(self, clause: str, user_text: str = "", mood: str = "neutral") -> str:
-        out = normalize(clause)
+    def style_clause(self, clause: str, user_text: str = "", mood: str = "neutral", provider: str | None = None) -> str:
+        prov = provider or self.provider
+        out = normalize(clause, prov)
         out = self._limit_pauses(out)
         if self.first and out.strip():
             self.first = False
@@ -159,7 +205,7 @@ class SpeechStyler:
                         body = body[:1].lower() + body[1:]
                     out = filler + body
             if mood in ("pain", "anxious", "upset"):
-                out = re.sub(r"\bhaha[,!.]?\s*", "", out, flags=re.I)
+                out = re.sub(r"\bhaha[,!.]?\s*|\[laughter\]\s*", "", out, flags=re.I)
                 out = out[:1].upper() + out[1:]
         return out
 
@@ -198,3 +244,191 @@ def detect_mood(text: str, current: str = "neutral") -> str:
 
 def mood_speed(base: float, mood: str) -> float:
     return round(max(0.9, min(1.2, base + MOOD_SPEED.get(mood, 0.0))), 2)
+
+
+# ---------------------------------------------------------------------------------------------
+# Phone-length turns
+
+SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+class ShortTurnGuard:
+    """One short sentence per turn, then stop.
+
+    - A sentence end only counts once the reply has >= min_words words, so a quick reaction
+      ("Oh no!", "Yup!", "Aw man,") is kept together with the sentence that follows it.
+    - Soft cap: at a clause boundary past soft_words, the turn ends.
+    - Hard cap: a run-on past hard_words is cut there.
+    - Token ceiling: max_tokens streamed text tokens (the live spoken budget).
+    """
+
+    def __init__(self, min_words: int = 5, soft_words: int = 12, hard_words: int = 15, max_tokens: int = 45):
+        self.min_words = min_words
+        self.soft_words = soft_words
+        self.hard_words = hard_words
+        self.max_tokens = max_tokens
+        self.reset()
+
+    def reset(self):
+        self.words = 0
+        self.tokens = 0
+        self.capped = False
+        self.trimmed = False
+
+    def token(self) -> bool:
+        """Count one streamed token; True once the spoken budget is used up."""
+        self.tokens += 1
+        return self.tokens >= self.max_tokens
+
+    def accept(self, clause: str) -> str:
+        """Returns the part of this clause to speak ("" once the turn is complete)."""
+        if self.capped or not clause or not clause.strip():
+            return ""
+        # An em-dash is a spoken beat: let it be a cut point too ("cleaning\u2014will" -> "cleaning\u2014 will").
+        clause = re.sub(r"\u2014(?=\S)", "\u2014 ", clause)
+        parts = clause.split(" ")
+        out = []
+        count = self.words
+        for i, part in enumerate(parts):
+            out.append(part)
+            if part.strip():
+                count += 1
+            if part.strip() and SENTENCE_END.search(part) and part.rstrip()[-1:] in ".!?" and count >= self.min_words:
+                self.capped = True
+                self.trimmed = i < len(parts) - 1 and any(p.strip() for p in parts[i + 1:])
+                break
+            if count >= self.hard_words:
+                # Run-on: end at the last comma/dash beat inside this clause when there is one.
+                c = self.words
+                cut = None
+                for j, p in enumerate(out):
+                    if p.strip():
+                        c += 1
+                    if j < len(out) - 1 and c >= self.min_words and re.search(r"[,;:\u2014]$", p.strip()):
+                        cut = (j, c)
+                if cut:
+                    out = out[: cut[0] + 1]
+                    count = cut[1]
+                self.capped = True
+                self.trimmed = True
+                break
+        self.words = count
+        text = " ".join(out).replace("\u2014 ", "\u2014")
+        if not self.capped and self.words >= self.soft_words:
+            self.capped = True
+        if self.capped:
+            text = re.sub(r"[\s,;:\u2014-]+$", "", text.rstrip())
+            if text and text[-1] not in ".!?":
+                text += "."
+        return text
+
+    def finish_text(self, text: str) -> str:
+        """Final flush when the model's stream ends."""
+        return self.accept(text)
+
+
+CORRECTION_RE = re.compile(
+    r"\b(i said|i meant|that'?s not what i (?:said|meant)|you got (?:it|that) wrong|that'?s (?:wrong|not right|incorrect)|"
+    r"no,? (?:it'?s|it was|i said|my name|not)|not (?:that|what i)|actually,? (?:it'?s|my|i said|i meant)|you misheard)\b",
+    re.I,
+)
+
+
+def is_correction(text: str) -> bool:
+    return bool(CORRECTION_RE.search(text or ""))
+
+
+# Cartesia Sonic emotions (docs.cartesia.ai, generation_config.emotion). "auto" lets the model read the text.
+CARTESIA_EMOTIONS = {
+    "neutral", "happy", "excited", "enthusiastic", "elated", "euphoric", "triumphant", "amazed", "surprised",
+    "flirtatious", "curious", "content", "peaceful", "serene", "calm", "grateful", "affectionate", "trust",
+    "sympathetic", "anticipation", "mysterious", "angry", "mad", "outraged", "frustrated", "agitated", "threatened",
+    "disgusted", "contempt", "envious", "sarcastic", "ironic", "sad", "dejected", "melancholic", "disappointed",
+    "hurt", "guilty", "bored", "tired", "rejected", "nostalgic", "wistful", "apologetic", "hesitant", "insecure",
+    "confused", "resigned", "anxious", "panicked", "alarmed", "scared", "proud", "confident", "distant", "skeptical",
+    "contemplative", "determined",
+}
+# The caller's mood steers the voice's emotion; neutral uses the agent's chosen base emotion.
+MOOD_EMOTION = {"pain": "sympathetic", "anxious": "calm", "upset": "apologetic", "rushed": "confident", "playful": "happy"}
+
+
+def cartesia_emotion(base: str, mood: str = "neutral"):
+    """Emotion for this turn, or None to let Cartesia infer it from the words."""
+    if mood in MOOD_EMOTION:
+        return MOOD_EMOTION[mood]
+    base = (base or "").strip().lower()
+    return base if base in CARTESIA_EMOTIONS else None
+
+
+# ---------------------------------------------------------------------------------------------
+# Knowledge grounding: "Do you see kids?" when kids aren't in the clinic KB -> explicit no-guess nudge.
+
+ASK_SERVICE = [
+    re.compile(r"\b(?:do|does|can|could|will|would)\s+(?:you|y'?all|you guys|your (?:office|clinic|practice|team|doctors?|dentists?))\s+"
+               r"(?:also\s+|guys\s+|even\s+|still\s+)?(?:see|treat|take|accept|do|offer|have|work with|handle|perform|provide|cover|bill|fix|place|carry|deal with)\s+"
+               r"(?P<topic>[^?.!]{2,60})", re.I),
+    re.compile(r"\b(?:is|are)\s+(?P<topic>[^?.!]{2,40}?)\s+(?:covered|included|available|offered|an option)\b", re.I),
+    re.compile(r"\bwhat about\s+(?P<topic>[^?.!]{2,40})", re.I),
+]
+TOPIC_STOP = set("""a an the any some like for my our your also kind kinds of type types people patients patient me him her them
+with and or too as well here there that this it on in at to year years old age aged month months guys you y'all do does
+really even still just maybe please little small young who what is are be been being i we he she they their his its one
+two three four five six seven eight nine ten eleven twelve couple few lot lots stuff things thing work done get kinda
+sort right now insurance insurances plan plans dental dentistry tooth teeth care service services treatment
+treatments procedure procedures coverage policy policies option options visit visits accept""".split())
+SCHEDULING = re.compile(r"\b(opening|openings|appointment|appointments|slot|slots|availab\w*|time|times|today|tonight|tomorrow|"
+                        r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|week|weekend|"
+                        r"parking|hours|address|location|question|minute|second|moment|room|space|spot)\b", re.I)
+SYNONYMS = {
+    "kid": ("kid", "child", "children", "pediatric", "paediatric", "family", "families", "minor", "teen"),
+    "child": ("kid", "child", "children", "pediatric", "paediatric", "family", "families"),
+    "son": ("kid", "child", "children", "pediatric", "family"),
+    "daughter": ("kid", "child", "children", "pediatric", "family"),
+    "toddler": ("toddler", "kid", "child", "children", "pediatric"),
+    "baby": ("baby", "infant", "toddler", "pediatric"),
+    "teen": ("teen", "adolescent", "kid", "child", "children"),
+    "senior": ("senior", "elderly", "older adult", "geriatric"),
+    "sedation": ("sedation", "sedat", "nitrous", "laughing gas", "sleep dentistry", "iv "),
+    "implant": ("implant",),
+    "invisalign": ("invisalign", "clear aligner", "aligner"),
+    "brace": ("brace", "orthodont", "invisalign", "aligner"),
+    "whitening": ("whiten",),
+    "medicaid": ("medicaid",),
+    "medicare": ("medicare",),
+}
+
+
+def _stem(w: str) -> str:
+    w = w.lower().strip("'\"")
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith("ren") and w.startswith("child"):
+        return "child"
+    if w.endswith("s") and not w.endswith("ss") and len(w) > 3:
+        return w[:-1]
+    return w
+
+
+def unlisted_topic(question: str, kb_text: str):
+    """The asked-about service/group if none of its words (or synonyms) appear in the KB, else None."""
+    if not question or not kb_text:
+        return None
+    kb = kb_text.lower()
+    for rx in ASK_SERVICE:
+        m = rx.search(question)
+        if not m:
+            continue
+        topic = m.group("topic").strip(" ,;:-")
+        topic = re.split(r"\b(?:because|since|cause|cuz|my|so|but)\b", topic, maxsplit=1, flags=re.I)[0].strip(" ,;:-") or topic
+        if SCHEDULING.search(topic):
+            return None
+        words = [_stem(w) for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", topic)]
+        words = [w for w in words if w not in TOPIC_STOP and len(w) > 2]
+        if not words:
+            return None
+        for w in words:
+            for s in SYNONYMS.get(w, (w,)):
+                if s in kb:
+                    return None
+        return topic[:60]
+    return None

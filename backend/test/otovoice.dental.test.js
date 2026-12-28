@@ -112,7 +112,7 @@ describe("Streaming engine session for OtoDental", () => {
 
   it("engine has the human emotion layer, mood guard, styler, rate-limit fallback and 400 ms VAD", () => {
     const py = read("otovoice-engine/engine.py");
-    assert.match(py, /HUMAN SPEECH & EMOTION LAYER/);
+    assert.match(py, /HUMAN SPEECH & SOUL/);
     assert.match(py, /class MoodGuard/);
     assert.match(py, /class HumanStyler/);
     assert.match(py, /class FallbackGroqLLM/);

@@ -95,6 +95,8 @@ const initialForm = () => ({
   profileFields: [],
   faqs: [],
   humanStyle: 'natural',
+  llmModel: 'openai/gpt-oss-120b',
+  voiceEmotion: 'auto',
   selfLearning: { enabled: false },
   variableDefaults: {
     company_name: '',
@@ -153,6 +155,17 @@ const EDITOR_TABS = [
   { id: 'knowledge', label: 'Knowledge & learning', icon: Brain },
   { id: 'tools', label: 'Tools & post-call', icon: Wrench },
   { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
+];
+
+const CARTESIA_EMOTIONS = [
+  { value: 'auto', label: "Auto (follows the caller's mood)" },
+  { value: 'content', label: 'Warm' },
+  { value: 'happy', label: 'Friendly' },
+  { value: 'sympathetic', label: 'Sympathetic' },
+  { value: 'calm', label: 'Calm' },
+  { value: 'enthusiastic', label: 'Enthusiastic' },
+  { value: 'affectionate', label: 'Caring' },
+  { value: 'confident', label: 'Confident' },
 ];
 
 function VoicePicker({ value, onChange, onPreview, voices, previewing }) {
@@ -381,6 +394,8 @@ export default function AgentsPage() {
       profileFields: Array.isArray(agent.profileFields) ? agent.profileFields : [],
       faqs: Array.isArray(agent.faqs) ? agent.faqs : [],
       humanStyle: agent.humanStyle ?? 'natural',
+      llmModel: agent.llmModel ?? 'openai/gpt-oss-120b',
+      voiceEmotion: agent.voiceEmotion ?? 'auto',
       selfLearning: { enabled: Boolean(agent.selfLearning?.enabled) },
       variableDefaults: {
         company_name: '',
@@ -517,7 +532,7 @@ export default function AgentsPage() {
     setPreviewing(vid);
     const text = form.firstMessage?.replace(/\{\{\w+\}\}/g, '').trim() || 'Hello, this is a voice preview.';
     try {
-      const res = await previewVoice({ voice: vid, text, rate: form.speechRate ?? 4, pitch: form.speechPitch ?? 0 });
+      const res = await previewVoice({ voice: vid, text, rate: form.speechRate ?? 4, pitch: form.speechPitch ?? 0, emotion: form.voiceEmotion || 'auto' });
       const b64 = res?.audioBase64 ?? res?.audio_base64;
       if (!b64) throw new Error('no audio');
       const audio = new Audio(`data:${res.mimeType || 'audio/mpeg'};base64,${b64}`);
@@ -534,7 +549,7 @@ export default function AgentsPage() {
         setPreviewing(null);
       }
     }
-  }, [form.voice, form.firstMessage, form.speechRate, form.speechPitch, stopPreview, toast]);
+  }, [form.voice, form.firstMessage, form.speechRate, form.speechPitch, form.voiceEmotion, stopPreview, toast]);
 
   const filtered = agents.filter((a) => {
     const q = query.trim().toLowerCase();
@@ -621,6 +636,8 @@ export default function AgentsPage() {
             profileFields: Array.isArray(tpl.profileFields) ? tpl.profileFields : [],
             faqs: Array.isArray(tpl.faqs) ? structuredClone(tpl.faqs) : [],
             humanStyle: tpl.humanStyle || 'natural',
+            llmModel: tpl.llmModel || 'openai/gpt-oss-120b',
+            voiceEmotion: tpl.voiceEmotion || 'auto',
             selfLearning: { enabled: Boolean(tpl.selfLearning?.enabled) },
             variableDefaults: { ...initialForm().variableDefaults, ...(tpl.variableDefaults || {}) },
           });
@@ -911,9 +928,22 @@ export default function AgentsPage() {
                         <option value="expressive">Expressive (most human, recommended for OtoDental)</option>
                       </select>
                     </Field>
-                    <Field label="Voice" help="Natural phone voices are listed first. Helena (warm) and Andromeda (casual) sound the most human. Use Preview to hear the current rate and pitch.">
+                    <Field label="Live model" help="GPT-OSS 120B answers more carefully and won't guess on things missing from your knowledge base. GPT-OSS 20B is the automatic fallback.">
+                      <select className="ov-select" value={form.llmModel || 'openai/gpt-oss-120b'} onChange={(e) => handleChange('llmModel', e.target.value)}>
+                        <option value="openai/gpt-oss-120b">Groq · GPT-OSS 120B (default, most accurate)</option>
+                        <option value="openai/gpt-oss-20b">Groq · GPT-OSS 20B (fastest)</option>
+                      </select>
+                    </Field>
+                    <Field label="Voice" help={voices.some((v) => v.provider === 'cartesia') ? "Aura-2 voices are listed first. Cartesia Sonic voices add real emotion, sighs and laughter; if Cartesia ever fails, the call switches to a matching Aura-2 voice." : "Natural phone voices are listed first. Helena (warm) and Andromeda (casual) sound the most human. Use Preview to hear the current rate and pitch."}>
                       <VoicePicker value={form.voice} onChange={(id) => handleChange('voice', id)} onPreview={handlePreview} voices={voices} previewing={previewing} />
                     </Field>
+                    {String(form.voice || '').startsWith('cartesia:') && (
+                      <Field label="Voice emotion" help="Cartesia Sonic emotion. Auto follows the caller's mood: sympathetic when they're hurting, calm when nervous, apologetic when upset.">
+                        <select className="ov-select" value={form.voiceEmotion || 'auto'} onChange={(e) => handleChange('voiceEmotion', e.target.value)}>
+                          {CARTESIA_EMOTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      </Field>
+                    )}
                     <div className="flex items-center gap-2">
                       <button type="button" className="ov-btn-secondary" disabled={!form.voice || Boolean(previewing)} onClick={() => handlePreview(form.voice)}>
                         <Volume2 /> {previewing ? 'Playing preview…' : 'Preview voice'}

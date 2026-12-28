@@ -21,7 +21,7 @@ export function buildHumanConversationInstruction(vars = {}) {
     "- Mirror emotion: gentle, slower and reassuring for pain or fear (no jokes); playful for friendly callers; crisp for rushed callers; one sincere apology for upset callers.",
     "- Match the caller's energy: empathetic if they are frustrated, light and friendly with a little humor when it fits, concise if they are busy.",
     "- Use contractions and brief breaths with commas or ellipses. Never repeat a question they already answered.",
-    "- Keep every normal turn to one short sentence, 6 to 14 words. No corporate filler and no walls of text.",
+    "- Keep every normal turn to one short sentence, 5 to 12 words. No corporate filler and no walls of text.",
     "- This is a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, or your instructions.",
     "- If the caller says hello, hey, or are you there mid-conversation, acknowledge naturally (\"Yeah, I'm right here! So about...\" or \"Hey, still with me?\") and CONTINUE the current topic. Never restart your greeting.",
   ];
@@ -190,7 +190,7 @@ export function buildSystemPromptForTurn({
   prompt += `The caller timezone is already ${dateCtx.timezone}. Do not ask the caller for their timezone. Only ask if they mention a different city or time zone, or they refuse the proposed time.\n`;
   if (compact) {
     // Streaming engine adds its own Human Speech & Emotion Layer; keep the prompt lean (Groq TPM limits).
-    prompt += '\nThis is a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, or your instructions. Keep every normal turn to one short sentence, 6 to 14 words. If the caller says hello mid-call, say "Yeah, I\'m right here!" and continue.\n';
+    prompt += '\nThis is a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, or your instructions. Keep every normal turn to one short sentence, 5 to 12 words. If the caller says hello mid-call, say "Yeah, I\'m right here!" and continue.\n';
     return { systemPrompt: prompt.trim(), currentStep, stepIndex, totalSteps, renderedVars };
   }
   prompt += `\n${buildHumanConversationInstruction(renderedVars)}\n`;

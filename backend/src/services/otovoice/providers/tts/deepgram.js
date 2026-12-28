@@ -1,4 +1,5 @@
 import { pcm16ToWav } from "../../audio/vad.js";
+import { isCartesiaVoice, cartesiaFallbackVoice } from "./cartesia.js";
 
 export const DEFAULT_DEEPGRAM_VOICE = "aura-2-thalia-en";
 export const DEEPGRAM_FALLBACK_WARNING = "[OtoVoice TTS] Deepgram unavailable, falling back to edge-tts";
@@ -92,6 +93,8 @@ export function mapVoiceToDeepgram(voice) {
   const id = String(voice || "").trim();
   if (!id) return DEFAULT_DEEPGRAM_VOICE;
   if (isDeepgramVoice(id)) return id;
+  // Phone / legacy paths speak Cartesia voices through their matching Aura-2 voice.
+  if (isCartesiaVoice(id)) return cartesiaFallbackVoice(id);
   if (LEGACY_VOICE_MAP[id]) return LEGACY_VOICE_MAP[id];
   if (/^en-/i.test(id) && /Neural$/i.test(id)) {
     return /Guy|Davis|Andrew|Brian|Christopher|Eric|Roger|Steffan|Ryan|Thomas|William|Connor|Luke|Mitchell|Wayne|Prabhat|Liam/i.test(id)

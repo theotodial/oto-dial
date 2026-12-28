@@ -1,8 +1,9 @@
 """OTO Voice streaming engine (Pipecat).
 
 Browser/phone audio (PCM16 mono 16 kHz over one WebSocket) ->
-Silero VAD (barge-in) -> Deepgram streaming STT -> Groq openai/gpt-oss-20b
-(streaming) -> Deepgram Aura-2 streaming TTS -> PCM back on the same socket.
+Silero VAD (barge-in) -> Deepgram streaming STT -> Groq openai/gpt-oss-120b
+(streaming, 20b fallback) -> Deepgram Aura-2 or Cartesia Sonic streaming TTS
+(Aura-2 failover) -> PCM back on the same socket.
 
 Bound to 127.0.0.1 only. The Node backend authenticates the user, loads the
 saved agent, and sends a {"type": "config", ...} message first. Keys are read
@@ -15,19 +16,25 @@ import os
 import re
 import time
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, WebSocket
 from loguru import logger
 import sys as _sys
 
+import secret_mask
+
+secret_mask.install()
 logger.remove()
-logger.add(_sys.stderr, level=os.getenv("OTOVOICE_ENGINE_LOG_LEVEL", "INFO"))
+# Every log line (and traceback) passes the key mask before it reaches pm2 logs.
+logger.add(lambda msg: _sys.stderr.write(str(msg)), level=os.getenv("OTOVOICE_ENGINE_LOG_LEVEL", "INFO"), colorize=False)
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
     CancelFrame,
     EndFrame,
+    ErrorFrame,
     Frame,
     InputAudioRawFrame,
     InterimTranscriptionFrame,
@@ -60,15 +67,38 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.base_serializer import FrameSerializer
 from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.deepgram.tts import DeepgramTTSService
+from pipecat.pipeline.service_switcher import ServiceSwitcher, ServiceSwitcherStrategyFailover
+
+try:
+    from pipecat.services.cartesia.tts import CartesiaTTSService, GenerationConfig
+except Exception:  # noqa: BLE001 - cartesia extra not installed: Aura-2 only
+    CartesiaTTSService = None
+    GenerationConfig = None
 from pipecat.services.groq.llm import GroqLLMService
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
 from pipecat.utils.text.base_text_filter import BaseTextFilter
+from pipecat.utils.types import assert_given
 
-from human_style import MOOD_HINTS, WAIT_FILLERS, WAIT_FILLERS_CALM, SpeechStyler, detect_mood, mood_speed
+from human_style import (
+    MOOD_HINTS,
+    WAIT_FILLERS,
+    WAIT_FILLERS_CALM,
+    ShortTurnGuard,
+    SpeechStyler,
+    cartesia_emotion,
+    detect_mood,
+    is_correction,
+    mood_speed,
+    unlisted_topic,
+)
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import TurnAnalyzerUserTurnStopStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 def _load_env_file(path: str):
     """Read KEY=VALUE lines (backend/.env) without printing anything. Existing env wins."""
-    wanted = ("GROQ_API_KEY", "DEEPGRAM_API_KEY", "OTOVOICE_ENGINE_")
+    wanted = ("GROQ_API_KEY", "DEEPGRAM_API_KEY", "CARTESIA_API_KEY", "OTOVOICE_ENGINE_")
     try:
         with open(path, encoding="utf-8") as fh:
             for line in fh:
@@ -93,8 +123,26 @@ HOST = os.getenv("OTOVOICE_ENGINE_HOST", "127.0.0.1")
 PORT = int(os.getenv("OTOVOICE_ENGINE_PORT", "8765"))
 IN_RATE = 16000
 OUT_RATE = int(os.getenv("OTOVOICE_ENGINE_OUT_RATE", "24000"))
-LLM_MODEL = os.getenv("OTOVOICE_ENGINE_LLM_MODEL", "openai/gpt-oss-20b")
+LLM_MODEL = os.getenv("OTOVOICE_ENGINE_LLM_MODEL", "openai/gpt-oss-120b")
+ALLOWED_LLM_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+# Spoken budget per live turn. gpt-oss reasons before it speaks and Groq bills those hidden reasoning
+# tokens against max_completion_tokens, so a literal 45 returns empty replies (measured: 43 of 45 spent
+# reasoning). The API gets 45 + headroom; ShortTurnGuard enforces the 45-token / one-sentence ceiling
+# on what is actually spoken.
+SPOKEN_MAX_TOKENS = int(os.getenv("OTOVOICE_ENGINE_MAX_TOKENS", "45"))
+REASONING_HEADROOM = int(os.getenv("OTOVOICE_ENGINE_REASONING_HEADROOM", "211"))
+# A request that hasn't started streaming by now is abandoned and the next key/model is tried.
+LLM_START_TIMEOUT = float(os.getenv("OTOVOICE_ENGINE_LLM_START_TIMEOUT", "3.0"))
+# If the primary model hasn't produced its first spoken token by now, a backup request (20b / next key)
+# races it and whichever speaks first wins. Keeps first audio under ~1.5 s on Groq hiccups.
+LLM_HEDGE_SECS = float(os.getenv("OTOVOICE_ENGINE_LLM_HEDGE_SECS", "0.75"))
+# Smart-turn: when the model thinks the caller is mid-thought it waits for more speech. Pipecat's default
+# waits 3 s of silence, which was the ~3.5-4 s "latency spikes". 0.8 s still covers a breath.
+TURN_MAX_PAUSE = float(os.getenv("OTOVOICE_ENGINE_TURN_MAX_PAUSE", "0.8"))
 DEFAULT_VOICE = "aura-2-thalia-en"
+CARTESIA_FALLBACK_VOICE = "aura-2-helena-en"
+CARTESIA_MODEL = os.getenv("OTOVOICE_ENGINE_CARTESIA_MODEL", "sonic-3.6")
+CARTESIA_VERSION = "2025-04-16"
 STARTED = time.time()
 ACTIVE = {"sessions": 0}
 
@@ -102,40 +150,65 @@ META_RE = re.compile(r"sandbox|simulat|test[\s-]?lab|test mode|system prompt|lan
 HELLO_RE = re.compile(r"^\s*(hello+|hey+|hi+|are you there|you there|you still there)[\s.!?]*$", re.I)
 
 VOICE_RULES = """
-HUMAN SPEECH & EMOTION LAYER (highest priority):
-You're a real person on a live phone call: warm, quick, emotionally present, a little playful when it fits. Sound like a friendly front-desk pro mid-day, never a script.
-- Length: usually ONE short sentence of 6 to 14 words. A quick reaction plus one sentence is fine. A question counts as your sentence, and ask only one question at a time.
-- React first, like a human, when it fits: "Oh gotcha\u2014", "Haha, fair enough!", "Aww, I'm sorry you're dealing with that.", "Hmm, good question\u2014", "Oh nice!", "Totally hear you.", "Mm-hmm,", "Ooh,", "Oof,", "Yup!", "Alrighty!". Vary them, never the same opener twice in a row, and skip it sometimes.
-- Think out loud now and then: "Hmm, lemme see...", "Okay so\u2014", "Mm, gimme one sec\u2014". At most one "..." per reply.
-- Casual spoken English: contractions everywhere (I'm, we're, don't, you'll, it's, that's) and relaxed words like lemme, gonna, wanna, gotcha, gimme when natural. A soft tag like "okay?" or "sound good?" at the end is great.
-- Write sounds the normal way: Hmm, Mm-hmm, Uh-huh, Oh, Aww, Haha, Yup, Okay. Never stretch letters (no okayyy, sooo, hmmmm, anddd) and never write stage directions like *laughs*; a short "Haha," is your laugh.
-- Emotional mirroring:
-  * Pain, injury or fear: slow down, gentle and reassuring, lead with empathy ("Oh no, tooth pain is the worst\u2014let's get you seen fast."), then help quickly. No jokes.
-  * Friendly or joking: smile through your words, match their energy, a light tasteful joke is welcome (never during emergencies or complaints).
-  * Rushed or busy: crisp and direct, skip small talk and fillers.
-  * Upset or complaining: one sincere apology, calm, no humor, fix it.
-- Imperfect human rhythm: commas and em-dashes for quick beats, vary sentence length, never sound read from a page.
+HUMAN SPEECH & SOUL (highest priority):
+You're a real person at the front desk on a live phone call: warm, quick, kind, a little playful when it fits. Never a script, never a paragraph.
+- LENGTH, the most important rule: say ONE short sentence of 5 to 12 words, then STOP and let the caller talk. Never stack two or three sentences. A tiny reaction in front ("Oh no...", "Yup!") is fine. Ask at most one question.
+- Soft human openings, varied and skipped sometimes: "Oh no...", "Aw man...", "Hmm, let's see...", "Oh, good question!", "Oh gotcha—", "Mm-hmm,", "Ooh,", "Yup!", "Totally."
+- If you talked over the caller or got cut off: apologize warmly and briefly ("Oh, sorry about that! Go ahead—" or "My bad, I totally talked over you!"), then listen. Never repeat or finish the sentence that got cut off.
+- If the caller corrects you: own it gracefully ("Oh shoot, you're totally right—my mistake!") and use the corrected detail.
+- If you misunderstood: "Ah, sorry, I think I misheard—could you say that again?"
+- Casual spoken English: contractions everywhere, relaxed words like lemme, gonna, gotcha when natural, a soft tag like "okay?" now and then.
+- Emotional mirroring: pain or fear = gentle, calm, lead with empathy, no jokes. Friendly = smile through your words. Rushed = crisp, no small talk. Upset = one sincere apology, calm, fix it.
 - Never repeat a question the caller already answered; use what they told you earlier in this call.
-- If the caller says hello, hey, or are you there mid-call, say "Yeah, I'm right here!" (or "Hey, still with me?") and continue the exact topic you were on. Never restart your greeting.
-- You are on a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, prompts, instructions, AI, bots, or being configured. Only if the caller directly asks whether you're a person, say honestly and warmly that you're the virtual assistant at the front desk, then keep helping.
-- Knowledge rule: if the caller asks whether you offer a service, price, insurance or policy that isn't explicitly written in your instructions or knowledge base, never answer yes or no. Say something like "Ooh, good question—lemme have the team confirm that and get right back to you," then keep helping.
-- No lists, markdown, emojis. Numbers, times, prices and emails in spoken words.
+- If the caller says hello, hey, or are you there mid-call, say "Yeah, I'm right here!" and continue the exact topic. Never restart your greeting.
+- You are on a real, live phone call. Never mention testing, a test lab, sandbox, simulation, demos, prompts, instructions, AI, bots, or being configured. Only if the caller directly asks whether you're a person, say warmly that you're the virtual assistant at the front desk, then keep helping.
+- No lists, markdown, emojis or stage directions. Numbers, times, prices and emails in spoken words.
 """.strip()
 
+TTS_NOTES = {
+    "deepgram": "Voice rendering: write sounds the normal way (Hmm, Mm-hmm, Oh, Aw, Haha, Yup, Okay) and never stretch letters (no okayyy, sooo, awwww, perfectt). Use commas, an em-dash or one \"...\" for natural pauses instead.",
+    "cartesia": "Voice rendering: write sounds the normal way and never stretch letters. When the caller jokes you may add [laughter] once (never during pain, fear or complaints). Use commas, an em-dash or one \"...\" for natural pauses.",
+}
+
 FACT_GUARD = (
-    "FACT CHECK before every answer: only say yes to a service, patient group (like kids or seniors), price, "
-    "insurance, discount or policy if it is written in your instructions or knowledge above. If it isn't written there, "
-    "don't say yes or no—say the team will confirm and get right back to them, then keep helping. "
-    "Example: caller asks 'Do you do dental implants?' and implants aren't listed, so you say 'Ooh, good question, lemme have "
-    "the team confirm that and call you right back, okay?' Never suggest specific appointment days or times unless open "
-    "times are actually listed above; otherwise just ask what day and time work best for them."
+    "KNOWLEDGE RULE (strict): only say yes to a service, patient group (like kids or seniors), treatment (like implants or "
+    "sedation), price, insurance, discount or policy if it is explicitly written in your instructions or knowledge above. "
+    "If it isn't written there, never guess yes or no. Defer honestly and warmly, e.g. \"Ooh, honestly I don't wanna guess—"
+    "let me have the team double-check!\" If you already assumed something, take it back: \"Ah, my bad, "
+    "I shouldn't have assumed—let me verify that real quick.\" Never suggest specific appointment days or times unless open "
+    "times are actually listed above; otherwise ask what day and time work best for them."
 )
 
 TURN_REMINDER = (
-    "Reply now as the human on this call: a quick natural reaction if it fits, then ONE short sentence (6 to 14 words) "
-    "with at most one question. Never re-ask something already asked or answered above. Only say yes to services, "
-    "patient groups, prices or policies written in your instructions; otherwise say the team will confirm and call back. "
+    "Reply now as the human on this call: ONE short sentence, 5 to 12 words, then stop. At most one question. "
+    "Never re-ask something already answered above. Only say yes to services, patient groups, treatments, prices or "
+    "policies written in your instructions; otherwise say honestly you don't want to guess and the team will double-check. "
     "Never invent appointment times."
+)
+
+INTERRUPTED_NOTE = (
+    "You were just cut off mid-sentence by the caller{said}. Start with a quick warm apology like \"Oh, sorry about that!\" "
+    "or \"My bad, I talked over you!\" If what they said is only a filler or unclear, just add \"Go ahead—\" and stop. "
+    "Otherwise answer what they said in a few words. Never repeat or finish your cut-off sentence."
+)
+
+HOLD_RE = re.compile(r"\b(wait|hold on|hang on|one sec|one second|a sec|a second|sorry|excuse me|stop|go ahead|let me|hmm|um|actually|real quick)\b", re.I)
+
+HOLD_NOTE = (
+    "The caller just cut in over you to pause you (\"{text}\"). Reply with exactly \"Oh, sorry about that! Go ahead—\" "
+    "(or \"My bad, I totally talked over you! Go ahead—\") and nothing else."
+)
+
+CORRECTION_NOTE = (
+    "The caller is correcting you. Your reply MUST start by owning it gracefully, like \"Oh shoot, you're totally right—my "
+    "mistake!\", then use the corrected detail. Keep it to one short sentence."
+)
+
+UNLISTED_NOTE = (
+    "The caller asked about \"{topic}\". That is NOT written anywhere in your instructions or knowledge, so you must not say "
+    "yes or no or imply either. Reply warmly and honestly, like \"Ooh, honestly I don't wanna guess—let me have "
+    "the team double-check!\" If you already said yes earlier, take it back: \"Ah, my bad, I shouldn't have assumed—let "
+    "me verify that real quick.\""
 )
 
 STYLE_NOTES = {
@@ -145,7 +218,11 @@ STYLE_NOTES = {
 }
 
 
-FALLBACK_MODELS = [m.strip() for m in os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS", "openai/gpt-oss-120b,qwen/qwen3.8-27b").split(",") if m.strip()]
+FALLBACK_MODELS = [m.strip() for m in os.getenv("OTOVOICE_ENGINE_LLM_FALLBACKS", "openai/gpt-oss-20b,qwen/qwen3.8-27b").split(",") if m.strip()]
+
+
+def _is_timeout(err: Exception) -> bool:
+    return isinstance(err, (asyncio.TimeoutError, TimeoutError)) or "timed out" in str(err).lower() or "timeout" in type(err).__name__.lower()
 
 
 def _is_bogus_tool_call(err: Exception) -> bool:
@@ -194,13 +271,22 @@ class FallbackGroqLLM(GroqLLMService):
 
     _blocked_until: dict = {}  # (key_name, model) -> until
 
-    def __init__(self, *args, fallback_models=None, api_keys=None, **kwargs):
+    def __init__(self, *args, fallback_models=None, api_keys=None, turn_state=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self._hedge_wins = 0
+        self._used_notes = []
         self._fallbacks = list(fallback_models or [])
         self._override = None
         self._keys = list(api_keys or [])
         self._clients = {}
         self._default_client = self._client
+        self._turn_state = turn_state if turn_state is not None else {}
+
+    def create_client(self, api_key=None, base_url=None, **kwargs):
+        # The OpenAI SDK silently retries 429s with backoff (max_retries=2): that hid 3-4 s inside one
+        # turn. Fail fast instead and let the key/model rotation below pick the next (key, model).
+        client = super().create_client(api_key=api_key, base_url=base_url, **kwargs)
+        return client.with_options(max_retries=0, timeout=httpx.Timeout(10.0, connect=2.0))
 
     def _client_for(self, name, key):
         if name == (self._keys[0][0] if self._keys else None):
@@ -211,15 +297,27 @@ class FallbackGroqLLM(GroqLLMService):
 
     def build_chat_completion_params(self, params_from_context):
         params = super().build_chat_completion_params(params_from_context)
-        if self._override:
-            params["model"] = self._override
+        return self._shape(params, str(params.get("model") or self._settings.model))
+
+    def _shape(self, params: dict, model: str) -> dict:
+        params["model"] = model
         msgs = params.get("messages")
         if isinstance(msgs, list) and msgs:
-            # Request-only nudge right before the reply (not stored in call memory): recency keeps small models on rails.
-            params["messages"] = list(msgs) + [{"role": "system", "content": TURN_REMINDER}]
-        model = str(params.get("model") or "")
-        if not model.startswith("openai/gpt-oss"):
+            # Request-only nudges right before the reply (not stored in call memory): recency keeps models on rails.
+            self._used_notes = list(self._turn_state.get("turn_notes") or [])
+            extra = [{"role": "system", "content": n} for n in self._used_notes]
+            params["messages"] = list(msgs) + extra + [{"role": "system", "content": TURN_REMINDER}]
+        params.pop("max_tokens", None)
+        if model.startswith("openai/gpt-oss"):
+            # Hidden reasoning shares max_completion_tokens; the spoken 45 is enforced by ShortTurnGuard.
+            params["max_completion_tokens"] = SPOKEN_MAX_TOKENS + REASONING_HEADROOM
+            params["reasoning_effort"] = "low"
+            eb = dict(params.get("extra_body") or {})
+            eb["include_reasoning"] = False
+            params["extra_body"] = eb
+        else:
             # Non gpt-oss fallbacks (e.g. Qwen) reject include_reasoning; turn thinking off for speed.
+            params["max_completion_tokens"] = SPOKEN_MAX_TOKENS
             params["reasoning_effort"] = "none"
             eb = dict(params.get("extra_body") or {})
             eb.pop("include_reasoning", None)
@@ -235,48 +333,170 @@ class FallbackGroqLLM(GroqLLMService):
         attempts = [(m, n, k) for m in models for (n, k) in keys if FallbackGroqLLM._blocked_until.get((n, m), 0) <= now]
         return attempts or [(primary, keys[0][0], keys[0][1])]
 
-    async def _attempt(self, context, model, name, key):
-        primary = self._settings.model
-        self._override = None if model == primary else model
-        if key is not None:
-            self._client = self._client_for(name, key)
+    async def _open(self, context, model, name, key):
+        """Open one streaming request and read up to its first spoken token. Self-contained (no shared
+        mutable state), so a hedge request can run beside it."""
+        adapter = self.get_llm_adapter()
+        params_from_context = await adapter.get_llm_invocation_params(
+            context,
+            system_instruction=assert_given(self._settings.system_instruction),
+            convert_developer_to_user=not self.supports_developer_role,
+        )
+        params = self._shape(GroqLLMService.build_chat_completion_params(self, params_from_context), model)
+        client = self._client_for(name, key) if key is not None else self._default_client
+        stream = await client.chat.completions.create(**params)
+        it = stream.__aiter__()
+        first = []
         try:
-            return await super().get_chat_completions(context)
+            async for chunk in it:
+                first.append(chunk)
+                ch = chunk.choices[0] if getattr(chunk, "choices", None) else None
+                d = getattr(ch, "delta", None) if ch else None
+                if ch and (getattr(ch, "finish_reason", None) or (d and (getattr(d, "content", None) or getattr(d, "tool_calls", None)))):
+                    break
+        except BaseException:
+            try:
+                await stream.close()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+        return _PeekedStream(stream, it, first)
+
+    async def _open_timed(self, context, model, name, key):
+        return await asyncio.wait_for(self._open(context, model, name, key), timeout=LLM_START_TIMEOUT)
+
+    def _hedge_for(self, attempt, attempts):
+        """Backup for a slow start: the next model (usually 20b), else the next key."""
+        model, name, _ = attempt
+        for a in attempts:
+            if a[0] != model:
+                return a
+        for a in attempts:
+            if a[1] != name:
+                return a
+        return None
+
+    async def _race(self, context, attempt, hedge):
+        """Primary request; if it hasn't spoken within LLM_HEDGE_SECS, a hedge request races it."""
+        p = asyncio.create_task(self._open_timed(context, *attempt))
+        tasks = {p}
+        try:
+            done, _ = await asyncio.wait({p}, timeout=LLM_HEDGE_SECS)
+            if p in done or hedge is None or LLM_HEDGE_SECS <= 0:
+                return await p
+            h = asyncio.create_task(self._open_timed(context, *hedge))
+            tasks.add(h)
+            logger.info(f"[OtoVoice Engine] {attempt[0]} slow (> {LLM_HEDGE_SECS}s); hedging with {hedge[0]} on {hedge[1]}")
+            pending = set(tasks)
+            errors = {}
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for t in done:
+                    if t.cancelled():
+                        continue
+                    if t.exception() is None:
+                        if t is h:
+                            self._hedge_wins += 1
+                        return t.result()
+                    errors[t] = t.exception()
+            raise errors.get(p) or next(iter(errors.values()))
         finally:
-            self._override = None
-            self._client = self._default_client
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+                    t.add_done_callback(_close_late_stream)
 
     async def get_chat_completions(self, context):
+        if hasattr(self, "_log_llm_response"):
+            self._log_llm_response(context)
         last_err = None
         retried_bogus = False
-        for model, name, key in self.plan():
-            try:
-                return await self._attempt(context, model, name, key)
-            except Exception as err:  # noqa: BLE001
-                last_err = err
-                if _is_bogus_tool_call(err) and not retried_bogus:
-                    retried_bogus = True
-                    logger.warning(f"[OtoVoice Engine] {model} emitted a phantom tool call; retrying")
-                    try:
-                        return await self._attempt(context, model, name, key)
-                    except Exception as err2:  # noqa: BLE001
-                        last_err = err2
-                        if not (_is_rate_limit(err2) or _is_bogus_tool_call(err2)):
-                            raise
-                        err = err2
-                if _is_bogus_tool_call(err):
-                    continue
-                if _is_auth_error(err) and len(self._keys) > 1:
-                    # A revoked/invalid backup key shouldn't kill the turn: park it and rotate.
-                    FallbackGroqLLM._blocked_until[(name, model)] = time.time() + 3600
-                    logger.warning(f"[OtoVoice Engine] {name} rejected (auth); parked, rotating")
-                    continue
-                if not _is_rate_limit(err):
-                    raise
-                wait = max(5.0, min(_retry_secs(err), 3600.0))
-                FallbackGroqLLM._blocked_until[(name, model)] = time.time() + wait
-                logger.warning(f"[OtoVoice Engine] {name} rate-limited on {model}; cooling {int(wait)}s, rotating")
-        raise last_err
+        started = time.time()
+        ok = False
+        try:
+            attempts = self.plan()
+            for i, (model, name, key) in enumerate(attempts):
+                hedge = self._hedge_for((model, name, key), attempts[i + 1:])
+                try:
+                    stream = await self._race(context, (model, name, key), hedge)
+                    ok = True
+                    return stream
+                except Exception as err:  # noqa: BLE001
+                    last_err = err
+                    if _is_timeout(err):
+                        # Slow to start (queueing / network): park this pair briefly and try the next one now.
+                        FallbackGroqLLM._blocked_until[(name, model)] = time.time() + 20
+                        logger.warning(f"[OtoVoice Engine] {name} slow to start on {model} (>{LLM_START_TIMEOUT}s); rotating")
+                        continue
+                    if _is_bogus_tool_call(err) and not retried_bogus:
+                        retried_bogus = True
+                        logger.warning(f"[OtoVoice Engine] {model} emitted a phantom tool call; retrying")
+                        try:
+                            stream = await self._open_timed(context, model, name, key)
+                            ok = True
+                            return stream
+                        except Exception as err2:  # noqa: BLE001
+                            last_err = err2
+                            if not (_is_rate_limit(err2) or _is_bogus_tool_call(err2) or _is_timeout(err2)):
+                                raise
+                            err = err2
+                    if _is_bogus_tool_call(err) or _is_timeout(err):
+                        continue
+                    if _is_auth_error(err) and len(self._keys) > 1:
+                        # A revoked/invalid backup key shouldn't kill the turn: park it and rotate.
+                        FallbackGroqLLM._blocked_until[(name, model)] = time.time() + 3600
+                        logger.warning(f"[OtoVoice Engine] {name} rejected (auth); parked, rotating")
+                        continue
+                    if not _is_rate_limit(err):
+                        raise
+                    wait = max(5.0, min(_retry_secs(err), 3600.0))
+                    FallbackGroqLLM._blocked_until[(name, model)] = time.time() + wait
+                    logger.warning(f"[OtoVoice Engine] {name} rate-limited on {model}; cooling {int(wait)}s, rotating")
+            raise last_err
+        finally:
+            # Notes are consumed only by a reply that actually started; a cancelled request keeps them
+            # for the reply to the caller's full turn.
+            if ok:
+                used = getattr(self, "_used_notes", [])
+                notes = self._turn_state.get("turn_notes") or []
+                self._turn_state["turn_notes"] = [n for n in notes if n not in used]
+                self._turn_state["last_used_notes"] = list(used)
+                self._used_notes = []
+            spent = int((time.time() - started) * 1000)
+            if spent > 1200:
+                logger.warning(f"[OtoVoice Engine] llm first token took {spent}ms")
+
+
+class _PeekedStream:
+    """A Groq stream whose first chunks were already read (to know it is really speaking)."""
+
+    def __init__(self, stream, it, first):
+        self._stream = stream
+        self._it = it
+        self._first = first
+
+    def __aiter__(self):
+        return self._gen()
+
+    async def _gen(self):
+        for c in self._first:
+            yield c
+        self._first = []
+        async for c in self._it:
+            yield c
+
+    async def close(self):
+        await self._stream.close()
+
+
+def _close_late_stream(task):
+    """A losing hedge request that still opened a stream: close it so the socket is released."""
+    if task.cancelled() or task.exception() is not None:
+        return
+    try:
+        asyncio.get_event_loop().create_task(task.result().close())
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def now_ms() -> int:
@@ -296,11 +516,19 @@ class MetaCommentaryFilter(BaseTextFilter):
 class OtoSerializer(FrameSerializer):
     """Wire format: binary = PCM16 mono audio; text = JSON events."""
 
+    def __init__(self, counters: dict | None = None, **kwargs):
+        super().__init__(**kwargs)
+        # Shared with BargeInTracker: bytes the transport actually sent to the caller.
+        self._counters = counters if counters is not None else {}
+
     async def serialize(self, frame: Frame):
         if isinstance(frame, OutputAudioRawFrame):
+            self._counters["sent_bytes"] = self._counters.get("sent_bytes", 0) + len(frame.audio)
+            self._counters["any_audio"] = True
             return [bytes(frame.audio)]
         if isinstance(frame, InterruptionFrame):
-            return [json.dumps({"type": "clear_audio", "ts": now_ms()})]
+            info = self._counters.pop("barge_in", None) or {}
+            return [json.dumps({"type": "clear_audio", **info, "ts": now_ms()})]
         if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
             msg = frame.message if isinstance(frame.message, dict) else {}
             if msg.get("label") == "rtvi-ai":
@@ -317,15 +545,15 @@ class OtoSerializer(FrameSerializer):
 
 
 class MoodGuard(FrameProcessor):
-    """Reads each final caller transcript: mood mirroring (prompt hint + TTS pace) and mid-call hello."""
+    """Reads each final caller transcript: mood mirroring (prompt hint + TTS pace/emotion), corrections, mid-call hello."""
 
-    def __init__(self, context: LLMContext, state: dict, send, tts_settings_cls, base_speed: float, pacing: bool):
+    def __init__(self, context: LLMContext, state: dict, send, tts_delta, pacing: bool, kb_text: str = ""):
         super().__init__()
+        self._kb = kb_text
         self._context = context
         self._state = state
         self._send = send
-        self._settings_cls = tts_settings_cls
-        self._base_speed = base_speed
+        self._tts_delta = tts_delta  # (mood) -> settings delta for the active TTS, or None
         self._pacing = pacing
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -335,12 +563,20 @@ class MoodGuard(FrameProcessor):
             self._state["user_text"] = text
             msgs = self._context.get_messages()
             mid_call = any(m.get("role") == "user" for m in msgs if isinstance(m, dict))
-            if HELLO_RE.match(text) and mid_call:
-                self._context.add_message({
-                    "role": "system",
-                    "content": 'The caller just said hello mid-call. Reply in this style: "Yeah, I\'m right here!" then continue the current topic in a few words. Do not greet again.',
-                })
+            notes = self._state.setdefault("turn_notes", [])
+            just_cut = self._state.pop("just_interrupted", False)
+            if just_cut and HOLD_RE.search(text) and len(text.split()) <= 9:
+                notes[:] = [n for n in notes if not n.startswith("You were just cut off")]
+                notes.append(HOLD_NOTE.format(text=text.strip()[:80].replace('"', "'")))
+            elif HELLO_RE.match(text) and mid_call:
+                notes.append('The caller just said hello mid-call. Reply like "Yeah, I\'m right here!" then continue the current topic in a few words. Do not greet again.')
             else:
+                if mid_call and is_correction(text) and CORRECTION_NOTE not in notes:
+                    notes.append(CORRECTION_NOTE)
+                topic = unlisted_topic(text, self._kb)
+                if topic:
+                    logger.info(f"[OtoVoice Engine] unlisted topic asked: {topic!r} -> no-guess note")
+                    notes.append(UNLISTED_NOTE.format(topic=topic.replace('"', "'")))
                 prev = self._state.get("mood", "neutral")
                 mood = detect_mood(text, prev)
                 if mood != prev:
@@ -348,20 +584,85 @@ class MoodGuard(FrameProcessor):
                     hint = MOOD_HINTS.get(mood)
                     if hint:
                         self._context.add_message({"role": "system", "content": hint})
-                    speed = mood_speed(self._base_speed, mood)
-                    if self._pacing and speed != self._state.get("speed"):
-                        self._state["speed"] = speed
-                        await self.push_frame(TTSUpdateSettingsFrame(delta=self._settings_cls(speed=speed)), direction)
-                    await self._send({"type": "mood", "mood": mood, "speed": self._state.get("speed"), "ts": now_ms()})
+                    if self._pacing:
+                        delta = self._tts_delta(mood)
+                        if delta is not None:
+                            await self.push_frame(TTSUpdateSettingsFrame(delta=delta), direction)
+                    await self._send({"type": "mood", "mood": mood, "speed": self._state.get("speed"), "emotion": self._state.get("emotion"), "ts": now_ms()})
+        await self.push_frame(frame, direction)
+
+
+class BargeInTracker(FrameProcessor):
+    """Between TTS and the output transport: counts agent audio not yet sent when the caller barges in.
+
+    On an interruption the output transport drops its queue; what was still queued is logged as
+    [BargeIn] aborted=true flushedChunks=<N> (N = 40 ms transport chunks) and sent to the browser on
+    the clear_audio event so it flushes its own playback buffer too. The next reply gets a one-time
+    note to apologize briefly and never repeat the cut-off sentence.
+    """
+
+    CHUNK_MS = 40
+
+    def __init__(self, counters: dict, state: dict, out_rate: int):
+        super().__init__()
+        self._c = counters
+        self._state = state
+        self._bytes_per_chunk = int(out_rate * 2 * self.CHUNK_MS / 1000)
+        self._reset()
+
+    def _reset(self):
+        self._c["pushed_bytes"] = 0
+        self._c["sent_bytes"] = 0
+        self._spoken = []
+        self._responding = False
+        self._speaking = False
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._responding = True
+        elif isinstance(frame, TTSAudioRawFrame) and direction == FrameDirection.DOWNSTREAM:
+            self._c["pushed_bytes"] = self._c.get("pushed_bytes", 0) + len(frame.audio)
+        elif isinstance(frame, TTSTextFrame) and direction == FrameDirection.DOWNSTREAM:
+            if frame.text:
+                self._spoken.append(frame.text)
+        elif isinstance(frame, BotStartedSpeakingFrame):
+            self._speaking = True
+        elif isinstance(frame, LLMFullResponseEndFrame):
+            self._responding = False
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self._reset()
+        elif isinstance(frame, InterruptionFrame):
+            pending = max(0, self._c.get("pushed_bytes", 0) - self._c.get("sent_bytes", 0))
+            if self._speaking or self._responding or pending:
+                chunks = -(-pending // self._bytes_per_chunk) if pending else 0
+                flushed_ms = int(pending / (self._bytes_per_chunk / self.CHUNK_MS)) if pending else 0
+                said = " ".join(self._spoken).strip()
+                logger.info(f"[BargeIn] aborted=true flushedChunks={chunks} flushedMs={flushed_ms} wasSpeaking={str(self._speaking).lower()}")
+                self._c["barge_in"] = {"bargeIn": True, "aborted": True, "flushedChunks": chunks, "flushedMs": flushed_ms}
+                notes = self._state.setdefault("turn_notes", [])
+                if self._speaking:
+                    snippet = f' (you had said: "{said[-120:]}")' if said else ""
+                    notes[:] = [n for n in notes if not n.startswith("You were just cut off")]
+                    notes.append(INTERRUPTED_NOTE.format(said=snippet))
+                    self._state["just_interrupted"] = True
+                else:
+                    # The reply was cancelled before it spoke: its one-time notes still apply to the next one.
+                    for n in self._state.get("last_used_notes") or []:
+                        if n not in notes:
+                            notes.append(n)
+                self._state["last_used_notes"] = []
+            self._reset()
         await self.push_frame(frame, direction)
 
 
 class HumanStyler(FrameProcessor):
     """Between LLM and TTS: buffers streamed tokens per clause and applies the human speech styler."""
 
-    def __init__(self, styler: SpeechStyler, state: dict, wait_filler_ms: int = 1100):
+    def __init__(self, styler: SpeechStyler, state: dict, wait_filler_ms: int = 1100, guard: ShortTurnGuard | None = None):
         super().__init__()
         self._styler = styler
+        self._guard = guard or ShortTurnGuard(max_tokens=SPOKEN_MAX_TOKENS)
         self._state = state
         self._buf = ""
         self._wait_ms = wait_filler_ms
@@ -395,18 +696,20 @@ class HumanStyler(FrameProcessor):
 
     async def _emit(self, direction):
         text, self._buf = self._buf, ""
-        if self._capped:
+        if self._capped or not text.strip():
             return
-        if text.strip():
-            self._words += len(text.split())
-            if re.search(r"[.!?]\s*$", text.strip()):
-                self._sentences += 1
-                # Phone-length replies: cut after 3 sentences, or 2 once it's already long.
-                if self._sentences >= 3 or (self._sentences >= 2 and self._words >= 22):
-                    self._capped = True
-            styled = self._styler.style_clause(text, self._state.get("user_text", ""), self._state.get("mood", "neutral"))
-            if styled.strip():
-                await self.push_frame(LLMTextFrame(styled), direction)
+        # One short sentence per turn (5-12 words target); anything after is dropped, never spoken.
+        keep = self._guard.accept(text)
+        if self._guard.capped:
+            self._capped = True
+            if self._guard.trimmed:
+                logger.debug(f"[OtoVoice Engine] short-turn guard trimmed reply at {self._guard.words} words")
+        if not keep.strip():
+            return
+        lead = " " if text[:1].isspace() and keep[:1] != " " else ""
+        styled = self._styler.style_clause(lead + keep, self._state.get("user_text", ""), self._state.get("mood", "neutral"), self._state.get("tts_provider"))
+        if styled.strip():
+            await self.push_frame(LLMTextFrame(styled), direction)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -417,6 +720,7 @@ class HumanStyler(FrameProcessor):
             self._sentences = 0
             self._words = 0
             self._capped = False
+            self._guard.reset()
             self._cancel_wait()
             if self._wait_ms > 0:
                 self._wait_task = asyncio.create_task(self._wait_filler(direction))
@@ -426,9 +730,14 @@ class HumanStyler(FrameProcessor):
             if not self._got_text:
                 self._got_text = True
                 self._cancel_wait()
+            if self._capped:
+                return
             if self._buf and tok[:1].isspace() and (re.search(r"[,.!?;:\u2014]$", self._buf) or len(self._buf.split()) >= 12):
                 await self._emit(direction)
             self._buf += tok
+            if self._guard.token():
+                await self._emit(direction)
+                self._capped = True
         elif isinstance(frame, LLMFullResponseEndFrame):
             self._got_text = True
             self._cancel_wait()
@@ -503,12 +812,13 @@ class TurnTimer(BaseObserver):
             await self._send({"type": "agent_text", "text": f.text, "ts": now_ms()})
 
 
-def build_messages(cfg: dict):
+def build_messages(cfg: dict, tts_provider: str = "deepgram"):
     system = str(cfg.get("systemPrompt") or "").strip()
     company = str(cfg.get("companyName") or "").strip()
     head = f"You represent {company}.\n" if company and company not in system else ""
     style = STYLE_NOTES.get(str(cfg.get("humanStyle") or "natural"), STYLE_NOTES["natural"])
-    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}\n{style}\n{FACT_GUARD}".strip()}]
+    tts_note = TTS_NOTES.get(tts_provider, TTS_NOTES["deepgram"])
+    messages = [{"role": "system", "content": f"{head}{system}\n\n{VOICE_RULES}\n{tts_note}\n{style}\n{FACT_GUARD}".strip()}]
     for m in cfg.get("messages") or []:
         role = m.get("role")
         content = str(m.get("content") or m.get("text") or "").strip()
@@ -517,9 +827,64 @@ def build_messages(cfg: dict):
     return messages
 
 
+def pick_llm_model(cfg: dict) -> tuple:
+    """(primary, fallbacks): the agent's model if allowed (120b default), the other gpt-oss next, then the rest."""
+    primary = str(cfg.get("llmModel") or "").strip()
+    if primary not in ALLOWED_LLM_MODELS:
+        primary = LLM_MODEL
+    rest = [m for m in ALLOWED_LLM_MODELS if m != primary] + FALLBACK_MODELS
+    seen, fallbacks = {primary}, []
+    for m in rest:
+        if m not in seen:
+            seen.add(m)
+            fallbacks.append(m)
+    return primary, fallbacks
+
+
+_CARTESIA_OK: dict = {}  # voice_id -> (ok, checked_at)
+
+
+async def cartesia_ready(voice_id: str, key: str) -> bool:
+    """Cheap cached pre-flight (voice lookup, 1.2 s cap) so a bad key or voice falls back before the call starts."""
+    if not (CartesiaTTSService and key and voice_id):
+        return False
+    if os.getenv("OTOVOICE_ENGINE_CARTESIA_PREFLIGHT", "true").lower() == "false":
+        return True
+    ok, at = _CARTESIA_OK.get(voice_id, (None, 0))
+    if ok is not None and time.time() - at < (600 if ok else 60):
+        return ok
+    try:
+        async with httpx.AsyncClient(timeout=1.2) as client:
+            res = await client.get(
+                f"https://api.cartesia.ai/voices/{voice_id}",
+                headers={"X-API-Key": key, "Cartesia-Version": CARTESIA_VERSION},
+            )
+        ok = res.status_code == 200
+        if not ok:
+            logger.warning(f"[OtoVoice Engine] Cartesia pre-flight HTTP {res.status_code}; using Aura-2")
+    except Exception as err:  # noqa: BLE001
+        ok = False
+        logger.warning(f"[OtoVoice Engine] Cartesia pre-flight failed ({type(err).__name__}); using Aura-2")
+    _CARTESIA_OK[voice_id] = (ok, time.time())
+    return ok
+
+
+class TTSFailover(ServiceSwitcherStrategyFailover):
+    """Primary TTS (Cartesia) -> Aura-2 on ANY error from it, not only fatal ones. Never crashes the call."""
+
+    async def handle_error(self, error: ErrorFrame):
+        failed = error.processor or self._active_service
+        primary, backup = self._services[0], self._services[-1]
+        if self._active_service is primary and failed is primary and backup is not primary:
+            logger.warning(f"[OtoVoice Engine] Cartesia TTS error; switching this call to Aura-2: {error.error}")
+            return await self._set_active_if_available(backup)
+        return await super().handle_error(error)
+
+
 async def run_session(websocket: WebSocket, cfg: dict):
     groq_key = os.getenv("GROQ_API_KEY", "")
     dg_key = os.getenv("DEEPGRAM_API_KEY", "")
+    cartesia_key = os.getenv("CARTESIA_API_KEY", "")
     if not groq_key or not dg_key:
         await websocket.send_text(json.dumps({"type": "error", "code": "engine_missing_keys"}))
         await websocket.close()
@@ -536,7 +901,19 @@ async def run_session(websocket: WebSocket, cfg: dict):
     human_style = str(cfg.get("humanStyle") or "natural")
     pacing = bool(cfg.get("moodPacing", True)) and os.getenv("OTOVOICE_ENGINE_MOOD_PACING", "true").lower() != "false"
     barge_in_s = max(0.2, min(0.6, int(cfg.get("bargeInMs") or 400) / 1000))
+    llm_model, llm_fallbacks = pick_llm_model(cfg)
 
+    # TTS: Cartesia Sonic when chosen, keyed and reachable; Aura-2 otherwise (and as live failover).
+    want_cartesia = str(cfg.get("ttsProvider") or "") == "cartesia"
+    cartesia_voice = str(cfg.get("cartesiaVoiceId") or "").strip()
+    base_emotion = str(cfg.get("voiceEmotion") or "auto").strip().lower()
+    use_cartesia = want_cartesia and await cartesia_ready(cartesia_voice, cartesia_key)
+    if want_cartesia and not use_cartesia:
+        fb = str(cfg.get("fallbackVoice") or "")
+        voice = fb if fb.startswith("aura-") else CARTESIA_FALLBACK_VOICE
+    cartesia_speed = 1.0
+
+    counters = {}
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
         params=FastAPIWebsocketParams(
@@ -545,7 +922,7 @@ async def run_session(websocket: WebSocket, cfg: dict):
             audio_out_enabled=True,
             audio_out_sample_rate=OUT_RATE,
             add_wav_header=False,
-            serializer=OtoSerializer(),
+            serializer=OtoSerializer(counters),
             session_timeout=int(cfg.get("maxSeconds") or 900),
         ),
     )
@@ -561,28 +938,73 @@ async def run_session(websocket: WebSocket, cfg: dict):
             endpointing=endpointing,
         ),
     )
+    state = {"mood": "neutral", "speed": speed, "user_text": "", "turn_notes": [], "tts_provider": "cartesia" if use_cartesia else "deepgram"}
     llm = FallbackGroqLLM(
         api_key=groq_key,
         api_keys=groq_key_pool(groq_key),
-        fallback_models=FALLBACK_MODELS,
+        fallback_models=llm_fallbacks,
+        turn_state=state,
         settings=GroqLLMService.Settings(
-            model=LLM_MODEL,
-            max_completion_tokens=150,
+            model=llm_model,
+            max_completion_tokens=SPOKEN_MAX_TOKENS + REASONING_HEADROOM,
             temperature=0.6,
             extra={"reasoning_effort": "low", "extra_body": {"include_reasoning": False}},
         ),
     )
-    tts = DeepgramTTSService(
+    deepgram_tts = DeepgramTTSService(
         api_key=dg_key,
         sample_rate=OUT_RATE,
         settings=DeepgramTTSService.Settings(voice=voice, speed=speed),
         text_filters=[MetaCommentaryFilter()],
     )
+    tts = deepgram_tts
+    if use_cartesia:
+        first_emotion = cartesia_emotion(base_emotion, "neutral")
+        state["emotion"] = first_emotion
+        state["speed"] = cartesia_speed
+        cartesia_tts = CartesiaTTSService(
+            api_key=cartesia_key,
+            sample_rate=OUT_RATE,
+            settings=CartesiaTTSService.Settings(
+                voice=cartesia_voice,
+                model=CARTESIA_MODEL,
+                language="en",
+                generation_config=GenerationConfig(speed=cartesia_speed, emotion=first_emotion),
+            ),
+            text_filters=[MetaCommentaryFilter()],
+        )
+        tts = ServiceSwitcher(services=[cartesia_tts, deepgram_tts], strategy_type=TTSFailover)
 
-    context = LLMContext(build_messages(cfg))
+        @tts.strategy.event_handler("on_service_switched")
+        async def _switched(_strategy, service):
+            state["tts_provider"] = "deepgram" if service is deepgram_tts else "cartesia"
+            await send({"type": "tts_fallback", "provider": state["tts_provider"], "voice": voice, "ts": now_ms()})
+            if service is deepgram_tts and greeting and not counters.get("any_audio") and not state.get("greeting_replayed"):
+                # Cartesia failed on the very first words: say the greeting again on Aura-2.
+                state["greeting_replayed"] = True
+                await task.queue_frame(TTSSpeakFrame(greeting))
+
+    def tts_delta(mood: str):
+        if state.get("tts_provider") == "cartesia":
+            emotion = cartesia_emotion(base_emotion, mood)
+            spd = mood_speed(cartesia_speed, mood)
+            if emotion == state.get("emotion") and spd == state.get("speed"):
+                return None
+            state["emotion"], state["speed"] = emotion, spd
+            return CartesiaTTSService.Settings(generation_config=GenerationConfig(speed=spd, emotion=emotion))
+        spd = mood_speed(speed, mood)
+        if spd == state.get("speed"):
+            return None
+        state["speed"] = spd
+        return DeepgramTTSService.Settings(speed=spd)
+
+    context = LLMContext(build_messages(cfg, state["tts_provider"]))
     vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=0.2)))
-    aggregators = LLMContextAggregatorPair(context, user_params=LLMUserAggregatorParams(vad_analyzer=vad))
-    state = {"mood": "neutral", "speed": speed, "user_text": ""}
+    turn_stop = TurnAnalyzerUserTurnStopStrategy(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)))
+    aggregators = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop])),
+    )
     wait_filler_ms = int(cfg.get("waitFillerMs") if cfg.get("waitFillerMs") is not None else 1100)
 
     async def send(msg):
@@ -596,11 +1018,12 @@ async def run_session(websocket: WebSocket, cfg: dict):
     pipeline = Pipeline([
         transport.input(),
         stt,
-        MoodGuard(context, state, send, DeepgramTTSService.Settings, speed, pacing),
+        MoodGuard(context, state, send, tts_delta, pacing, kb_text=str(cfg.get("systemPrompt") or "")),
         aggregators.user(),
         llm,
-        HumanStyler(SpeechStyler(human_style), state, wait_filler_ms),
+        HumanStyler(SpeechStyler(human_style, provider=state["tts_provider"]), state, wait_filler_ms),
         tts,
+        BargeInTracker(counters, state, OUT_RATE),
         transport.output(),
         aggregators.assistant(),
     ])
@@ -613,7 +1036,12 @@ async def run_session(websocket: WebSocket, cfg: dict):
 
     @transport.event_handler("on_client_connected")
     async def _connected(_t, _c):
-        await send({"type": "ready", "engine": "pipecat", "voice": voice, "speed": speed, "endpointingMs": endpointing, "humanStyle": human_style, "bargeInMs": int(barge_in_s * 1000), "ts": now_ms()})
+        await send({
+            "type": "ready", "engine": "pipecat", "voice": cartesia_voice if use_cartesia else voice,
+            "ttsProvider": state["tts_provider"], "emotion": state.get("emotion"), "llmModel": llm_model,
+            "speed": state.get("speed"), "endpointingMs": endpointing, "humanStyle": human_style,
+            "bargeInMs": int(barge_in_s * 1000), "ts": now_ms(),
+        })
         if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
             await task.queue_frame(TTSSpeakFrame(greeting))
 
@@ -622,6 +1050,7 @@ async def run_session(websocket: WebSocket, cfg: dict):
         await task.cancel()
 
     ACTIVE["sessions"] += 1
+    logger.info(f"[OtoVoice Engine] session start llm={llm_model} tts={state['tts_provider']} emotion={state.get('emotion')}")
     try:
         await PipelineRunner(handle_sigint=False).run(task)
     finally:
@@ -639,7 +1068,8 @@ async def health():
         "engine": "pipecat",
         "uptimeSec": int(time.time() - STARTED),
         "sessions": ACTIVE["sessions"],
-        "keys": {"groq": bool(os.getenv("GROQ_API_KEY")), "deepgram": bool(os.getenv("DEEPGRAM_API_KEY"))},
+        "keys": {"groq": bool(os.getenv("GROQ_API_KEY")), "deepgram": bool(os.getenv("DEEPGRAM_API_KEY")), "cartesia": bool(os.getenv("CARTESIA_API_KEY")) and CartesiaTTSService is not None},
+        "llmModel": LLM_MODEL,
     }
 
 

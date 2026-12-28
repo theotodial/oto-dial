@@ -24,7 +24,7 @@ import {
   sumBilledMinutes,
 } from '../services/otovoice/providers/index.js';
 import { OTOVOICE_TOOLS, executeTool } from '../services/otovoice/tools/registry.js';
-import { getVoiceCatalog, isKnownVoice, synthesizeStream, mapVoiceToDeepgram } from '../services/otovoice/providers/tts/index.js';
+import { getVoiceCatalog, isKnownVoice, synthesizeStream, mapVoiceToDeepgram, CARTESIA_EMOTION_OPTIONS, cartesiaEnabled } from '../services/otovoice/providers/tts/index.js';
 import PhoneNumber from '../models/PhoneNumber.js';
 import OtoVoiceKbSuggestion from '../models/otovoice/OtoVoiceKbSuggestion.js';
 
@@ -128,6 +128,14 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     data.humanStyle = body.humanStyle;
   }
   if (body.selfLearning !== undefined) data.selfLearning = { enabled: Boolean(body.selfLearning?.enabled) };
+  if (body.llmModel !== undefined) {
+    if (!['openai/gpt-oss-120b', 'openai/gpt-oss-20b'].includes(body.llmModel)) return { error: 'Invalid live model' };
+    data.llmModel = body.llmModel;
+  }
+  if (body.voiceEmotion !== undefined) {
+    if (!CARTESIA_EMOTION_OPTIONS.some((o) => o.value === body.voiceEmotion)) return { error: 'Invalid voice emotion' };
+    data.voiceEmotion = body.voiceEmotion;
+  }
 
   for (const f of scalarFields) {
     if (body[f] !== undefined) data[f] = body[f];
@@ -473,6 +481,8 @@ router.get('/integrations', asyncHandler(async (req, res) => {
     hasGroqEnv: !!process.env.GROQ_API_KEY,
     hasNvidiaEnv: !!process.env.NVIDIA_NIM_API_KEY,
     hasEncryptionKey: !!process.env.OTOVOICE_ENCRYPTION_KEY,
+    hasCartesiaEnv: cartesiaEnabled(),
+    cartesiaEmotions: cartesiaEnabled() ? CARTESIA_EMOTION_OPTIONS : [],
   });
 }));
 
@@ -519,7 +529,7 @@ router.put('/integrations', asyncHandler(async (req, res) => {
   const integration = Object.keys(update).length
     ? await OtoVoiceIntegration.findOneAndUpdate({ userId: req.userId }, update, { new: true, upsert: true }).lean()
     : (await OtoVoiceIntegration.findOne({ userId: req.userId }).lean()) || {};
-  res.json(publicIntegration(integration));
+  res.json({ ...publicIntegration(integration), hasCartesiaEnv: cartesiaEnabled(), cartesiaEmotions: cartesiaEnabled() ? CARTESIA_EMOTION_OPTIONS : [] });
 }));
 
 router.get('/calls', asyncHandler(async (req, res) => {
@@ -628,7 +638,7 @@ router.put('/wallet/mode', asyncHandler(async (req, res) => {
 }));
 
 router.post('/voices/preview', asyncHandler(async (req, res) => {
-  const { voice, text, rate, pitch, provider } = req.body || {};
+  const { voice, text, rate, pitch, provider, emotion } = req.body || {};
   if (voice !== undefined && voice !== null && voice !== '' && !isKnownVoice(String(voice))) {
     return res.status(400).json({ error: 'Unknown voice' });
   }
@@ -647,6 +657,8 @@ router.post('/voices/preview', asyncHandler(async (req, res) => {
       pitch: pitch ?? 0,
       apiKey,
       encoding: 'mp3',
+      allowCartesia: true,
+      emotion,
     }
   );
   res.json({

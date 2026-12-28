@@ -15,6 +15,9 @@ export function providerStatus(integration = null) {
   if (ttsProvider === "google_chirp3_hd" && !process.env.GOOGLE_TTS_API_KEY && !integration?.providers?.tts?.encryptedApiKey) {
     warnings.push("GOOGLE_TTS_API_KEY is not configured — Chirp 3 HD will fall back to Edge TTS.");
   }
+  if (ttsProvider === "cartesia" && !process.env.CARTESIA_API_KEY) {
+    warnings.push("CARTESIA_API_KEY is not configured — Cartesia Sonic falls back to Deepgram Aura-2.");
+  }
   if (ttsProvider === "kokoro_local") {
     warnings.push("Kokoro is optional. If the local Kokoro service is not running, calls fall back to Edge TTS.");
   }
@@ -48,6 +51,7 @@ function keyVarFor(provider) {
   if (provider === "deepgram_byok" || provider === "deepgram") return "DEEPGRAM_API_KEY";
   if (provider === "elevenlabs_byok") return "ELEVENLABS_API_KEY";
   if (provider === "google_chirp3_hd") return "GOOGLE_TTS_API_KEY";
+  if (provider === "cartesia") return "CARTESIA_API_KEY";
   return null;
 }
 

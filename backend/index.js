@@ -1,5 +1,6 @@
 // Env must load before any route/service reads process.env (see loadEnv.js — dotenv + multi-path .env).
 import "./loadEnv.js";
+import "./src/services/otovoice/utils/installConsoleMask.js";
 import freeswitchInternalRoutes from "./src/routes/freeswitchInternal.js";
 import { startFreeswitchEngine } from "./src/services/freeswitch/fsTelephonyService.js";
 import { isFreeswitchMasterEnabled } from "./src/services/freeswitch/fsSettings.js";

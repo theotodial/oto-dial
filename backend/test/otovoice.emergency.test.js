@@ -86,7 +86,7 @@ describe("OTO Voice emergency conversation fixes", () => {
     assert.match(built.systemPrompt, /Google Calendar live slots/);
     assert.match(built.systemPrompt, /Do not ask the caller for their timezone/);
     assert.match(built.systemPrompt, /Never restart your greeting/);
-    assert.match(built.systemPrompt, /6 to 14 words/);
+    assert.match(built.systemPrompt, /5 to 12 words/);
   });
 
   it("keeps rolling conversation history and treats mid-call hello as a continuation", () => {

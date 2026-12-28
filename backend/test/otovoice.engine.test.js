@@ -42,7 +42,7 @@ describe("OTO Voice streaming engine + prompt leak fixes", () => {
 
   it("live prompt forbids meta talk and sets 6-14 word turns", () => {
     const built = buildSystemPromptForTurn({ agent: { systemPrompt: "You are Sarah.", speechShaping: { enabled: true } } });
-    assert.match(built.systemPrompt, /6 to 14 words/);
+    assert.match(built.systemPrompt, /5 to 12 words/);
     assert.match(built.systemPrompt, /Never mention testing, a test lab, sandbox, simulation/);
     assert.match(built.systemPrompt, /Yeah, I'm right here!/);
   });
@@ -83,7 +83,7 @@ describe("OTO Voice streaming engine + prompt leak fixes", () => {
   it("engine worker is localhost-only, streams Groq with hidden reasoning, and filters meta text", () => {
     const py = read("otovoice-engine/engine.py");
     assert.match(py, /OTOVOICE_ENGINE_HOST", "127\.0\.0\.1"/);
-    assert.match(py, /max_completion_tokens=150/);
+    assert.match(py, /OTOVOICE_ENGINE_MAX_TOKENS", "45"/);
     assert.match(py, /"include_reasoning": False/);
     assert.match(py, /reasoning_effort": "low"/);
     assert.match(py, /MetaCommentaryFilter/);
