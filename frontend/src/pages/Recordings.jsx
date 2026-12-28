@@ -334,8 +334,17 @@ export default function Recordings() {
   };
 
   return (
-    <div className="p-4 lg:p-6 space-y-6 max-w-5xl mx-auto">
-      <h1 className="text-2xl font-semibold text-gray-900 dark:text-white">Recordings</h1>
+    <div className="p-4 pt-16 lg:p-6 space-y-6 max-w-5xl mx-auto">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-gray-900 dark:text-white">Recordings</h1>
+        <button
+          type="button"
+          onClick={() => navigate('/dashboard')}
+          className="text-sm font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
+        >
+          Dashboard
+        </button>
+      </div>
 
       {/* Settings Card */}
       <div className="bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 p-5 lg:p-6 shadow-sm">

@@ -218,9 +218,18 @@ export default function Transcripts() {
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
 
   return (
-    <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="p-4 pt-16 lg:p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <h1 className="text-2xl font-semibold text-gray-900 dark:text-white">Transcripts</h1>
+        <div className="flex items-center gap-4">
+          <h1 className="text-2xl font-semibold text-gray-900 dark:text-white">Transcripts</h1>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className="text-sm font-medium text-indigo-600 dark:text-indigo-300 hover:underline"
+          >
+            Dashboard
+          </button>
+        </div>
         <button
           onClick={handleRefresh}
           disabled={loading}

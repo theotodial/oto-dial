@@ -7,6 +7,7 @@ import API from '../api';
 import { getLocationFromAreaCode } from '../utils/areaCodeMapping';
 import { ADDONS_TEMPORARILY_UNAVAILABLE } from '../utils/catalogAvailability';
 import CatalogUnavailableNotice from '../components/CatalogUnavailableNotice';
+import CallMediaMenuCard from '../components/CallMediaMenuCard';
 
 // Copy notification component
 function CopyNotification({ show, onClose }) {
@@ -89,6 +90,7 @@ function Dashboard() {
   const [addonsDrawerOpen, setAddonsDrawerOpen] = useState(false);
   const isMountedRef = useRef(true);
   const isSmsCampaignPlan = subscription?.smsCampaignPlan === true;
+  const voiceEnabled = user?.features?.voiceEnabled !== false;
 
   useEffect(() => {
     if (!subscriptionHydrated) return;
@@ -402,6 +404,8 @@ function Dashboard() {
         </div>
         )}
       </div>
+
+      {voiceEnabled && <CallMediaMenuCard />}
 
       {activationIssue && (
         <div className="mb-8">
