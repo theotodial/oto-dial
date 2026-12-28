@@ -1,0 +1,66 @@
+import asyncio
+import json
+import unittest
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import phone
+
+
+class _WS:
+    def __init__(self, msgs):
+        self.msgs = list(msgs)
+
+    async def receive_text(self):
+        if not self.msgs:
+            await asyncio.sleep(5)
+        return self.msgs.pop(0)
+
+
+class PhoneTransportTests(unittest.TestCase):
+    def setUp(self):
+        self.app = FastAPI()
+        self.ran = []
+
+        async def fake_run(connection, cfg, meta, transport=None):
+            self.ran.append((connection, cfg, meta, transport))
+
+        phone.register(self.app, fake_run, lambda: False, lambda: True)
+        self.client = TestClient(self.app)
+
+    def test_token_shape(self):
+        self.assertTrue(phone.valid_token("a" * 64))
+        self.assertFalse(phone.valid_token("../../etc"))
+        self.assertFalse(phone.valid_token("A" * 64))
+        self.assertFalse(phone.valid_token("a" * 8))
+
+    def test_prepare_is_loopback_only(self):
+        r = self.client.post("/api/phone/prepare", json={"token": "a" * 64, "config": {"type": "config"}})
+        self.assertEqual(r.status_code, 404)
+
+    def test_stream_from_non_loopback_is_refused(self):
+        with self.assertRaises(Exception):
+            with self.client.websocket_connect("/ws/phone/" + "a" * 64) as ws:
+                ws.receive_text()
+        self.assertEqual(self.ran, [])
+
+    def test_wait_for_start_skips_connected(self):
+        ws = _WS([json.dumps({"event": "connected"}), "not json", json.dumps({"event": "start", "stream_id": "s1", "start": {"call_control_id": "v3:x", "media_format": {"encoding": "PCMU"}}})])
+        start = asyncio.run(phone.wait_for_start(ws, timeout=2))
+        self.assertEqual(start["stream_id"], "s1")
+
+    def test_wait_for_start_times_out(self):
+        self.assertIsNone(asyncio.run(phone.wait_for_start(_WS([]), timeout=0.2)))
+
+    def test_pending_tokens_expire(self):
+        phone.PENDING["b" * 64] = {"cfg": {}, "meta": {}, "exp": 0}
+        phone._prune()
+        self.assertNotIn("b" * 64, phone.PENDING)
+
+    def test_serializer_available(self):
+        self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
+
+
+if __name__ == "__main__":
+    unittest.main()

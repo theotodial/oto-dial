@@ -1,0 +1,125 @@
+"""Real phone calls on the OTO Voice Pipecat pipeline.
+
+Telnyx Call Control dials (or answers) the PSTN leg and opens a bidirectional media stream
+(PCMU 8 kHz over WebSocket). Node authenticates the user, checks the agent, wallet, DNC and caller ID,
+builds the same session config the Test Lab uses, registers it here over loopback with a one-time
+token, and proxies Telnyx's WebSocket to /ws/phone/<token>. The pipeline is the exact Test Lab one
+(Deepgram STT -> Groq LLM -> Cartesia / Aura-2 TTS, barge-in, one-sentence cap); only the transport differs.
+"""
+
+import asyncio
+import json
+import time
+
+from fastapi import HTTPException, Request, WebSocket
+from loguru import logger
+
+try:
+    from pipecat.serializers.telnyx import TelnyxFrameSerializer
+    from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
+    PHONE_IMPORT_ERROR = ""
+except Exception as _err:  # noqa: BLE001
+    TelnyxFrameSerializer = None
+    FastAPIWebsocketTransport = None
+    FastAPIWebsocketParams = None
+    PHONE_IMPORT_ERROR = type(_err).__name__
+
+PENDING: dict = {}
+TOKEN_TTL_S = 180
+PHONE_TASKS: set = set()
+
+
+def _prune(now: float | None = None):
+    now = now or time.time()
+    for k in [k for k, v in PENDING.items() if v["exp"] < now]:
+        PENDING.pop(k, None)
+
+
+def _is_loopback(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    return host in ("127.0.0.1", "::1") and not request.headers.get("x-forwarded-for")
+
+
+def valid_token(token: str) -> bool:
+    return isinstance(token, str) and 32 <= len(token) <= 128 and all(c in "0123456789abcdef" for c in token)
+
+
+async def wait_for_start(websocket: WebSocket, timeout: float = 15.0) -> dict | None:
+    """Telnyx sends 'connected' then 'start' (stream_id, call_control_id, media_format)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            raw = await asyncio.wait_for(websocket.receive_text(), timeout=max(0.1, deadline - time.time()))
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            msg = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            continue
+        if msg.get("event") == "start":
+            return msg
+    return None
+
+
+def register(app, run_session, missing_keys, has_capacity):
+    @app.post("/api/phone/prepare")
+    async def phone_prepare(request: Request):
+        if not _is_loopback(request):
+            raise HTTPException(status_code=404)
+        body = await request.json()
+        token = str(body.get("token") or "")
+        cfg = body.get("config")
+        if not valid_token(token) or not isinstance(cfg, dict) or cfg.get("type") != "config":
+            raise HTTPException(status_code=400, detail="token and config required")
+        if TelnyxFrameSerializer is None:
+            return {"ok": False, "error": "phone_transport_unavailable", "detail": PHONE_IMPORT_ERROR}
+        if missing_keys():
+            return {"ok": False, "error": "engine_missing_keys"}
+        if not has_capacity():
+            return {"ok": False, "error": "engine_busy"}
+        _prune()
+        meta = {k: body.get("meta", {}).get(k) for k in ("sessionId", "callbackUrl", "callbackToken")}
+        meta["greetDelay"] = 0.35
+        PENDING[token] = {"cfg": cfg, "meta": meta, "exp": time.time() + TOKEN_TTL_S}
+        return {"ok": True}
+
+    @app.websocket("/ws/phone/{token}")
+    async def phone_ws(websocket: WebSocket, token: str):
+        host = websocket.client.host if websocket.client else ""
+        if host not in ("127.0.0.1", "::1"):
+            await websocket.close(code=1008)
+            return
+        _prune()
+        entry = PENDING.pop(token, None) if valid_token(token) else None
+        await websocket.accept()
+        if not entry:
+            logger.warning("[OtoVoice Phone] unknown or expired stream token")
+            await websocket.close(code=1008)
+            return
+        start = await wait_for_start(websocket)
+        if not start:
+            logger.warning("[OtoVoice Phone] no Telnyx start event within 15s")
+            await websocket.close(code=1011)
+            return
+        info = start.get("start") or {}
+        fmt = info.get("media_format") or {}
+        enc = str(fmt.get("encoding") or "PCMU").upper()
+        serializer = TelnyxFrameSerializer(
+            stream_id=str(start.get("stream_id") or ""),
+            outbound_encoding=enc,
+            inbound_encoding="PCMU",
+            call_control_id=str(info.get("call_control_id") or ""),
+            params=TelnyxFrameSerializer.InputParams(auto_hang_up=False),
+        )
+        transport = FastAPIWebsocketTransport(
+            websocket=websocket,
+            params=FastAPIWebsocketParams(
+                audio_in_enabled=True,
+                audio_out_enabled=True,
+                add_wav_header=False,
+                serializer=serializer,
+            ),
+        )
+        logger.info(f"[OtoVoice Phone] stream start encoding={enc} session={entry['meta'].get('sessionId', '')}")
+        await run_session(None, entry["cfg"], entry["meta"], transport=transport)
+        logger.info(f"[OtoVoice Phone] stream end session={entry['meta'].get('sessionId', '')}")

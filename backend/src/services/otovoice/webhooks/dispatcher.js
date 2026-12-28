@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { OtoVoiceWebhookDelivery, OtoVoiceIntegration } from "../../../models/otovoice/index.js";
 import { decryptSecret } from "../utils/crypto.js";
+import { assertPublicUrl, checkUrlShape } from "../utils/safeUrl.js";
 
 export function signWebhookPayload(payloadString, secret, timestamp) {
   const hex = crypto
@@ -129,11 +130,25 @@ export async function deliverWebhookWithRetries({
   const maxTries = maxRetriesNum + 1;
   const baseDelay = Number.isFinite(Number(baseDelayMs)) ? Number(baseDelayMs) : 400;
 
+  // SSRF guard: never deliver to loopback/private/metadata targets (checked after DNS for real fetches).
+  let unsafeTarget = false;
+  try {
+    if (fetchImpl === globalThis.fetch) await assertPublicUrl(url);
+    else if (!checkUrlShape(url)) unsafeTarget = true;
+  } catch {
+    unsafeTarget = true;
+  }
+
   for (let attempt = 1; attempt <= maxTries; attempt += 1) {
     attempts = attempt;
+    if (unsafeTarget) {
+      lastError = "unsafe_url";
+      break;
+    }
     try {
       const res = await fetchImpl(url, {
         method: "POST",
+        redirect: "manual",
         headers,
         body: payloadString,
         signal: AbortSignal.timeout(8000),

@@ -128,7 +128,7 @@ test("Pre-call $0.50 wallet gate and 60/60 hangup billing deduction", async () =
   assert.strictEqual(eslCmds.length, 0);
 
   const allowed = await originateTestCall({
-    userId: "u1", agentId: "a1", toNumber: "+15551234567", skipWalletGate: true,
+    userId: "u1", agentId: "a1", toNumber: "+15551234567", callerId: "+18334932923", skipWalletGate: true,
     eslApi: async (cmd) => { eslCmds.push(cmd); return "+OK uuid"; }, models: fakeModels,
   });
   assert.strictEqual(allowed.ok, true);

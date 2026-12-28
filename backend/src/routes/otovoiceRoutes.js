@@ -37,6 +37,20 @@ import { buildSystemPromptForTurn, filterToolsForAgent, evaluateFlowTransition }
 import { getCallerMemory, detectTimezoneFromPhone, updateCallerMemoryAfterCall } from '../services/otovoice/memory/contacts.js';
 import { humanizeForSpeech } from '../services/otovoice/speech/shaping.js';
 import { evaluatePostCallQA } from '../services/otovoice/qa/evaluator.js';
+import { startPhoneCall, hangupPhoneCall, phoneStatus } from '../services/otovoice/phone/telnyxPhone.js';
+import { assertPublicUrl } from '../services/otovoice/utils/safeUrl.js';
+import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
+const stateSecret = () => {
+  const s = process.env.JWT_SECRET;
+  if (!s) throw Object.assign(new Error('Server auth secret is not configured'), { status: 503 });
+  return s;
+};
+const publicUrlOrEmpty = async (v) => {
+  const s = String(v || '').trim();
+  if (!s) return '';
+  await assertPublicUrl(s);
+  return s;
+};
 
 const router = express.Router();
 router.use(authenticateUser);
@@ -246,9 +260,19 @@ router.get('/agents', asyncHandler(async (req, res) => {
   res.json(agents.map(serializeAgent));
 }));
 
+async function agentUrlsSafe(data) {
+  try {
+    if (data?.postCall && typeof data.postCall === 'object' && data.postCall.webhookUrl) await publicUrlOrEmpty(data.postCall.webhookUrl);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 router.post('/agents', asyncHandler(async (req, res) => {
   const result = normalizeAgentInput(req.body);
   if (result.error) return res.status(400).json({ error: result.error });
+  if (!(await agentUrlsSafe(result.data))) return res.status(400).json({ error: 'Webhook URL must be a public http(s) address' });
   const agent = await OtoVoiceAgent.create({ ...result.data, voice: result.data.voice || 'aura-2-thalia-en', userId: req.userId });
   res.status(201).json(serializeAgent(agent));
 }));
@@ -256,6 +280,7 @@ router.post('/agents', asyncHandler(async (req, res) => {
 router.put('/agents/:id', asyncHandler(async (req, res) => {
   const result = normalizeAgentInput(req.body, { isUpdate: true });
   if (result.error) return res.status(400).json({ error: result.error });
+  if (!(await agentUrlsSafe(result.data))) return res.status(400).json({ error: 'Webhook URL must be a public http(s) address' });
   const agent = await OtoVoiceAgent.findOneAndUpdate(
     { _id: req.params.id, userId: req.userId },
     { $set: result.data },
@@ -351,7 +376,7 @@ router.delete('/agents/:id', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
-router.post('/test/chat', asyncHandler(async (req, res) => {
+router.post('/test/chat', otovoiceLimits.chat, asyncHandler(async (req, res) => {
   const { agentId, messages, variables = {}, callerPhone = '', timezone = '', stepIndex = 0 } = req.body;
   if (!agentId || !Array.isArray(messages)) {
     return res.status(400).json({ error: 'agentId and messages are required' });
@@ -497,13 +522,24 @@ router.get('/integrations', asyncHandler(async (req, res) => {
 
 router.put('/integrations', asyncHandler(async (req, res) => {
   const body = req.body || {};
+  try {
+    await publicUrlOrEmpty(body.connectors?.webhook?.url);
+    await publicUrlOrEmpty(body.connectors?.googleSheets?.csvUrl);
+    for (const role of Object.keys(PROVIDER_FIELDS)) await publicUrlOrEmpty(body.providers?.[role]?.baseUrl);
+  } catch {
+    return res.status(400).json({ error: 'URLs must be public http(s) addresses' });
+  }
   const $set = {};
   const $unset = {};
 
   for (const [name, spec] of Object.entries(CONNECTOR_FIELDS)) {
     const src = body.connectors?.[name];
     if (!src || typeof src !== 'object') continue;
-    for (const f of spec.plain) if (src[f] !== undefined) $set[`connectors.${name}.${f}`] = src[f];
+    for (const f of spec.plain) {
+      const v = src[f];
+      if (typeof v === 'string') $set[`connectors.${name}.${f}`] = v.slice(0, 2000);
+      else if (typeof v === 'boolean' || typeof v === 'number') $set[`connectors.${name}.${f}`] = v;
+    }
     if (spec.secret) {
       const [inField, storeField] = spec.secret;
       if (typeof src[inField] === 'string' && src[inField].trim()) {
@@ -646,7 +682,7 @@ router.put('/wallet/mode', asyncHandler(async (req, res) => {
   res.json(wallet);
 }));
 
-router.post('/voices/preview', asyncHandler(async (req, res) => {
+router.post('/voices/preview', otovoiceLimits.preview, asyncHandler(async (req, res) => {
   const { voice, text, rate, pitch, provider, emotion } = req.body || {};
   if (voice !== undefined && voice !== null && voice !== '' && !isKnownVoice(String(voice))) {
     return res.status(400).json({ error: 'Unknown voice' });
@@ -754,43 +790,62 @@ router.put('/numbers/assign', asyncHandler(async (req, res) => {
 // --- Phase 2: Google Calendar OAuth + Live Test Call + Hangup Hook ---
 
 router.get('/connectors/google-calendar/auth-url', asyncHandler(async (req, res) => {
-  const state = jwt.sign({ userId: String(req.userId), purpose: 'otovoice_gcal' }, process.env.JWT_SECRET || 'otovoice-state', { expiresIn: '15m' });
+  const state = jwt.sign({ userId: String(req.userId), purpose: 'otovoice_gcal' }, stateSecret(), { expiresIn: '15m' });
   const result = buildGoogleAuthUrl(state);
   res.json({ ...result, redirectUri: getGoogleRedirectUri() });
 }));
 
-router.post('/test/call-phone', asyncHandler(async (req, res) => {
-  const { agentId, toNumber, callerId, timezone, adminDemoSkip } = req.body || {};
+router.get('/phone/status', (_req, res) => {
+  res.json(phoneStatus());
+});
+
+// Real PSTN test call on the same Pipecat engine as the Test Lab (Telnyx media stream). Caller ID must be a
+// number on this account; test mode is free with a daily cap, live mode needs wallet balance.
+router.post('/test/call-phone', otovoiceLimits.phone, asyncHandler(async (req, res) => {
+  const { agentId, toNumber, fromNumber, callerId, timezone, variables } = req.body || {};
   if (!agentId || !toNumber) {
     return res.status(400).json({ ok: false, error: 'agentId and toNumber are required' });
   }
-  const isAdmin = req.user?.role === 'admin' || req.user?.isAdmin === true || process.env.OTOVOICE_ALLOW_DEMO_SKIP === 'true';
-  const wallet = await OtoVoiceWallet.findOne({ userId: req.userId }).select('testMode').lean();
-  const skipWalletGate = isTestModeEnabled(wallet) || (Boolean(adminDemoSkip) && isAdmin);
-  const result = await originateTestCall({
+  const result = await startPhoneCall({
     userId: req.userId,
-    agentId,
-    toNumber,
-    callerId,
-    timezone: timezone || detectTimezoneFromPhone(toNumber) || 'America/New_York',
-    skipWalletGate,
+    agentId: String(agentId),
+    toNumber: String(toNumber),
+    fromNumber: String(fromNumber || callerId || ''),
+    timezone: typeof timezone === 'string' ? timezone : '',
+    variables: variables && typeof variables === 'object' ? variables : {},
+    kind: 'test',
   });
-  if (!result.ok && result.blocked) {
-    return res.status(402).json(result);
-  }
-  res.status(result.ok ? 200 : 503).json(result);
+  const { status = 200, ...body } = result;
+  res.status(status).json(body);
+}));
+
+router.get('/calls/:id', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Call not found' });
+  const call = await OtoVoiceCall.findOne({ _id: req.params.id, userId: req.userId }).lean();
+  if (!call) return res.status(404).json({ error: 'Call not found' });
+  res.json({ call: { ...call, id: String(call._id) } });
+}));
+
+router.post('/calls/:id/hangup', asyncHandler(async (req, res) => {
+  const out = await hangupPhoneCall({ userId: req.userId, callId: req.params.id });
+  const { status = 200, ...body } = out;
+  res.status(status).json(body);
 }));
 
 router.post('/calls/:id/hangup-hook', asyncHandler(async (req, res) => {
   const call = await OtoVoiceCall.findOne({ _id: req.params.id, userId: req.userId }).lean();
   if (!call) return res.status(404).json({ error: 'Call not found' });
+  if (call.status === 'completed' && (call.billedMinutes || call.rawDurationSeconds)) {
+    return res.status(409).json({ error: 'Call already settled' });
+  }
   const integration = await OtoVoiceIntegration.findOne({ userId: req.userId }).lean();
   const settled = await settleAndAnalyzeCall({
     callId: call._id,
     userId: req.userId,
     agentId: call.agentId,
     mode: call.mode || 'phone_outbound',
-    rawDurationSeconds: Number(req.body?.rawDurationSeconds ?? call.rawDurationSeconds ?? 0),
+    // Billing uses the server's own clock, never a client-supplied duration.
+    rawDurationSeconds: Math.max(0, Math.round(((call.endedAt ? new Date(call.endedAt).getTime() : Date.now()) - new Date(call.startedAt || call.createdAt || Date.now()).getTime()) / 1000)),
     transcript: req.body?.transcript || call.transcript || [],
     toolCalls: req.body?.toolCalls || call.toolCalls || [],
     audioUrl: req.body?.audioUrl || call.audioUrl || null,
@@ -804,7 +859,7 @@ export async function googleCalendarCallbackHandler(req, res) {
     const { code, state, error } = req.query || {};
     if (error) return res.redirect('/otovoice/connectors?gcal=error&reason=' + encodeURIComponent(String(error)));
     if (!code || !state) return res.redirect('/otovoice/connectors?gcal=error&reason=missing_params');
-    const decoded = jwt.verify(String(state), process.env.JWT_SECRET || 'otovoice-state');
+    const decoded = jwt.verify(String(state), stateSecret());
     if (decoded?.purpose !== 'otovoice_gcal' || !decoded?.userId) {
       return res.redirect('/otovoice/connectors?gcal=error&reason=invalid_state');
     }

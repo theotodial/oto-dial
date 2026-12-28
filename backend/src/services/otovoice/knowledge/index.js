@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { safeFetch } from "../utils/safeUrl.js";
 import { OtoVoiceKnowledgeChunk } from "../../../models/otovoice/OtoVoiceKnowledgeChunk.js";
 
 const STOPWORDS = new Set([
@@ -126,12 +127,12 @@ export function isSafePublicUrl(rawUrl) {
   }
 }
 
-export async function fetchUrlText(rawUrl, fetchImpl = fetch) {
+export async function fetchUrlText(rawUrl, fetchImpl = fetch, { lookup } = {}) {
   if (!isSafePublicUrl(rawUrl)) throw new Error("Unsafe or invalid URL");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const res = await fetchImpl(rawUrl, { signal: controller.signal });
+    const res = await safeFetch(rawUrl, { signal: controller.signal }, { fetchImpl, lookup });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     if (!res.body) return "";
     const maxBytes = 512 * 1024;

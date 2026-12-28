@@ -171,6 +171,17 @@ export async function settleAndAnalyzeCall({
   return { callId, rawDurationSeconds, billedMinutes, costUsd };
 }
 
+export function isSafeTimezone(tz) {
+  const s = String(tz || "");
+  if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(s) || s.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: s });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function originateTestCall({
   userId,
   agentId,
@@ -234,7 +245,17 @@ export async function originateTestCall({
   }
 
   const gw = agent.gateway || process.env.OTOVOICE_FS_GATEWAY || process.env.FREESWITCH_GATEWAY || "telnyx";
-  const from = callerId || agent.callerId || "+10000000000";
+  const from = callerId || agent.callerId || "";
+  // Everything below is interpolated into an ESL command: allow only strict shapes (no spaces, commas, braces).
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(String(gw))) {
+    await CallModel.findByIdAndUpdate(call._id, { status: "failed", endedAt: new Date() });
+    return { ok: false, error: "invalid_gateway", callId: String(call._id) };
+  }
+  if (!/^\+[1-9]\d{7,14}$/.test(String(from))) {
+    await CallModel.findByIdAndUpdate(call._id, { status: "failed", endedAt: new Date() });
+    return { ok: false, error: "invalid_caller_id", callId: String(call._id) };
+  }
+  if (!isSafeTimezone(timezone)) timezone = "America/New_York";
   const cmd = `bgapi originate {ignore_early_media=true,origination_caller_id_number=${from},otovoice_call_id=${call._id},otovoice_agent_id=${agent._id},otovoice_user_id=${userId},otovoice_timezone=${timezone}}sofia/gateway/${gw}/${e164} otovoice_ai_bridge XML otovoice_ai_call`;
   const response = await api(cmd);
 
@@ -245,6 +266,13 @@ export async function originateTestCall({
     agentName: agent.name,
     response,
   };
+}
+
+export function isLoopbackPeer(req) {
+  const addr = String(req?.socket?.remoteAddress || "");
+  const loop = addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+  const proxied = Boolean(req?.headers?.["x-forwarded-for"] || req?.headers?.["x-real-ip"]);
+  return loop && !proxied;
 }
 
 export function attachOtoVoiceWsServer(httpServer) {
@@ -258,6 +286,12 @@ export function attachOtoVoiceWsServer(httpServer) {
       return;
     }
     if (url.pathname !== "/ws/otovoice") return;
+    // Only FreeSWITCH on this host may open the AI audio bridge: loopback peer, never via the public proxy.
+    if (!isLoopbackPeer(req)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit("connection", ws, req);
     });

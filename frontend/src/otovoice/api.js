@@ -103,6 +103,21 @@ export async function callMyPhoneToTest(payload) {
   return asObject(data);
 }
 
+export async function getPhoneCallStatus() {
+  const { data } = await axiosInstance.get(`${BASE}/phone/status`);
+  return asObject(data);
+}
+
+export async function getCall(id) {
+  const { data } = await axiosInstance.get(`${BASE}/calls/${encodeURIComponent(id)}`);
+  return asObject(asObject(data).call);
+}
+
+export async function hangupCall(id) {
+  const { data } = await axiosInstance.post(`${BASE}/calls/${encodeURIComponent(id)}/hangup`);
+  return asObject(data);
+}
+
 export async function getProviderStatus() {
   const { data } = await axiosInstance.get(`${BASE}/status`);
   const obj = asObject(data);

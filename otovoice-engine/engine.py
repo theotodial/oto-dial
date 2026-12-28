@@ -968,8 +968,9 @@ async def post_call_report(meta: dict, report: dict):
         logger.warning(f"[OtoVoice Engine] post-call report failed: {type(err).__name__}")
 
 
-async def run_session(connection, cfg: dict, meta: dict | None = None):
-    """One Test Lab call over SmallWebRTC: transport.input() -> STT -> LLM -> TTS -> transport.output()."""
+async def run_session(connection, cfg: dict, meta: dict | None = None, transport=None):
+    """One call: transport.input() -> STT -> LLM -> TTS -> transport.output().
+    Test Lab passes a SmallWebRTC connection; real phone calls (phone.py) pass a ready telephony transport."""
     meta = meta or {}
     groq_key = os.getenv("GROQ_API_KEY", "")
     dg_key = os.getenv("DEEPGRAM_API_KEY", "")
@@ -1001,15 +1002,16 @@ async def run_session(connection, cfg: dict, meta: dict | None = None):
     counters = {}
     # Native WebRTC audio both ways: Opus over RTP/UDP with the browser's echo cancellation and jitter buffer.
     # No manual PCM chunking, no browser playback queue; interruptions stop the outgoing track at once.
-    transport = SmallWebRTCTransport(
-        webrtc_connection=connection,
-        params=TransportParams(
-            audio_in_enabled=True,
-            audio_in_sample_rate=IN_RATE,
-            audio_out_enabled=True,
-            audio_out_sample_rate=OUT_RATE,
-        ),
-    )
+    if transport is None:
+        transport = SmallWebRTCTransport(
+            webrtc_connection=connection,
+            params=TransportParams(
+                audio_in_enabled=True,
+                audio_in_sample_rate=IN_RATE,
+                audio_out_enabled=True,
+                audio_out_sample_rate=OUT_RATE,
+            ),
+        )
     count_sent_audio(transport, counters)
     counters["output"] = transport.output()
     call_log = {"transcript": [], "timings": [], "startedAt": 0, "endedAt": 0}
@@ -1167,7 +1169,7 @@ async def run_session(connection, cfg: dict, meta: dict | None = None):
 
         async def _greet_anyway():
             # Clients without RTVI client-ready (raw WebRTC peers) still get the greeting.
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(float(meta.get("greetDelay") or 2.0))
             await _greet()
 
         asyncio.create_task(_greet_anyway())
@@ -1200,7 +1202,8 @@ async def run_session(connection, cfg: dict, meta: dict | None = None):
         logger.info(f"[OtoVoice Engine] session ended turns={len(timer.turns)} avgTtfaMs={avg} bargeIns={counters.get('barge_ins', 0)} "
                     f"durationSec={max(0, (call_log['endedAt'] - (call_log['startedAt'] or call_log['endedAt'])) // 1000)}")
         try:
-            await connection.disconnect()
+            if connection is not None:
+                await connection.disconnect()
         except Exception:  # noqa: BLE001
             pass
         if started["connected"]:
@@ -1296,6 +1299,11 @@ async def ice_candidate(request: Request):
 async def _shutdown():
     if HANDLER is not None:
         await HANDLER.close()
+
+
+import phone  # noqa: E402  real PSTN calls (Telnyx media stream) on the same pipeline
+
+phone.register(app, run_session, missing_keys, lambda: ACTIVE["sessions"] < MAX_SESSIONS)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import express from 'express';
+import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
 import multer from 'multer';
 import {
   OtoVoiceAgent,
@@ -64,7 +65,7 @@ router.delete('/knowledge-bases/:id', asyncHandler(async (req, res) => {
 }));
 
 // 5. POST /knowledge-bases/:id/upload
-router.post('/knowledge-bases/:id/upload', upload.single('file'), asyncHandler(async (req, res) => {
+router.post('/knowledge-bases/:id/upload', otovoiceLimits.ingest, upload.single('file'), asyncHandler(async (req, res) => {
   const kb = await OtoVoiceKnowledgeBase.findOne({ _id: req.params.id, userId: req.userId });
   if (!kb) return res.status(404).json({ error: 'Knowledge base not found' });
   if (!req.file) return res.status(400).json({ error: 'file is required' });
@@ -144,7 +145,7 @@ router.post('/knowledge-bases/:id/text', asyncHandler(async (req, res) => {
 }));
 
 // 7. POST /knowledge-bases/:id/url
-router.post('/knowledge-bases/:id/url', asyncHandler(async (req, res) => {
+router.post('/knowledge-bases/:id/url', otovoiceLimits.ingest, asyncHandler(async (req, res) => {
   const kb = await OtoVoiceKnowledgeBase.findOne({ _id: req.params.id, userId: req.userId });
   if (!kb) return res.status(404).json({ error: 'Knowledge base not found' });
   const { url, title } = req.body;
@@ -183,7 +184,7 @@ router.post('/knowledge-bases/:id/url', asyncHandler(async (req, res) => {
 }));
 
 // 8. POST /knowledge-bases/:id/sync
-router.post('/knowledge-bases/:id/sync', asyncHandler(async (req, res) => {
+router.post('/knowledge-bases/:id/sync', otovoiceLimits.ingest, asyncHandler(async (req, res) => {
   const kb = await OtoVoiceKnowledgeBase.findOne({ _id: req.params.id, userId: req.userId });
   if (!kb) return res.status(404).json({ error: 'Knowledge base not found' });
   const { sourceId } = req.body;

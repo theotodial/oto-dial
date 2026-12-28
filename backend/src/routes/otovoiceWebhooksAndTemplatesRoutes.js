@@ -1,4 +1,5 @@
 import express from 'express';
+import { assertPublicUrl } from '../services/otovoice/utils/safeUrl.js';
 import {
   OtoVoiceAgent,
   OtoVoiceCall,
@@ -20,9 +21,18 @@ import {
 } from '../services/otovoice/utils/apiKeys.js';
 import { isWithinCallingWindow, markContactDnc } from '../services/otovoice/campaigns/runner.js';
 import { normalizePhone, detectTimezoneFromPhone } from '../services/otovoice/memory/contacts.js';
-import { originateTestCall } from '../services/otovoice/audio/fsBridge.js';
+import { startPhoneCall } from '../services/otovoice/phone/telnyxPhone.js';
 
 const router = express.Router();
+
+export async function isAllowedWebhookUrl(url) {
+  try {
+    await assertPublicUrl(String(url));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function triggerOutboundCallHandler(req, res) {
   try {
@@ -63,7 +73,8 @@ export async function triggerOutboundCallHandler(req, res) {
     }
 
     const tz = timezone || detectTimezoneFromPhone(normalizedPhone);
-    if (!ignoreWindow && !isWithinCallingWindow({}, tz)) {
+    // Calling-hours (TCPA) window can only be skipped for simulated calls.
+    if ((simulate === false || !ignoreWindow) && !isWithinCallingWindow({}, tz)) {
       return res.status(409).json({ error: 'Outside calling window', timezone: tz });
     }
 
@@ -97,14 +108,18 @@ export async function triggerOutboundCallHandler(req, res) {
       });
     }
 
-    await originateTestCall({
+    // Live calls are wallet-gated, caller-ID checked and DNC/concurrency limited inside startPhoneCall.
+    const live = await startPhoneCall({
       userId: auth.userId,
-      agentId: agent._id,
+      agentId: String(agent._id),
       toNumber: normalizedPhone,
-      timezone: tz,
-      skipWalletGate: true,
+      fromNumber: typeof req.body?.from === 'string' ? req.body.from : '',
+      timezone: typeof tz === 'string' ? tz : '',
+      variables: { ...(variables && typeof variables === 'object' ? variables : {}), first_name, company, email },
+      kind: 'outbound',
     });
-    return res.status(201).json({ ok: true, mode: 'live', phone: normalizedPhone, timezone: tz });
+    const { status: liveStatus = 201, ...liveBody } = live;
+    return res.status(live.ok ? 201 : liveStatus).json({ ...liveBody, mode: 'live', phone: normalizedPhone, timezone: tz });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Internal server error' });
@@ -150,6 +165,9 @@ router.get('/webhooks/config', async (req, res) => {
 router.put('/webhooks/config', async (req, res) => {
   try {
     const { url, secret } = req.body || {};
+    if (url && !(await isAllowedWebhookUrl(url))) {
+      return res.status(400).json({ error: 'Webhook URL must be a public http(s) address' });
+    }
     const integration = await OtoVoiceIntegration.findOneAndUpdate(
       { userId: req.userId },
       {

@@ -70,8 +70,10 @@ export async function generateReply(messages, tools = [], opts = {}) {
       url = 'https://integrate.api.nvidia.com/v1/chat/completions';
     } else if (provider === 'custom_openai_compatible') {
       model = model || 'custom';
-      apiKey = apiKey || process.env.OTOVOICE_CUSTOM_OPENAI_API_KEY;
-      url = opts.baseUrl;
+      // The server's own custom key only ever goes to the server's own configured base URL.
+      const envBase = String(process.env.OTOVOICE_CUSTOM_OPENAI_BASE_URL || '').trim();
+      url = opts.baseUrl || envBase;
+      if (!apiKey && envBase && url === envBase) apiKey = process.env.OTOVOICE_CUSTOM_OPENAI_API_KEY;
     } else {
       throw new Error(`Unknown LLM provider: ${provider}`);
     }

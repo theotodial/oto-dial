@@ -146,6 +146,8 @@ import { startCampaignScheduler } from "./src/services/otovoice/campaigns/runner
 import { attachOtoVoiceWsServer } from "./src/services/otovoice/audio/fsBridge.js";
 import { registerOtoVoiceNamespace } from "./src/services/otovoice/audio/pipeline.js";
 import { handleEngineCallReport, ENGINE_REPORT_PATH } from "./src/services/otovoice/engine/engineProxy.js";
+import { otovoiceLimits } from "./src/services/otovoice/utils/rateLimits.js";
+import { attachPhoneStreamProxy, handlePhoneEvent, handlePhoneReport, PHONE_EVENTS_PATH, PHONE_REPORT_PATH } from "./src/services/otovoice/phone/telnyxPhone.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
@@ -175,6 +177,7 @@ startGa4ReconciliationWorker();
 registerUserSmsNamespace(io);
 registerOtoVoiceNamespace(io);
 attachOtoVoiceWsServer(server);
+attachPhoneStreamProxy(server);
 if (process.env.OTOVOICE_CAMPAIGN_SCHEDULER !== "false") startCampaignScheduler();
 registerPerformanceTelemetryIo(io);
 startPerformanceTelemetryService();
@@ -543,9 +546,11 @@ app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, t
 app.use("/api/transcripts", authenticateUser, createStandaloneTranscriptRouter()); // dedicated transcripts list/read/generate/delete (VPS disk only)
 app.use("/api/recordings", authenticateUser, recordingRoutes);
 app.get("/api/otovoice/connectors/google-calendar/callback", googleCalendarCallbackHandler);
-app.post("/api/otovoice/triggers/call", triggerOutboundCallHandler);
+app.post("/api/otovoice/triggers/call", otovoiceLimits.publicApi, triggerOutboundCallHandler);
 // Engine -> Node call report (loopback + one-time token; no user auth by design).
 app.post(ENGINE_REPORT_PATH, (req, res) => handleEngineCallReport(req, res).catch(() => res.status(500).end()));
+app.post(PHONE_EVENTS_PATH, (req, res) => handlePhoneEvent(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
+app.post(PHONE_REPORT_PATH, (req, res) => handlePhoneReport(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.use("/api/otovoice", authenticateUser, otovoiceRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
 startRecordingCleanup();
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);

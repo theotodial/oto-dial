@@ -3,6 +3,7 @@ import { io } from "socket.io-client";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { MessageSquareText, Mic, MicOff, Phone, PhoneOff, PhoneIncoming, PhoneOutgoing, PhoneCall, Loader2, Activity, Bot, Send, Hand, Wrench, ListChecks, BookOpen, SlidersHorizontal, FlaskConical, Plus, Radio, Timer, Wifi, WifiOff, ChevronDown, Sparkles } from "lucide-react";
 import ScenarioSuitePanel from "../components/ScenarioSuitePanel";
+import PhoneTestCallPanel from "../components/PhoneTestCallPanel";
 import { listAgents, runTextTest, callMyPhoneToTest, getEngineStatus } from "../api";
 import { createEngineCall, preloadWebRTC } from "../engineClient";
 import { createBrowserCapture, blobToBase64 } from "../browserCapture";
@@ -1177,48 +1178,7 @@ export default function TestLabPage() {
 
         {tab === "scenarios" && <ScenarioSuitePanel selectedAgent={selectedAgent} variables={variables} callerPhone={callerPhone.trim()} timezone={variables.timezone || ""} />}
 
-        {tab === "phone" && (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr] gap-6">
-            <Card title="Call my phone" subtitle="Your agent places a real call to your number" icon={PhoneCall}>
-              <div className="flex flex-col gap-4">
-                <Field label="Your phone number">
-                  <input type="tel" className="ov-input ov-mono" placeholder="+15551234567" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} style={{ fontSize: 16, padding: "12px 14px" }} />
-                </Field>
-                <Field label="Timezone">
-                  <select className="ov-select" value={testTz} onChange={(e) => setTestTz(e.target.value)}>
-                    {TIMEZONES.map((tz) => (
-                      <option key={tz}>{tz}</option>
-                    ))}
-                  </select>
-                </Field>
-                <button type="button" className="ov-btn-primary ov-btn-lg" disabled={callingPhone || !selectedAgent || !testPhone.trim()} onClick={handleCallMyPhone}>
-                  {callingPhone ? <Loader2 className="ov-spin" /> : <PhoneCall />} {callingPhone ? "Dialing…" : `Have ${selectedAgent?.name || "the agent"} call me`}
-                </button>
-                {phoneCallResult && (
-                  <div className={phoneCallResult.ok ? "ov-badge-live" : "ov-badge-danger"} style={{ padding: "10px 12px", borderRadius: 10, fontSize: 13, whiteSpace: "normal" }}>
-                    {phoneCallResult.msg}
-                  </div>
-                )}
-              </div>
-            </Card>
-            <div className="ov-card flex flex-col justify-center gap-4" style={{ padding: 24 }}>
-              <div className="flex items-center gap-3">
-                <span className="ov-icon-tile lg" style={testMode ? { color: "var(--ov-warn-text)", background: "var(--ov-warn-bg)" } : { color: "var(--ov-success-text)", background: "var(--ov-success-bg)" }}>
-                  {testMode ? <FlaskConical /> : <Radio />}
-                </span>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>{testMode ? "Test mode: no wallet check" : "Live mode: billed per minute"}</div>
-                  <div className="ov-text-muted" style={{ fontSize: 13 }}>{testMode ? "Phone test calls skip the AI wallet balance requirement." : "Requires at least $0.50 in your AI wallet. Use the switch in the header to change modes."}</div>
-                </div>
-              </div>
-              <ul className="flex flex-col gap-2 ov-text-muted" style={{ fontSize: 13 }}>
-                <li>• Uses real SIP and telephony, just like production calls.</li>
-                <li>• Recorded, transcribed and analyzed in Call Logs.</li>
-                <li>• Answer on your phone and talk naturally.</li>
-              </ul>
-            </div>
-          </div>
-        )}
+        {tab === "phone" && <PhoneTestCallPanel selectedAgent={selectedAgent} testMode={testMode} />}
       </div>
     </div>
   );
