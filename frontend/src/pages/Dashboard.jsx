@@ -9,6 +9,7 @@ import { ADDONS_TEMPORARILY_UNAVAILABLE } from '../utils/catalogAvailability';
 import CatalogUnavailableNotice from '../components/CatalogUnavailableNotice';
 import CallMediaMenuCard from '../components/CallMediaMenuCard';
 import AnalyticsDashboardCard from '../components/AnalyticsDashboardCard';
+import '../styles/dashboard.css';
 
 function CopyNotification({ show, onClose }) {
   useEffect(() => {
@@ -46,9 +47,29 @@ const MenuIcon = () => (
   </svg>
 );
 
-function formatCredit(value, unlimited) {
-  if (unlimited) return '∞';
-  return Number(value || 0).toLocaleString();
+function useCountUp(value, active) {
+  const numeric = Number(value);
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    if (!active || !Number.isFinite(numeric)) {
+      setShown(numeric || 0);
+      return undefined;
+    }
+    const start = performance.now();
+    const duration = 900;
+    let frame = 0;
+    const tick = (now) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      setShown(Math.round(numeric * eased));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [numeric, active]);
+
+  return shown;
 }
 
 function Dashboard() {
@@ -258,57 +279,70 @@ function Dashboard() {
   };
 
   const displayName = user?.email?.split('@')[0] || 'there';
-  const creditValue = formatCredit(packageDetails.remainingCredits, packageDetails.unlimitedMinutesDisplay);
-  const smsValue = formatCredit(packageDetails.remainingSMS, packageDetails.unlimitedSmsDisplay);
+  const animatedCredits = useCountUp(
+    packageDetails.unlimitedMinutesDisplay ? 0 : packageDetails.remainingCredits,
+    subscriptionHydrated && !packageDetails.unlimitedMinutesDisplay
+  );
+  const animatedSms = useCountUp(
+    packageDetails.unlimitedSmsDisplay ? 0 : packageDetails.remainingSMS,
+    subscriptionHydrated && !packageDetails.unlimitedSmsDisplay
+  );
+  const creditDisplay = packageDetails.unlimitedMinutesDisplay ? '∞' : animatedCredits.toLocaleString();
+  const smsDisplay = packageDetails.unlimitedSmsDisplay ? '∞' : animatedSms.toLocaleString();
 
   return (
-    <div className="h-full overflow-auto px-4 py-4 pb-24 lg:px-8 lg:py-6 lg:pb-8">
-      <div className="mx-auto max-w-6xl">
-        <div className="dash-rise mb-5 flex items-center gap-2 lg:hidden">
+    <div className="oto-dash h-full overflow-auto px-4 py-4 pb-24 lg:px-8 lg:py-7 lg:pb-8">
+      <div className="oto-dash-ambient" aria-hidden>
+        <span />
+        <span />
+        <span />
+      </div>
+      <div className="oto-dash-shell mx-auto max-w-6xl">
+        <div className="oto-in mb-6 flex items-center gap-3 lg:hidden">
           <button
             type="button"
             onClick={toggleSidebar}
-            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white text-gray-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-gray-200"
+            className="oto-panel flex h-10 w-10 flex-shrink-0 items-center justify-center"
             aria-expanded={sidebarOpen}
             aria-label="Open menu"
           >
             <MenuIcon />
           </button>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-500">Overview</p>
-            <h1 className="truncate text-xl font-semibold text-gray-900 dark:text-white">Dashboard</h1>
+            <p className="oto-kicker">Overview</p>
+            <h1 className="oto-title truncate text-xl font-semibold">Dashboard</h1>
           </div>
           <button
             type="button"
             onClick={() => navigate('/profile')}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-sm font-semibold text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white"
             aria-label="View profile"
           >
             {user?.email?.charAt(0).toUpperCase() || 'U'}
           </button>
         </div>
 
-        <div className="dash-rise mb-6 hidden items-end justify-between lg:flex">
+        <div className="oto-in mb-7 hidden items-end justify-between lg:flex">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-500">Overview</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 dark:text-white">
+            <p className="oto-kicker">Overview</p>
+            <h1 className="oto-title mt-2 text-[34px] font-semibold leading-none">
               Welcome back, {displayName}
             </h1>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Credits, numbers, call media, and account activity in one place.
+            <p className="oto-muted mt-2 text-sm">
+              Your plan, number, call media, and activity in one calm workspace.
             </p>
           </div>
           <button
             type="button"
             onClick={() => navigate('/profile')}
-            className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white px-3 py-2 shadow-sm transition-colors hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+            className="oto-panel flex items-center gap-3 px-3 py-2"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 font-semibold text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 font-semibold text-white">
               {user?.email?.charAt(0).toUpperCase() || 'U'}
             </div>
             <div className="text-left">
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">{displayName}</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">View profile</p>
+              <p className="oto-title text-sm font-semibold">{displayName}</p>
+              <p className="oto-muted text-xs">View profile</p>
             </div>
           </button>
         </div>
@@ -329,66 +363,35 @@ function Dashboard() {
           </div>
         )}
 
-        <div className="dash-rise dash-rise-1 mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className={`mb-4 grid gap-4 ${voiceEnabled ? 'lg:grid-cols-[1.4fr_0.8fr]' : ''}`}>
           <button
             type="button"
             onClick={() => navigate('/subscription-details')}
-            className="dash-card rounded-[24px] border border-gray-200/80 bg-white p-4 text-left shadow-sm dark:border-slate-700 dark:bg-slate-800"
-          >
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Plan</p>
-            <p className="mt-2 truncate text-lg font-semibold text-gray-900 dark:text-white">{packageDetails.planName}</p>
-          </button>
-          <div className="dash-card rounded-[24px] border border-gray-200/80 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">
-              {isSmsCampaignPlan ? 'SMS left' : 'Credits left'}
-            </p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-              {isSmsCampaignPlan ? smsValue : creditValue}
-            </p>
-          </div>
-          <div className="dash-card rounded-[24px] border border-gray-200/80 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Numbers</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-              {(numbers || []).length}
-            </p>
-          </div>
-          <div className="dash-card rounded-[24px] border border-gray-200/80 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Wallet</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
-              ${Number(balance || 0).toFixed(2)}
-            </p>
-          </div>
-        </div>
-
-        <div className={`mb-4 grid gap-4 ${voiceEnabled ? 'lg:grid-cols-[1.35fr_0.85fr]' : ''}`}>
-          <button
-            type="button"
-            onClick={() => navigate('/subscription-details')}
-            className="dash-card dash-sheen dash-rise dash-rise-2 rounded-[28px] bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 p-5 text-left text-white shadow-lg sm:p-6"
+            className="oto-panel oto-plan oto-in oto-in-2 p-5 text-left sm:p-6"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">Current plan</p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight">{packageDetails.planName}</p>
+                <p className="oto-kicker">Current plan</p>
+                <p className="oto-title mt-2 text-2xl font-semibold">{packageDetails.planName}</p>
               </div>
-              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">Details</span>
+              <span className="oto-chip">View details</span>
             </div>
-            <div className="mt-6 grid grid-cols-2 gap-3">
+            <div className={`mt-6 grid gap-3 ${isSmsCampaignPlan ? 'grid-cols-1' : 'grid-cols-2'}`}>
               {!isSmsCampaignPlan && (
-                <div className="rounded-2xl bg-white/10 p-3">
-                  <p className="text-xs text-white/70">Telecom credits</p>
-                  <p className="mt-1 text-3xl font-semibold">{creditValue}</p>
+                <div className="oto-metric">
+                  <p className="oto-muted text-xs font-medium">Telecom credits</p>
+                  <strong>{creditDisplay}</strong>
                   {!packageDetails.unlimitedMinutesDisplay && Number(packageDetails.reservedCredits || 0) > 0 && (
-                    <p className="mt-1 text-[11px] text-white/70">
+                    <p className="oto-muted mt-2 text-[11px]">
                       {Number(packageDetails.reservedCredits).toLocaleString()} reserved ·{' '}
                       {Number(packageDetails.availableCredits).toLocaleString()} available
                     </p>
                   )}
                 </div>
               )}
-              <div className="rounded-2xl bg-white/10 p-3">
-                <p className="text-xs text-white/70">SMS remaining</p>
-                <p className="mt-1 text-3xl font-semibold">{smsValue}</p>
+              <div className="oto-metric">
+                <p className="oto-muted text-xs font-medium">SMS remaining</p>
+                <strong>{smsDisplay}</strong>
               </div>
             </div>
             {packageDetails.planName === 'No Plan' && (
@@ -406,7 +409,7 @@ function Dashboard() {
                     handleChoosePlan();
                   }
                 }}
-                className="mt-4 inline-flex w-full items-center justify-center rounded-2xl bg-white/15 px-4 py-3 text-sm font-semibold hover:bg-white/25"
+                className="oto-btn mt-4 w-full px-4 py-3 text-sm"
               >
                 Choose Your Plan
               </span>
@@ -516,18 +519,18 @@ function Dashboard() {
           </div>
         )}
 
-        <section className="dash-card dash-rise dash-rise-5 mb-4 overflow-hidden rounded-[28px] border border-gray-200/80 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
-          <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4 dark:border-slate-700">
+        <section className="oto-panel oto-in oto-in-5 mb-4 overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-4">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-500">Numbers</p>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">My Phone Numbers</h2>
+              <p className="oto-kicker">Numbers</p>
+              <h2 className="oto-title mt-1 text-xl font-semibold">My Phone Numbers</h2>
             </div>
             {(numbers || []).length === 0 && (
               <button
                 type="button"
                 onClick={handleBuyNumber}
                 disabled={actionLoading}
-                className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="oto-btn px-3 py-2 text-xs disabled:opacity-50"
               >
                 {actionLoading ? 'Processing...' : 'Get a number'}
               </button>
@@ -535,34 +538,34 @@ function Dashboard() {
           </div>
 
           {extrasLoading && (numbers || []).length === 0 ? (
-            <div className="space-y-4 p-6" aria-hidden>
-              <div className="h-4 w-2/3 animate-pulse rounded bg-gray-200 dark:bg-slate-600" />
-              <div className="h-12 animate-pulse rounded-xl bg-gray-100 dark:bg-slate-700" />
+            <div className="space-y-4 px-5 pb-6" aria-hidden>
+              <div className="h-4 w-2/3 animate-pulse rounded bg-black/5 dark:bg-white/10" />
+              <div className="h-12 animate-pulse rounded-xl bg-black/5 dark:bg-white/10" />
             </div>
           ) : (numbers || []).length === 0 ? (
-            <div className="p-8 text-center">
-              <p className="text-sm text-gray-500 dark:text-gray-400">No numbers purchased yet</p>
+            <div className="px-5 pb-8 text-center">
+              <p className="oto-muted text-sm">No numbers purchased yet</p>
               <button
                 type="button"
                 onClick={handleBuyNumber}
                 disabled={actionLoading}
-                className="mt-4 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                className="oto-btn mt-4 px-4 py-2.5 text-sm disabled:opacity-50"
               >
                 Choose OTODIAL Free Number
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-gray-100 dark:divide-slate-700">
+            <div>
               {(numbers || []).map((n) => (
-                <div key={n._id || n.id} className="px-5 py-5">
+                <div key={n._id || n.id} className="oto-number px-5 py-5">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                      <div className="oto-icon h-12 w-12">
                         <PhoneIcon />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-lg font-semibold text-gray-900 dark:text-white">{n.number || n.phoneNumber}</span>
+                          <span className="oto-title text-lg font-semibold tracking-tight">{n.number || n.phoneNumber}</span>
                           <button
                             onClick={async () => {
                               const numberToCopy = n.number || n.phoneNumber;
@@ -574,7 +577,7 @@ function Dashboard() {
                                 setError('Failed to copy to clipboard');
                               }
                             }}
-                            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-slate-700"
+                            className="rounded-lg p-1.5 text-[var(--oto-muted)] hover:bg-black/5 dark:hover:bg-white/10"
                             title="Copy to clipboard"
                           >
                             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -582,8 +585,8 @@ function Dashboard() {
                             </svg>
                           </button>
                         </div>
-                        <span className="mt-1 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                          <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <span className="oto-live mt-1.5">
+                          <i />
                           Active
                         </span>
                       </div>
@@ -613,9 +616,9 @@ function Dashboard() {
                               ? new Date(activatedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
                               : 'Unknown'],
                           ].map(([label, value]) => (
-                            <div key={label} className="rounded-xl bg-gray-50 px-3 py-2 dark:bg-slate-900/50">
-                              <p className="text-[11px] text-gray-400">{label}</p>
-                              <p className="text-sm font-medium text-gray-900 dark:text-white">{value}</p>
+                            <div key={label} className="oto-meta">
+                              <p>{label}</p>
+                              <strong>{value}</strong>
                             </div>
                           ))}
                         </div>
@@ -628,43 +631,49 @@ function Dashboard() {
           )}
         </section>
 
-        <section className="dash-card dash-rise dash-rise-6 rounded-[28px] border border-gray-200/80 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+        <section className="oto-panel oto-in oto-in-6 p-5">
           <div className="mb-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-indigo-500">Billing</p>
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Manage your subscription</h2>
+              <p className="oto-kicker">Billing</p>
+              <h2 className="oto-title mt-1 text-xl font-semibold">Manage your subscription</h2>
             </div>
             <button
               type="button"
               onClick={() => navigate('/billing')}
-              className="hidden rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-300 sm:inline-flex"
+              className="oto-chip hidden sm:inline-flex"
             >
               Open billing
             </button>
           </div>
-          <div className="mb-4 flex items-center justify-between text-sm text-gray-700 dark:text-gray-300">
-            <span>Current plan</span>
-            <span className="font-semibold">{packageDetails.planName || 'No Plan'}</span>
+          <div className="mb-3 grid gap-3 sm:grid-cols-2">
+            <div className="oto-metric">
+              <p className="oto-muted text-xs font-medium">Current plan</p>
+              <strong className="!mt-2 !text-[22px]">{packageDetails.planName || 'No Plan'}</strong>
+            </div>
+            <div className="oto-metric">
+              <p className="oto-muted text-xs font-medium">Wallet</p>
+              <strong className="!mt-2 !text-[22px]">${Number(balance || 0).toFixed(2)}</strong>
+            </div>
           </div>
           {packageDetails.planName !== 'No Plan' && !isSmsCampaignPlan && addonPlans.length > 0 && (
             <button
               type="button"
               onClick={() => setAddonsDrawerOpen(true)}
-              className="mb-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-left hover:border-indigo-300 dark:border-slate-600 dark:bg-slate-900/40"
+              className="oto-addon mb-3"
             >
               <div>
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">Need more telecom credits?</p>
-                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                <p className="oto-title text-sm font-semibold">Need more telecom credits?</p>
+                <p className="oto-muted mt-0.5 text-xs">
                   Top up anytime. Add-ons stay active for 30 days.
                 </p>
               </div>
-              <span className="flex-shrink-0 text-xs font-medium text-indigo-600 dark:text-indigo-300">Shop add-ons</span>
+              <span className="oto-soft flex-shrink-0 text-xs font-semibold">Shop add-ons</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => navigate('/billing')}
-            className="inline-flex w-full items-center justify-center rounded-2xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-500"
+            className="oto-btn w-full px-4 py-3 text-sm"
           >
             Open Billing
           </button>
