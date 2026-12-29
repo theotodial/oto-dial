@@ -71,10 +71,10 @@ export const TOPUPS = Object.freeze([
   Object.freeze({ key: "payg_100", priceEnv: "STRIPE_PRICE_PAYG_100", amountUsd: 100 }),
 ]);
 
-/** Number add-ons are priced in Stripe but not sold until OTO Voice number provisioning ships. */
+/** Extra numbers beyond the plan quota: sold from Overview > Get a number (POST /api/otovoice/numbers/purchase). */
 export const NUMBER_ADDONS = Object.freeze([
-  Object.freeze({ key: "num_local", priceEnv: "STRIPE_PRICE_NUM_LOCAL", monthlyUsd: 3.99, sellable: false }),
-  Object.freeze({ key: "num_tollfree", priceEnv: "STRIPE_PRICE_NUM_TOLLFREE", monthlyUsd: 5.99, sellable: false }),
+  Object.freeze({ key: "num_local", priceEnv: "STRIPE_PRICE_NUM_LOCAL", monthlyUsd: 3.99, sellable: true }),
+  Object.freeze({ key: "num_tollfree", priceEnv: "STRIPE_PRICE_NUM_TOLLFREE", monthlyUsd: 5.99, sellable: true }),
 ]);
 
 const clean = (v) => String(v || "").trim();

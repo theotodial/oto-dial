@@ -18,7 +18,8 @@ import {
   Loader2,
   Activity,
   CreditCard } from "lucide-react";
-import { getOverview, getPhoneNumbers, assignPhoneNumber, listAgents } from "../api";
+import { getOverview, getPhoneNumbers, assignPhoneNumber, listAgents, releaseOtoVoiceNumber } from "../api";
+import GetNumberPanel from "../components/GetNumberPanel";
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, StatusBadge } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
 
@@ -56,6 +57,12 @@ export default function OverviewPage() {
   const [localDirection, setLocalDirection] = useState({});
   const [localAgentId, setLocalAgentId] = useState({});
 
+  const [reloadKey, setReloadKey] = useState(0);
+  const releaseNumber = async (num) => {
+    if (!window.confirm(`Release ${num.phoneNumber}? The number goes back to the carrier and any monthly add-on charge stops. This cannot be undone.`)) return;
+    try { await releaseOtoVoiceNumber(num.otovoice.id); setReloadKey((k) => k + 1); }
+    catch { window.alert("Could not release the number. Try again in a minute."); }
+  };
   useEffect(() => {
     let cancelled = false;
     Promise.allSettled([getOverview(), getPhoneNumbers(), listAgents()]).then(([ov, nums, ags]) => {
@@ -79,7 +86,7 @@ export default function OverviewPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   const handleSave = async (phoneNumber) => {
     setSaveStatus((prev) => ({ ...prev, [phoneNumber]: "pending" }));
@@ -196,14 +203,17 @@ export default function OverviewPage() {
 
       <Card
         title="Phone numbers"
-        subtitle="Route your OTO DIAL numbers to AI agents"
+        subtitle="Buy a number for AI calls, or route your OTO DIAL numbers to AI agents"
         icon={Hash}
         actions={
-          <button type="button" className="ov-btn-secondary ov-btn-sm" onClick={() => navigate("/buy-number")}>
-            <ShoppingCart /> Buy number
+          <button type="button" className="ov-btn-ghost ov-btn-sm" onClick={() => navigate("/buy-number")}>
+            <ShoppingCart /> Use an OTO DIAL number
           </button>
         }
       >
+        <div style={{ marginBottom: 12 }}>
+          <GetNumberPanel agents={agents} onChanged={() => setReloadKey((k) => k + 1)} />
+        </div>
         {loading ? (
           <SkeletonRows rows={2} height={56} />
         ) : phoneNumbers.length === 0 ? (
@@ -231,7 +241,11 @@ export default function OverviewPage() {
                       <div className="ov-mono" style={{ fontWeight: 600, fontSize: 14 }}>{num.phoneNumber}</div>
                       <div className="ov-text-muted" style={{ fontSize: 12 }}>
                         {[num.friendlyName, num.region, num.country].filter(Boolean).join(" · ") || "OTO DIAL number"}
+                        {num.otovoice ? ` · OTO Voice ${num.otovoice.source === "plan" ? "plan" : "add-on"} number${num.otovoice.status === "past_due" ? " (payment failed)" : ""}` : ""}
                       </div>
+                      {num.otovoice && (
+                        <button type="button" className="ov-btn-ghost ov-btn-sm" style={{ padding: "2px 6px", fontSize: 12 }} onClick={() => releaseNumber(num)}>Release</button>
+                      )}
                     </div>
                   </div>
                   <select className="ov-select" value={localDirection[num.phoneNumber] || "both"} onChange={(e) => setLocalDirection((p) => ({ ...p, [num.phoneNumber]: e.target.value }))}>

@@ -169,7 +169,7 @@ test("$10 reload is blocked for a new PAYG user, allowed after the $15 first dep
   assert.equal(validateCheckout({ priceId: "price_p15", mode: "payment", wallet: {}, env: ENV }).ok, true);
   assert.equal(validateCheckout({ priceId: "price_unknown", wallet: {}, env: ENV }).status, 400);
   assert.equal(validateCheckout({ priceId: "price_p15", mode: "subscription", wallet: {}, env: ENV }).error, "mode_mismatch");
-  assert.equal(validateCheckout({ priceId: "price_nl", wallet: {}, env: ENV }).error, "addon_not_available");
+  assert.equal(validateCheckout({ priceId: "price_nl", wallet: {}, env: ENV }).error, "use_numbers_page");
 
   // Through the HTTP route with a fake Stripe client.
   const created = [];

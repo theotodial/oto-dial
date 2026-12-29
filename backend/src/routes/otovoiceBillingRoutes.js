@@ -48,7 +48,7 @@ export function walletView(w) {
 export function validateCheckout({ priceId, mode, wallet, env = process.env }) {
   const d = resolvePrice(priceId, env);
   if (!d) return { status: 400, error: "unknown_price", message: "That price is not an OTO Voice plan or top-up." };
-  if (d.kind === "number_addon" && !d.sellable) return { status: 400, error: "addon_not_available", message: "Extra numbers are not available for purchase yet." };
+  if (d.kind === "number_addon") return { status: 400, error: "use_numbers_page", message: "Pick the exact number first: Overview > Get a number." };
   if (mode && mode !== d.mode) return { status: 400, error: "mode_mismatch", message: `This price must use mode "${d.mode}".` };
   if (d.kind === "topup") {
     const firstId = priceIdFor(FIRST_DEPOSIT_PRICE_ENV, env);

@@ -4,6 +4,8 @@ import OtoVoiceWallet from "../../../models/otovoice/OtoVoiceWallet.js";
 import OtoVoiceWalletLedger from "../../../models/otovoice/OtoVoiceWalletLedger.js";
 import OtoVoiceStripeEvent from "../../../models/otovoice/OtoVoiceStripeEvent.js";
 import { PLANS, buildPriceMap, resolvePrice } from "./config.js";
+import OtoVoiceNumber from "../../../models/otovoice/OtoVoiceNumber.js";
+import { provisionNumber, releaseNumber } from "../numbers/provisioning.js";
 
 /**
  * POST /api/otovoice/webhooks/stripe — OTO Voice's own Stripe endpoint (signing secret STRIPE_WEBHOOK_SECRET_OTOVOICE).
@@ -76,11 +78,70 @@ async function downgrade(W, L, wallet, { status, eventId, objectId, reason }) {
   return { downgraded: true, paused };
 }
 
+/** Number add-on subscriptions never touch the wallet's plan subscription. */
+export function isNumberAddonEvent(event, env = process.env) {
+  const obj = event?.data?.object || {};
+  if (event.type.startsWith("checkout.session.")) return obj.metadata?.kind === "number_addon";
+  if (event.type.startsWith("invoice.")) {
+    if (invoiceSubscriptionMeta(obj).kind === "number_addon") return true;
+    const kinds = (obj.lines?.data || []).map((l) => resolvePrice(linePriceId(l), env)?.kind).filter(Boolean);
+    return kinds.length > 0 && kinds.every((k) => k === "number_addon");
+  }
+  if (event.type.startsWith("customer.subscription.")) {
+    if (obj.metadata?.kind === "number_addon") return true;
+    const kinds = subscriptionPriceIds(obj).map((id) => resolvePrice(id, env)?.kind).filter(Boolean);
+    return kinds.length > 0 && kinds.every((k) => k === "number_addon");
+  }
+  return false;
+}
+
+async function processNumberAddonEvent(event, deps = {}) {
+  const N = deps.OtoVoiceNumber || OtoVoiceNumber;
+  const obj = event.data.object || {};
+  const subIdOf = (v) => (typeof v === "string" ? v : v?.id || "");
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const meta = obj.metadata || {};
+      if (!isOid(meta.otovoiceNumberId) || !isOid(meta.otovoiceUserId)) return { skipped: "no_number" };
+      if (obj.payment_status && !["paid", "no_payment_required"].includes(obj.payment_status)) return { skipped: "not_paid" };
+      const doc = await N.findOneAndUpdate(
+        { _id: meta.otovoiceNumberId, userId: meta.otovoiceUserId, status: { $in: ["pending_payment", "failed"] } },
+        { $set: { stripeSubscriptionId: subIdOf(obj.subscription), status: "provisioning", error: "" } },
+        { new: true }
+      );
+      if (!doc) return { skipped: "number_not_pending" };
+      const r = await (deps.provisionNumber || provisionNumber)(doc._id).catch((err) => ({ ok: false, error: err.message }));
+      return { numberProvisioned: Boolean(r.ok), error: r.ok ? undefined : r.error };
+    }
+    case "invoice.payment_failed": {
+      const sub = invoiceSubscriptionId(obj);
+      if (!sub) return { skipped: "no_subscription" };
+      await N.updateOne({ stripeSubscriptionId: sub, status: "active" }, { $set: { status: "past_due", error: "Monthly payment for this number failed. Update your card in Manage Billing." } });
+      return { numberPastDue: true };
+    }
+    case "invoice.paid": {
+      const sub = invoiceSubscriptionId(obj);
+      if (sub) await N.updateOne({ stripeSubscriptionId: sub, status: "past_due" }, { $set: { status: "active", error: "" } });
+      return { numberPaid: true };
+    }
+    case "customer.subscription.deleted": {
+      const doc = await N.findOne({ stripeSubscriptionId: obj.id, status: { $ne: "released" } }).lean();
+      if (!doc) return { skipped: "number_not_found" };
+      const r = await (deps.releaseNumber || releaseNumber)(doc._id).catch((err) => ({ ok: false, error: err.message }));
+      if (!r.ok) throw new Error("number release failed: " + (r.error || ""));
+      return { numberReleased: true };
+    }
+    default:
+      return { skipped: "number_addon_event" };
+  }
+}
+
 export async function processOtoVoiceEvent(event, ctx, deps = {}) {
   const W = deps.OtoVoiceWallet || OtoVoiceWallet;
   const L = deps.OtoVoiceWalletLedger || OtoVoiceWalletLedger;
   const env = deps.env || process.env;
   const obj = event.data.object || {};
+  if (isNumberAddonEvent(event, env)) return processNumberAddonEvent(event, deps);
 
   switch (event.type) {
     case "checkout.session.completed": {

@@ -416,3 +416,29 @@ export async function testCustomTool(agentId, toolId, args) {
   const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/custom-tools/${toolId}/test`, { args });
   return asObject(data);
 }
+
+// --- OTO Voice numbers (search / buy / release)
+export async function getOwnedOtoVoiceNumbers() {
+  const { data } = await axiosInstance.get(`${BASE}/numbers/owned`);
+  return asObject(data);
+}
+
+export async function searchOtoVoiceNumbers(params) {
+  const { data } = await axiosInstance.get(`${BASE}/numbers/available`, { params });
+  return asObject(data);
+}
+
+export async function purchaseOtoVoiceNumber(payload) {
+  const { data } = await axiosInstance.post(`${BASE}/numbers/purchase`, payload);
+  return asObject(data);
+}
+
+export async function retryOtoVoiceNumber(id, phoneNumber) {
+  const { data } = await axiosInstance.post(`${BASE}/numbers/${id}/retry`, { phoneNumber });
+  return asObject(data);
+}
+
+export async function releaseOtoVoiceNumber(id) {
+  const { data } = await axiosInstance.delete(`${BASE}/numbers/${id}`);
+  return asObject(data);
+}
