@@ -80,7 +80,6 @@ function Dashboard() {
   const { subscription, usage, hydrated: subscriptionHydrated, refreshSubscription } = useSubscription();
   const { toggleSidebar, isOpen: sidebarOpen } = useMobileSidebar();
 
-  const [balance, setBalance] = useState(0);
   const [numbers, setNumbers] = useState([]);
   const [packageDetails, setPackageDetails] = useState({
     remainingCredits: 0,
@@ -151,18 +150,10 @@ function Dashboard() {
     setError('');
     setSuccess('');
     try {
-      const [walletRes, numbersRes, addonsRes] = await Promise.all([
-        API.get('/api/wallet'),
+      const [numbersRes, addonsRes] = await Promise.all([
         API.get('/api/numbers'),
         API.get('/api/subscription/addons').catch(() => ({ error: true })),
       ]);
-
-      if (walletRes.error) {
-        console.warn('Failed to load wallet:', walletRes.error);
-        setBalance(0);
-      } else {
-        setBalance(walletRes.data?.balance ?? 0);
-      }
 
       if (numbersRes.error) {
         console.warn('Failed to load numbers:', numbersRes.error);
@@ -653,8 +644,12 @@ function Dashboard() {
               <strong className="!mt-2 !text-[22px]">{packageDetails.planName || 'No Plan'}</strong>
             </div>
             <div className="oto-metric">
-              <p className="oto-muted text-xs font-medium">Wallet</p>
-              <strong className="!mt-2 !text-[22px]">${Number(balance || 0).toFixed(2)}</strong>
+              <p className="oto-muted text-xs font-medium">
+                {isSmsCampaignPlan ? 'SMS remaining' : 'Remaining credits'}
+              </p>
+              <strong className="!mt-2 !text-[22px]">
+                {isSmsCampaignPlan ? smsDisplay : creditDisplay}
+              </strong>
             </div>
           </div>
           {packageDetails.planName !== 'No Plan' && !isSmsCampaignPlan && addonPlans.length > 0 && (
