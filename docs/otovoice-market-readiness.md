@@ -105,3 +105,82 @@ Dependency audit (`npm audit --omit=dev`, `pip-audit`):
 - Checks: backend 200, engine 200 (webrtc:true), buy logged-out 401, site 200, unsigned Telnyx webhook 401, ICE logged-out 401. Frontend chunk assets/index-BJJp8tL-.js (vite 71 s).
 - Rollback: /root/otodial-ops/rb-otovoice-webrtc.sh (= rb-otovoice-market-1.sh). Backups: /root/backups/otovoice-webrtc-20261228-192429, /root/backups/otovoice-market-1.
 - WebRTC probe (VPS-local, OtoDental, Cartesia): normal ICE host/host 207 ms, client TTFA 1670/1359/1227/1194 ms; relay-only via coturn ICE relay/host 88 ms, TTFA 1285/1025/1533/1324 ms; barge-in stopped agent audio 1.3 s / 0.6 s after caller started. LLM first token (~0.8 s) dominates.
+
+
+## 7. Dec 30 build (2026-12-30, PKT) — full report
+
+Branch `tenant-isolation`, rebased on e3c555a (Billing & Plans fix from the parallel billing run). One commit per feature.
+All OTO Voice backend suites pass (28 files) except the pre-existing `otovoice.soul.test.js` engine-default assertion
+(expects 120b; the engine was deliberately moved to 20b in 8638be6, unrelated to this build). Frontend `vite build` passes.
+
+### 7.1 Features built
+
+| # | Commit | Feature | What it does | Where in the UI | Endpoints / collections | Tests |
+|---|---|---|---|---|---|---|
+| 1 | d3442d0 | **AMD + voicemail drop** | Telnyx AMD on every outbound AI call (`detect`/`detect_beep`, `premium` via `OTOVOICE_AMD_MODE`). On a machine the agent is muted, waits for the beep, plays the uploaded recording or the message rendered in the agent's own voice (cached), falls back to carrier TTS, hangs up; outcome forced to `voicemail` and logged. | Agents › Live call › Voicemail drop (upload MP3/WAV, preview in agent voice); Call Logs › Call events | `POST /api/otovoice/agents/:id/voicemail-audio`, `POST /agents/:id/voicemail-preview`, public `GET /api/otovoice-public/voicemail/:token`; collection `otovoice_voicemail_audio`; `otovoice_calls.voicemail` | otovoice.voicemail (9) |
+| 2 | 5beda4b | **Live warm transfer** | Caller hears hold music; the agent dials the human (AMD on that leg), whispers the AI's one-line summary, then bridges. No answer / voicemail / timeout -> agent resumes and takes a message, or ends politely (per setting). Cold transfer kept. | Agents › Live call › Transfer to a human (style, whisper intro, ring time, fallback); Call Logs › Call events | `otovoice_calls.transfer`; `/otovoice-assets/hold.mp3` | otovoice.warmtransfer (7) |
+| 3 | 57a4c45 | **Custom function tools** | Up to 10 HTTPS tools per agent called mid-call with the caller's arguments (order lookups, CRM, balances). Headers encrypted at rest and masked in the UI, SSRF guard, 1-8 s timeout, "say while waiting" line, Test button, every call logged. | Agents › Tools › Custom tools | `GET/PUT /agents/:id/custom-tools`, `POST /agents/:id/custom-tools/:toolId/test`; `otovoice_agents.customTools` | otovoice.customtools (5), engine test_phone |
+| 4 | 9412cca | **Buy numbers for AI calls** | Search US/CA local or toll-free numbers, claim plan-included numbers, or pay a monthly Stripe add-on; auto-provisioned on the AI connection and routed to the chosen agent; retry and release (cancels the add-on). | Overview › Phone numbers › Get a number | `GET /numbers/owned`, `GET /numbers/available`, `POST /numbers/purchase`, `POST /numbers/:id/retry`, `DELETE /numbers/:id`; collection `otovoice_numbers`; Stripe add-on webhook path | otovoice.numbers (8) |
+| 5 | 1f107fb | **AI IVR / dispatch + Navigate IVR** | Named departments (up to 8) the agent routes to by caller intent (`transfer_call.destination`, enum in the engine tool). New `press_digits` tool lets the agent send DTMF to get through other companies' phone menus (validated 0-9*#w). | Agents › Live call › Transfer › Route by department; "press keypad keys" checkbox | `otovoice_agents.transferDestinations`; engine `send_dtmf` action | warmtransfer (+1), test_phone (+1) |
+| 6 | 3c1e821 | **Compliance controls** (Retell industry pages) | Per agent: recording/AI notice in the greeting; required disclosure word for word (FDCPA mini-Miranda preset) in the greeting or right after identity verification; identity verification before any account/patient/policy detail; PII redaction (Luhn-valid cards, SSNs, account/routing/policy numbers, CVV, DOB) in stored transcripts, summaries and webhooks; transcript retention 7/30/90/180/365 days (hourly purge job). Each call records whether the disclosure was actually said and whether identity was verified (`identity_verified` extraction). Works in Test Lab and on phone calls. | Agents › Live call › Compliance; Call Logs › Call events › Compliance | `otovoice_agents.compliance`, `otovoice_calls.compliance`, `retentionPurgedAt`; webhook payload `compliance` | otovoice.compliance (11) |
+| 7 | d03e75c | **Memory, AI QA and interruption on real phone calls** | Phone calls (outbound + inbound) now recall per-number caller memory and tell the agent when caller ID matches a saved contact (hint, not verification); memory updated after each call (toggle). AI QA rubric scoring now runs on every phone call (it only ran in Test Lab/campaigns). Test Lab now honours interruption sensitivity (was fixed at 400 ms). | Agents › Live call › Remember callers; Call Logs QA card | `otovoice_agents.memoryEnabled`; `otovoice_contacts` | compliance (+3) |
+| 8 | c437ac4 | **Branded caller name + verified-number status** | Set a 15-char caller name (CNAM listing) on any active local OTO Voice number via Telnyx `PATCH /phone_numbers/{id}/voice` (free on Telnyx, 12-72 h to propagate); outbound dials also send `from_display_name`. Number cards show "Verified caller · STIR/SHAKEN A" (Telnyx signs calls from owned numbers with A attestation) and a link to the free Free Caller Registry (Hiya/TNS/First Orion) to avoid "Spam likely". | Overview › Phone numbers (per OTO Voice number) | `PUT /numbers/:id/caller-name`; `otovoice_numbers.callerName/callerNameStatus/callerNameUpdatedAt` | otovoice.branding (5) |
+| 9 | 97d4ba7 | **Industry templates** | 9 new templates: Patient Access Line (HIPAA-minded), Compliant Collections (FDCPA/Reg F), Insurance Claims & Policy (FNOL), Loan Prequalification, Shipment Status (WISMO), Day-Before Delivery Confirmation, Retail Customer Care, Hotel Reservations & Guest Services, AI IVR / Smart Call Router. Each has compliance presets, QA rubric, test scenarios, extraction fields and, where needed, a disabled lookup tool (lookup_order, lookup_shipment, lookup_account, lookup_policy, check_availability) to point at the customer's API. Plus a `verify_caller` tool hook: when present, identity checks go through the customer's own service. | Agents › Pro templates gallery (new icons per industry) | — | otovoice.industry (4), phase4 updated (18 templates) |
+
+### 7.2 Retell feature pages — have / partial / missing (after this build)
+
+| Retell page | OTO Voice | Notes |
+|---|---|---|
+| Call transfer | **have** | Cold + warm with whisper, wait-for-human (AMD on the human leg), fallback, intent routing to departments. Missing: route to another AI agent (handoff). |
+| Book appointments | **have** | Google Calendar availability/booking, reschedule, confirmation email, appointment-confirmation template. Missing: SMS confirmation, Cal.com/other calendars. |
+| Knowledge base | **have** | Files/text/URLs, sync, search, built-in FAQs, self-learning suggestions. Missing: per-answer source citations shown in Call Logs. |
+| Navigate IVR | **have (new)** | `press_digits` DTMF tool + prompt to listen for menus. Missing: call-screening detection (Google Call Screen) as a separate state. |
+| Interruption handling | **have** | Sensitivity low/medium/high (now also in Test Lab), barge-in toggle, smart-turn, backchannel/fillers. Missing: "protected speech" (non-interruptible lines such as disclosures). |
+| Memory | **have (now on phone calls)** | Per-number memory recall + update, caller-ID match, toggle. |
+| Batch call | **have** | Campaigns: CSV import, schedule window, concurrency, retries, DNC, export. Missing: SMS follow-up steps. |
+| Branded call ID | **partial (new)** | CNAM listing (free) + SIP display name. Missing: Telnyx Branded Calling (logo/reason on handset; enterprise vetting + LOA, billable). |
+| Verified phone numbers | **partial (new)** | STIR/SHAKEN A shown, Free Caller Registry link. Missing: Telnyx Number Reputation monitoring (billable, needs Enterprise + LOA). |
+| Caller verification | **partial (new)** | Spoken verification fields, caller-ID match hint, `verify_caller` custom tool as system of record, call-log result. Missing: keypad (DTMF) PIN entry and SMS OTP. |
+| Post-call analysis | **have** | Summary, outcome, bool/text/number/selector fields, action items, email draft, webhook. |
+| AI QA | **have (now on phone calls)** | Rubric scoring per call + scenario suite. Missing: QA trends dashboard across calls. |
+| Voice AI API | **have** | Workspace API keys, public call trigger, webhooks, developer page. Missing: full agent CRUD over API keys, SDKs. |
+| Telephony | **have (new buy flow)** | Buy US/CA numbers, inbound + outbound, number-to-agent routing. Missing: bring-your-own SIP trunk / number import. |
+| Voicemail detection | **have (new)** | Hang up / leave recording / leave agent-voice message, logged per call. |
+
+### 7.3 Retell industry pages — what each needed and what was added
+
+| Industry | Retell highlights | Added |
+|---|---|---|
+| Overview | Industry agents + CRM/phone integrations | Industry template set + custom lookup tools |
+| Healthcare | HIPAA + BAA, intake, verification, refills, on-call routing, data retention | Patient Access Line template; ID verification, PII redaction, retention, recording notice. Missing: signed BAA/HIPAA programme (legal, not code), EHR connectors |
+| Financial services | Loan prequal, servicing, LOS/CRM integration | Loan Prequalification template (fair-lending guardrails, redaction) |
+| Insurance | Lead gen, policy inquiries, claims, CRM | Insurance Claims & Policy template (FNOL, lookup_policy) |
+| Logistics | WISMO, address verification (caller states address), reschedules, driver calls, quotes | Shipment Status + Day-Before Delivery templates (lookup_shipment, address rule) |
+| Retail | Order status, phone orders, returns/refunds, Shopify | Retail Customer Care template (lookup_order) |
+| Travel & hospitality | Reservations, guest services, campground/resort booking | Hotel Reservations & Guest Services template (check_availability) |
+| Debt collection | FDCPA/TCPA/CFPB compliance, payment plans, SMS payment links, escalation | Compliant Collections template: mini-Miranda after verification (audited per call), no third-party disclosure, Reg F limited-content voicemail, dispute/cease handling, lookup_account. Missing: SMS payment links |
+
+### 7.4 Telnyx Voice AI / AI Assistants comparison
+
+| Telnyx capability | OTO Voice |
+|---|---|
+| Assistant builder, model + voice per assistant | have (Single Prompt + Conversation Flow, Groq/Cartesia/Deepgram voices) |
+| Webhook tools during the call | have (custom tools, this build) |
+| Transfer / hang up / send DTMF | have (warm/cold, departments, press_digits) |
+| Attach to a number, inbound answered | have (number routing + buy numbers, this build) |
+| Insights (structured post-call) | have (post-call analysis fields) |
+| Testing | have (Test Lab WebRTC, phone test call, scenario suite) |
+| Version testing & traffic split (A/B) | **missing** — versions/publish exist, no traffic split |
+| Agent handoff (multi-agent) | **missing** — next candidate (reuse warm-transfer resume path) |
+| MCP servers, CRM integrations (Salesforce, HubSpot, Zendesk) | **partial** — custom HTTPS tools + webhooks + Google Calendar/Sheets; no native CRM connectors or MCP |
+| Web widget embed | **missing** |
+| SMS/messaging channel | **missing** (needs 10DLC registration and per-message cost) |
+| Number Reputation, Branded Calling | **partial** — see 7.2 (paid Telnyx products not enabled) |
+
+### 7.5 Still missing, with reasons
+- **SMS OTP, SMS payment links, SMS confirmations** — US A2P SMS needs 10DLC brand + campaign registration and per-message spend; not started without approval to spend.
+- **Telnyx Branded Calling / Number Reputation** — billable, require Enterprise registration + signed LOA; documented, not enabled.
+- **Keypad PIN entry for caller verification** — needs Telnyx `call.dtmf.received` -> engine text injection; engine has no injection channel yet.
+- **AI-to-AI handoff, A/B traffic split, web widget, native CRM connectors / MCP, BYO SIP trunk, protected speech, QA trends dashboard** — next build candidates.
+- **HIPAA BAA / SOC 2** — legal/compliance programmes, not code.
+- **Dependency upgrades** (mongoose/mongodb, nodemailer, exceljs, react-router majors) — shared with the live dialer; separate tested upgrade.
