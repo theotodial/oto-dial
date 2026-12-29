@@ -1,9 +1,15 @@
 import { useState, useEffect } from 'react';
-import { Sparkles, ChevronDown, Loader2, Workflow, Mic2, ArrowRight, CalendarCheck, Headphones, PhoneOutgoing, Stethoscope, Home, ShoppingBag } from 'lucide-react';
+import { Sparkles, ChevronDown, Loader2, Workflow, Mic2, ArrowRight, CalendarCheck, Headphones, PhoneOutgoing, Stethoscope, Home, ShoppingBag, ShieldCheck, Truck, BedDouble, Landmark, Receipt, Split } from 'lucide-react';
 import { listProTemplates, cloneProTemplate } from '../api';
 import { Skeleton } from './ui';
 
 const CATEGORY_ICONS = [
+  [/collect|debt/i, Receipt],
+  [/insurance/i, ShieldCheck],
+  [/logistic|deliver|shipment/i, Truck],
+  [/travel|hotel|hospitality/i, BedDouble],
+  [/financ|loan|lend/i, Landmark],
+  [/ivr|router/i, Split],
   [/appoint|book|schedul/i, CalendarCheck],
   [/support|service|help/i, Headphones],
   [/sales|outbound|lead/i, PhoneOutgoing],

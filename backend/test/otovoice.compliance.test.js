@@ -114,3 +114,8 @@ test("phone settle redacts PII, records the disclosure audit, runs AI QA and upd
   assert.ok(updates.some((u) => u.qaResult?.score === 90));
   assert.ok(updates.some((u) => u.summary === "Paid with card [card ****1111]."));
 });
+
+test("a verify_caller custom tool becomes the system of record for identity checks", () => {
+  const cfg = applyComplianceToSession({ greeting: "Hi", systemPrompt: "" }, { compliance: { verifyIdentity: true, verificationFields: ["PIN"] }, customTools: [{ name: "verify_caller", enabled: true }] });
+  assert.match(cfg.systemPrompt, /call verify_caller with them and continue ONLY if it confirms/);
+});

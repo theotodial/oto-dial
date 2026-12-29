@@ -44,6 +44,8 @@ export function applyComplianceToSession(cfg, agent) {
   if (c.recordingNotice) greeting = RECORDING_NOTICE + " " + greeting;
   if (c.verifyIdentity) {
     const what = c.verificationFields.length ? c.verificationFields.join(", ") : "full name and date of birth";
+    const verifyTool = (Array.isArray(agent?.customTools) ? agent.customTools : []).find((t) => t && t.enabled !== false && /^verify_(caller|identity|customer)$/.test(String(t.name || "")));
+    if (verifyTool) lines.push(`After collecting the verification answers, call ${verifyTool.name} with them and continue ONLY if it confirms the caller is verified; if it fails twice, offer a transfer or a message.`);
     lines.push(`Identity verification is required. Before you share or discuss ANY account, balance, appointment, medical, policy or personal details, verify the caller by asking for: ${what}. Ask one item at a time. If they can't verify, don't share details; offer to take a message or transfer them. Never read the verification answers back in full.`);
   }
   if (c.disclosure) {
