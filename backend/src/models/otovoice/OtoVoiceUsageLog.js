@@ -12,6 +12,8 @@ const OtoVoiceUsageLogSchema = new Schema(
     billedMinutes: { type: Number, default: 0 },
     ratePerMinuteUsd: { type: Number, default: 0 },
     amountUsd: { type: Number, default: 0 },
+    tier: { type: String, default: "" },
+    includedMinutesUsed: { type: Number, default: 0 },
     providerBreakdown: { type: Schema.Types.Mixed },
   },
   { collection: "otovoice_usage_logs", timestamps: true }

@@ -12,10 +12,24 @@ const OtoVoiceWalletSchema = new Schema(
     ratePerMinuteUsd: { type: Number, default: 0.08 },
     totalMinutesUsed: { type: Number, default: 0 },
     totalSpentUsd: { type: Number, default: 0 },
+
+    // Stripe billing (OTO Voice only; separate Stripe customer from the OTO DIAL dialer).
+    stripeCustomerId: { type: String, default: "", index: true },
+    stripeSubscriptionId: { type: String, default: "", index: true },
+    plan: { type: String, enum: ["none", "starter", "pro", "elite"], default: "none" },
+    subscriptionStatus: { type: String, default: "none" },
+    completedPaygDeposits: { type: Number, default: 0 },
+    totalDepositedUsd: { type: Number, default: 0 },
+    includedMinutesRemaining: { type: Number, default: 0 },
+    includedMinutesTotal: { type: Number, default: 0 },
+    includedNumbersQuota: { type: Number, default: 0 },
+    cycleStart: { type: Date, default: null },
+    cycleEnd: { type: Date, default: null },
+    lastInvoiceId: { type: String, default: "" },
+    aiRoutingPaused: { type: Boolean, default: false },
   },
   { collection: "otovoice_wallets", timestamps: true }
 );
 
 export const OtoVoiceWallet = models.OtoVoiceWallet || model("OtoVoiceWallet", OtoVoiceWalletSchema);
 export default OtoVoiceWallet;
-

@@ -88,6 +88,21 @@ export async function updateWalletMode(billingMode) {
   return res;
 }
 
+export async function getBillingSummary() {
+  const { data } = await axiosInstance.get("/api/billing/summary");
+  return asObject(data);
+}
+
+export async function createBillingCheckout(priceId, mode) {
+  const { data } = await axiosInstance.post("/api/billing/checkout-session", { priceId, mode });
+  return asObject(data);
+}
+
+export async function openBillingPortal() {
+  const { data } = await axiosInstance.post("/api/billing/portal", {});
+  return asObject(data);
+}
+
 export async function setTestMode(enabled) {
   const { data: res } = await axiosInstance.put(`${BASE}/wallet/test-mode`, { enabled });
   return asObject(res);

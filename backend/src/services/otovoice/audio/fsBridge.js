@@ -6,7 +6,9 @@ import {
   OtoVoiceIntegration,
   OtoVoiceWallet,
   OtoVoiceUsageLog,
+  OtoVoiceWalletLedger,
 } from "../../../models/otovoice/index.js";
+import { applyCallCharge, preCallCheck, voiceTierFor } from "../billing/metering.js";
 import { decryptSecret } from "../utils/crypto.js";
 import { runPostCallLearning } from "../learning/selfLearning.js";
 import {
@@ -59,6 +61,8 @@ export function handleBargeIn(session, { ws, eslApi } = {}) {
   }
 }
 
+const NOOP_LEDGER = { findOne: () => ({ lean: async () => null }), create: async (d) => d, updateOne: async () => ({}) };
+
 export async function settleAndAnalyzeCall({
   callId,
   userId,
@@ -81,31 +85,30 @@ export async function settleAndAnalyzeCall({
   const isPhone = mode === "phone_outbound" || mode === "phone_inbound";
 
   if (isPhone) {
-    let wallet = await WalletModel.findOne({ userId });
-    if (!wallet) {
-      wallet = await WalletModel.create({
+    // Metered once per call (ledger key call:<id>): plan minutes first when the plan covers the voice tier, then wallet.
+    const AgentModel = models?.OtoVoiceAgent || OtoVoiceAgent;
+    const LedgerModel = models?.OtoVoiceWalletLedger || (models ? NOOP_LEDGER : OtoVoiceWalletLedger);
+    const agentDoc = agentId && typeof AgentModel.findById === "function"
+      ? await Promise.resolve(AgentModel.findById(agentId)).then((q) => (q && typeof q.lean === "function" ? q.lean() : q)).catch(() => null)
+      : null;
+    const tier = voiceTierFor(agentDoc, integration);
+    const charge = await applyCallCharge({ WalletModel, LedgerModel, userId, callId: String(callId || ""), minutes: billedMinutes, tier, mode });
+    costUsd = charge.costUsd;
+    if (!charge.duplicate) {
+      await UsageLogModel.create({
         userId,
-        balanceUsd: 0,
-        totalMinutesUsed: 0,
-        totalSpentUsd: 0,
+        agentId,
+        callId,
+        mode,
+        rawSeconds: rawDurationSeconds,
+        billedMinutes,
+        ratePerMinuteUsd: charge.rateUsd,
+        amountUsd: costUsd,
+        tier,
+        includedMinutesUsed: charge.includedUsed,
+        createdAt: new Date(),
       });
     }
-    const ratePerMinuteUsd = wallet.ratePerMinuteUsd ?? 0.08;
-    costUsd = +(billedMinutes * ratePerMinuteUsd).toFixed(4);
-    wallet.totalMinutesUsed = (wallet.totalMinutesUsed || 0) + billedMinutes;
-    wallet.totalSpentUsd = +((wallet.totalSpentUsd || 0) + costUsd).toFixed(4);
-    wallet.balanceUsd = +((wallet.balanceUsd || 0) - costUsd).toFixed(4);
-    await wallet.save();
-
-    await UsageLogModel.create({
-      userId,
-      agentId,
-      callId,
-      mode,
-      billedMinutes,
-      costUsd,
-      createdAt: new Date(),
-    });
   }
 
   await CallModel.findByIdAndUpdate(
@@ -217,15 +220,16 @@ export async function originateTestCall({
 
   if (!skipWalletGate) {
     const wallet = await WalletModel.findOne({ userId });
-    const balanceUsd = wallet?.balanceUsd ?? 0;
-    const gate = canStartCall(balanceUsd, { mode: "phone_outbound" });
+    const gate = preCallCheck(wallet, voiceTierFor(agent, null));
     if (!gate.allowed) {
       return {
         ok: false,
         blocked: true,
-        reason: "insufficient_balance",
-        requiredUsd: 0.50,
+        reason: gate.reason,
+        requiredUsd: gate.requiredUsd,
         balanceUsd: gate.balanceUsd,
+        message: gate.message,
+        topUpUrl: gate.topUpUrl,
       };
     }
   }

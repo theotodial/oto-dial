@@ -1,0 +1,237 @@
+import Stripe from "stripe";
+import mongoose from "mongoose";
+import OtoVoiceWallet from "../../../models/otovoice/OtoVoiceWallet.js";
+import OtoVoiceWalletLedger from "../../../models/otovoice/OtoVoiceWalletLedger.js";
+import OtoVoiceStripeEvent from "../../../models/otovoice/OtoVoiceStripeEvent.js";
+import { PLANS, buildPriceMap, resolvePrice } from "./config.js";
+
+/**
+ * POST /api/otovoice/webhooks/stripe — OTO Voice's own Stripe endpoint (signing secret STRIPE_WEBHOOK_SECRET_OTOVOICE).
+ * The OTO DIAL dialer webhook (/api/webhooks/stripe, STRIPE_WEBHOOK_SECRET) is separate and unchanged.
+ * Stripe delivers every account event to every endpoint, so anything not tagged as OTO Voice is acknowledged and ignored.
+ */
+
+const round4 = (n) => Math.round(Number(n || 0) * 10000) / 10000;
+const toDate = (s) => (s ? new Date(Number(s) * 1000) : null);
+const isOid = (v) => mongoose.isValidObjectId(String(v || "")) && /^[a-f0-9]{24}$/i.test(String(v || ""));
+
+let stripeSingleton = null;
+function defaultStripe() {
+  if (!stripeSingleton) stripeSingleton = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_unset");
+  return stripeSingleton;
+}
+
+export function invoiceSubscriptionMeta(invoice) {
+  return invoice?.parent?.subscription_details?.metadata || invoice?.subscription_details?.metadata || {};
+}
+export function invoiceSubscriptionId(invoice) {
+  const v = invoice?.parent?.subscription_details?.subscription || invoice?.subscription || "";
+  return typeof v === "string" ? v : v?.id || "";
+}
+function linePriceId(line) {
+  const p = line?.pricing?.price_details?.price || line?.price?.id || line?.price || "";
+  return typeof p === "string" ? p : p?.id || "";
+}
+function subscriptionPriceIds(sub) {
+  return (sub?.items?.data || []).map((i) => (typeof i?.price === "string" ? i.price : i?.price?.id)).filter(Boolean);
+}
+
+/** null when the event is not OTO Voice's (dialer events, other apps). */
+export function otovoiceEventContext(event, env = process.env) {
+  const obj = event?.data?.object || {};
+  const map = buildPriceMap(env);
+  if (event.type.startsWith("checkout.session.")) {
+    return obj.metadata?.app === "otovoice" ? { userId: obj.metadata.otovoiceUserId || "" } : null;
+  }
+  if (event.type.startsWith("invoice.")) {
+    const meta = invoiceSubscriptionMeta(obj);
+    const ours = meta.app === "otovoice" || (obj.metadata?.app === "otovoice") || (obj.lines?.data || []).some((l) => map.has(linePriceId(l)));
+    return ours ? { userId: meta.otovoiceUserId || obj.metadata?.otovoiceUserId || "" } : null;
+  }
+  if (event.type.startsWith("customer.subscription.")) {
+    const ours = obj.metadata?.app === "otovoice" || subscriptionPriceIds(obj).some((id) => map.has(id));
+    return ours ? { userId: obj.metadata?.otovoiceUserId || "" } : null;
+  }
+  return null;
+}
+
+async function findWallet(W, { userId, subscriptionId, customerId }) {
+  if (isOid(userId)) {
+    return W.findOneAndUpdate({ userId }, { $setOnInsert: { userId, balanceUsd: 0, billingMode: "payg" } }, { new: true, upsert: true });
+  }
+  if (subscriptionId) {
+    const w = await W.findOne({ stripeSubscriptionId: subscriptionId });
+    if (w) return w;
+  }
+  if (customerId) return W.findOne({ stripeCustomerId: customerId });
+  return null;
+}
+
+async function downgrade(W, L, wallet, { status, eventId, objectId, reason }) {
+  const paused = Number(wallet.balanceUsd || 0) <= 0;
+  const set = { subscriptionStatus: status, includedMinutesRemaining: 0, includedNumbersQuota: 0, aiRoutingPaused: paused };
+  if (status === "canceled") Object.assign(set, { plan: "none", stripeSubscriptionId: "", billingMode: "payg", includedMinutesTotal: 0 });
+  await W.updateOne({ _id: wallet._id }, { $set: set });
+  await L.create({ userId: wallet.userId, type: "subscription_change", plan: status === "canceled" ? "none" : wallet.plan, stripeEventId: eventId, stripeObjectId: objectId, note: reason + (paused ? "; AI routing paused (wallet <= 0)" : "") });
+  return { downgraded: true, paused };
+}
+
+export async function processOtoVoiceEvent(event, ctx, deps = {}) {
+  const W = deps.OtoVoiceWallet || OtoVoiceWallet;
+  const L = deps.OtoVoiceWalletLedger || OtoVoiceWalletLedger;
+  const env = deps.env || process.env;
+  const obj = event.data.object || {};
+
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const meta = obj.metadata || {};
+      if (obj.mode === "payment" && meta.kind === "payg_topup") {
+        if (obj.payment_status !== "paid") return { skipped: "not_paid" };
+        const d = resolvePrice(meta.priceId, env);
+        if (!d || d.kind !== "topup") return { skipped: "unknown_topup_price" };
+        if (Number(obj.amount_total || 0) + 1 < Math.round(d.amountUsd * 100)) return { skipped: "amount_mismatch" };
+        if (!isOid(meta.otovoiceUserId)) return { skipped: "no_user" };
+        const key = `topup:${obj.id}`;
+        try {
+          await L.create({ userId: meta.otovoiceUserId, type: "topup", amountUsd: d.amountUsd, stripeEventId: event.id, stripeObjectId: obj.id, idempotencyKey: key, note: d.envName });
+        } catch (err) {
+          if (err?.code === 11000) return { duplicate: true };
+          throw err;
+        }
+        const set = { aiRoutingPaused: false };
+        if (obj.customer) set.stripeCustomerId = String(obj.customer);
+        const w = await W.findOneAndUpdate(
+          { userId: meta.otovoiceUserId },
+          { $inc: { balanceUsd: d.amountUsd, completedPaygDeposits: 1, totalDepositedUsd: d.amountUsd }, $set: set, $setOnInsert: { billingMode: "payg" } },
+          { new: true, upsert: true }
+        );
+        await L.updateOne({ idempotencyKey: key }, { $set: { balanceAfterUsd: round4(w.balanceUsd) } });
+        return { credited: d.amountUsd, balanceUsd: round4(w.balanceUsd), completedPaygDeposits: w.completedPaygDeposits };
+      }
+      if (obj.mode === "subscription" && isOid(meta.otovoiceUserId)) {
+        const set = {};
+        if (obj.customer) set.stripeCustomerId = String(obj.customer);
+        if (obj.subscription) set.stripeSubscriptionId = String(typeof obj.subscription === "string" ? obj.subscription : obj.subscription.id);
+        await W.findOneAndUpdate({ userId: meta.otovoiceUserId }, { $set: set, $setOnInsert: { balanceUsd: 0, billingMode: "payg" } }, { upsert: true });
+        return { linked: true };
+      }
+      return { skipped: "not_applicable" };
+    }
+
+    case "invoice.paid": {
+      const subscriptionId = invoiceSubscriptionId(obj);
+      if (!subscriptionId) return { skipped: "not_subscription_invoice" };
+      const meta = invoiceSubscriptionMeta(obj);
+      const lines = obj.lines?.data || [];
+      let plan = null;
+      let line = null;
+      for (const l of lines) {
+        const d = resolvePrice(linePriceId(l), env);
+        if (d?.kind === "plan" && !l.proration) { plan = PLANS[d.planKey]; line = l; }
+      }
+      if (!plan && PLANS[meta.planKey]) plan = PLANS[meta.planKey];
+      if (!plan) return { skipped: "no_plan_line" };
+      const wallet = await findWallet(W, { userId: ctx.userId || meta.otovoiceUserId, subscriptionId, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      const key = `cycle:${obj.id}`;
+      try {
+        await L.create({ userId: wallet.userId, type: "subscription_cycle", plan: plan.key, minutes: plan.includedMinutes, amountUsd: 0, stripeEventId: event.id, stripeObjectId: obj.id, idempotencyKey: key, note: `${plan.name} cycle: ${plan.includedMinutes} min, ${plan.includedNumbers} number(s)` });
+      } catch (err) {
+        if (err?.code === 11000) return { duplicate: true };
+        throw err;
+      }
+      const period = line?.period || {};
+      await W.updateOne({ _id: wallet._id }, {
+        $set: {
+          plan: plan.key, subscriptionStatus: "active", billingMode: "subscription", stripeSubscriptionId: subscriptionId,
+          ...(obj.customer ? { stripeCustomerId: String(obj.customer) } : {}),
+          includedMinutesRemaining: plan.includedMinutes, includedMinutesTotal: plan.includedMinutes, includedNumbersQuota: plan.includedNumbers,
+          cycleStart: toDate(period.start) || new Date(), cycleEnd: toDate(period.end), lastInvoiceId: obj.id, aiRoutingPaused: false,
+        },
+      });
+      return { reset: true, plan: plan.key, includedMinutes: plan.includedMinutes };
+    }
+
+    case "invoice.payment_failed": {
+      const subscriptionId = invoiceSubscriptionId(obj);
+      if (!subscriptionId) return { skipped: "not_subscription_invoice" };
+      const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      if (wallet.stripeSubscriptionId && wallet.stripeSubscriptionId !== subscriptionId) return { skipped: "other_subscription" };
+      return downgrade(W, L, wallet, { status: "past_due", eventId: event.id, objectId: obj.id, reason: "Invoice payment failed" });
+    }
+
+    case "customer.subscription.deleted": {
+      const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId: obj.id, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      if (wallet.stripeSubscriptionId && wallet.stripeSubscriptionId !== obj.id) return { skipped: "other_subscription" };
+      return downgrade(W, L, wallet, { status: "canceled", eventId: event.id, objectId: obj.id, reason: "Subscription canceled" });
+    }
+
+    case "customer.subscription.updated": {
+      const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId: obj.id, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      if (wallet.stripeSubscriptionId && wallet.stripeSubscriptionId !== obj.id) return { skipped: "other_subscription" };
+      const status = String(obj.status || "");
+      if (["past_due", "unpaid", "incomplete_expired", "canceled", "paused"].includes(status)) {
+        return downgrade(W, L, wallet, { status: status === "incomplete_expired" ? "canceled" : status, eventId: event.id, objectId: obj.id, reason: `Subscription ${status}` });
+      }
+      if (!["active", "trialing"].includes(status)) return { skipped: `status_${status}` };
+      const planKey = subscriptionPriceIds(obj).map((id) => resolvePrice(id, env)).find((d) => d?.kind === "plan")?.planKey;
+      const plan = PLANS[planKey];
+      if (!plan) return { skipped: "no_plan_item" };
+      const set = { subscriptionStatus: status, stripeSubscriptionId: obj.id, billingMode: "subscription" };
+      // Only an already-active plan that changed tier is re-scoped here; first activation waits for invoice.paid.
+      if (wallet.plan !== "none" && wallet.plan !== plan.key && ["active", "trialing"].includes(wallet.subscriptionStatus)) {
+        const used = Math.max(0, Number(wallet.includedMinutesTotal || 0) - Number(wallet.includedMinutesRemaining || 0));
+        Object.assign(set, { plan: plan.key, includedMinutesTotal: plan.includedMinutes, includedMinutesRemaining: Math.max(0, plan.includedMinutes - used), includedNumbersQuota: plan.includedNumbers });
+        await L.create({ userId: wallet.userId, type: "subscription_change", plan: plan.key, stripeEventId: event.id, stripeObjectId: obj.id, note: `Plan changed ${wallet.plan} -> ${plan.key}; ${used} min already used this cycle` });
+      }
+      await W.updateOne({ _id: wallet._id }, { $set: set });
+      return { updated: true, plan: set.plan || wallet.plan, status };
+    }
+    default:
+      return { skipped: "unhandled_type" };
+  }
+}
+
+export function createOtoVoiceStripeWebhookHandler(deps = {}) {
+  return async function otovoiceStripeWebhook(req, res) {
+    const env = deps.env || process.env;
+    const secret = String(env.STRIPE_WEBHOOK_SECRET_OTOVOICE || "").trim();
+    if (!secret) return res.status(503).json({ error: "otovoice_webhook_not_configured" });
+    const sig = req.headers?.["stripe-signature"];
+    const raw = req.body;
+    if (!sig || !(Buffer.isBuffer(raw) || typeof raw === "string")) return res.status(400).json({ error: "invalid_signature" });
+    let event;
+    try {
+      event = (deps.stripe || defaultStripe()).webhooks.constructEvent(raw, sig, secret);
+    } catch {
+      return res.status(400).json({ error: "invalid_signature" });
+    }
+    const ctx = otovoiceEventContext(event, env);
+    if (!ctx) return res.status(200).json({ received: true, ignored: true });
+
+    const E = deps.OtoVoiceStripeEvent || OtoVoiceStripeEvent;
+    try {
+      await E.create({ eventId: event.id, type: event.type, status: "processing", userId: String(ctx.userId || "") });
+    } catch (err) {
+      if (err?.code === 11000) return res.status(200).json({ received: true, duplicate: true });
+      console.error("[OtoVoice Billing] event store failed:", err.message);
+      return res.status(500).json({ error: "event_store_failed" });
+    }
+    try {
+      const result = await processOtoVoiceEvent(event, ctx, deps);
+      await E.updateOne({ eventId: event.id }, { $set: { status: result?.skipped ? "ignored" : "processed", note: String(result?.skipped || "") } });
+      console.log(`[OtoVoice Billing] ${event.type} ${event.id} -> ${JSON.stringify(result)}`);
+      return res.status(200).json({ received: true, result });
+    } catch (err) {
+      // Let Stripe retry: forget the event so the retry is processed.
+      await E.deleteOne({ eventId: event.id }).catch(() => {});
+      console.error(`[OtoVoice Billing] ${event.type} ${event.id} failed: ${err.message}`);
+      return res.status(500).json({ error: "processing_failed" });
+    }
+  };
+}
+
+export default createOtoVoiceStripeWebhookHandler;

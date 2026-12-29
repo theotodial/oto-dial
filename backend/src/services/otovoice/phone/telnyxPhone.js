@@ -8,7 +8,8 @@ import {
   OtoVoiceWallet,
 } from "../../../models/otovoice/index.js";
 import PhoneNumber from "../../../models/PhoneNumber.js";
-import { canStartCall, isTestModeEnabled } from "../utils/billingGuard.js";
+import { isTestModeEnabled } from "../utils/billingGuard.js";
+import { affordableSeconds, preCallCheck, voiceTierFor } from "../billing/metering.js";
 import {
   buildEngineSessionConfig,
   engineBaseUrl,
@@ -209,8 +210,8 @@ export async function startPhoneCall({
     const today = await Call.countDocuments({ userId, testCall: true, startedAt: { $gte: new Date(now - 24 * 60 * 60 * 1000) } });
     if (today >= cfg.testCallsPerDay) return { ok: false, status: 429, error: "daily_test_call_limit", limit: cfg.testCallsPerDay };
   } else {
-    const gate = canStartCall(wallet?.balanceUsd ?? 0, { mode: "phone_outbound" });
-    if (!gate.allowed) return { ok: false, status: 402, error: "insufficient_balance", blocked: true, balanceUsd: gate.balanceUsd, requiredUsd: 0.5 };
+    const gate = preCallCheck(wallet, voiceTierFor(agent, null));
+    if (!gate.allowed) return { ok: false, status: 402, error: gate.reason, blocked: true, balanceUsd: gate.balanceUsd, requiredUsd: gate.requiredUsd, message: gate.message, topUpUrl: gate.topUpUrl };
   }
 
   const health = await (deps.engineHealth || engineHealth)({ force: true });
@@ -293,6 +294,41 @@ export async function hangupPhoneCall({ userId, callId }, deps = {}) {
   return { ok: r.ok || r.status === 422, status: 200 };
 }
 
+const GUARD_MARGIN_SECONDS = 3;
+const GUARD_MAX_INTERVAL_MS = 15000;
+
+/** Zero-bleed guard for billable live calls: hang up just before talk time exceeds what plan minutes + wallet cover. */
+export function startBillingGuard(s, deps = {}) {
+  if (!s || s.free || s.guardTimer || s.hungUp) return;
+  const Wallet = deps.OtoVoiceWallet || OtoVoiceWallet;
+  const tier = voiceTierFor(s.agent, s.integration);
+  const tick = async () => {
+    s.guardTimer = null;
+    if (s.hungUp || s.settled) return;
+    const wallet = await Wallet.findOne({ userId: s.userId }).lean();
+    const limit = affordableSeconds(wallet, tier);
+    const elapsed = (Date.now() - (s.answeredAt || Date.now())) / 1000;
+    const left = limit - GUARD_MARGIN_SECONDS - elapsed;
+    if (left <= 0) {
+      s.endReasonOverride = "wallet_exhausted";
+      console.log("[OtoVoice Phone] billing guard hangup callId=" + s.callId + " limitSec=" + limit + " tier=" + tier);
+      if (s.callControlId) {
+        await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: (deps.config || phoneConfig()).apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
+      }
+      return;
+    }
+    s.guardTimer = setTimeout(() => tick().catch(() => {}), Math.max(1000, Math.min(GUARD_MAX_INTERVAL_MS, left * 1000)));
+    s.guardTimer.unref?.();
+  };
+  s.guardTimer = setTimeout(() => tick().catch(() => {}), 0);
+  s.guardTimer.unref?.();
+}
+
+export function stopBillingGuard(s) {
+  if (s?.guardTimer) clearTimeout(s.guardTimer);
+  if (s) s.guardTimer = null;
+}
+
 async function maybeSettle(s, deps = {}) {
   if (s.settled || !s.hungUp) return;
   if (!s.reported && Date.now() - s.endedAt < 8000) return; // give the engine report a moment
@@ -371,6 +407,7 @@ export async function handlePhoneEvent(req, res, deps = {}) {
     if (ev.event_type === "call.answered") {
       s.answeredAt = at;
       await Call.findByIdAndUpdate(s.callId, { status: "active", "carrier.answeredAt": new Date(at) });
+      if (!deps.skipBillingGuard) startBillingGuard(s, deps);
     } else if (ev.event_type === "call.machine.detection.ended") {
       const result = String(p.result || "");
       await Call.findByIdAndUpdate(s.callId, { "carrier.amdResult": result });
@@ -390,6 +427,7 @@ export async function handlePhoneEvent(req, res, deps = {}) {
       await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
     } else if (ev.event_type === "call.hangup") {
       s.hungUp = true;
+      stopBillingGuard(s);
       s.endedAt = at;
       s.hangupCause = String(p.hangup_cause || "");
       await maybeSettle(s, deps);
@@ -423,7 +461,7 @@ export async function answerInboundCall(p, deps = {}) {
   const agent = liveAgent(draft);
   const wallet = await (deps.OtoVoiceWallet || OtoVoiceWallet).findOne({ userId }).lean();
   const free = isTestModeEnabled(wallet);
-  if (!free && !canStartCall(wallet?.balanceUsd ?? 0, { mode: "phone_outbound" }).allowed) return reject("USER_BUSY");
+  if (!free && !preCallCheck(wallet, voiceTierFor(agent, integration)).allowed) return reject("USER_BUSY");
   const health = await (deps.engineHealth || engineHealth)({ force: true });
   if (!health.healthy) return reject("USER_BUSY");
 

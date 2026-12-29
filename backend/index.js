@@ -141,6 +141,8 @@ import conferenceRoutes from "./src/routes/conferenceRoutes.js";
 import transcriptRoutes, { createStandaloneTranscriptRouter } from "./src/routes/transcriptRoutes.js";
 import recordingRoutes from "./src/routes/recordingRoutes.js";
 import otovoiceRoutes, { googleCalendarCallbackHandler } from "./src/routes/otovoiceRoutes.js";
+import createOtoVoiceBillingRouter from "./src/routes/otovoiceBillingRoutes.js";
+import { createOtoVoiceStripeWebhookHandler } from "./src/services/otovoice/billing/stripeWebhook.js";
 import { triggerOutboundCallHandler } from "./src/routes/otovoiceWebhooksAndTemplatesRoutes.js";
 import { startCampaignScheduler } from "./src/services/otovoice/campaigns/runner.js";
 import { attachOtoVoiceWsServer } from "./src/services/otovoice/audio/fsBridge.js";
@@ -360,6 +362,9 @@ app.use(
   stripeWebhookRoutes
 );
 app.use("/api/webhooks", stripeEmailWebhook);
+// OTO Voice Stripe webhook: own endpoint + secret (STRIPE_WEBHOOK_SECRET_OTOVOICE), raw body, before JSON parsing.
+const otovoiceStripeWebhook = createOtoVoiceStripeWebhookHandler();
+app.post("/api/otovoice/webhooks/stripe", express.raw({ type: "application/json" }), (req, res) => otovoiceStripeWebhook(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 
 app.use(
   express.json({
@@ -552,6 +557,9 @@ app.post(ENGINE_REPORT_PATH, (req, res) => handleEngineCallReport(req, res).catc
 app.post(PHONE_EVENTS_PATH, (req, res) => handlePhoneEvent(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_ACTION_PATH, (req, res) => handlePhoneAction(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_REPORT_PATH, (req, res) => handlePhoneReport(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
+const otovoiceBillingRouter = createOtoVoiceBillingRouter();
+app.use("/api/billing", authenticateUser, otovoiceBillingRouter); // OTO Voice Stripe checkout / portal / summary
+app.use("/api/otovoice/billing", authenticateUser, otovoiceBillingRouter);
 app.use("/api/otovoice", authenticateUser, otovoiceRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
 startRecordingCleanup();
 app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);
