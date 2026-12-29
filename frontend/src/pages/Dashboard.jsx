@@ -49,11 +49,12 @@ const MenuIcon = () => (
 
 function useCountUp(value, active) {
   const numeric = Number(value);
+  const safe = Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
   const [shown, setShown] = useState(0);
 
   useEffect(() => {
-    if (!active || !Number.isFinite(numeric)) {
-      setShown(numeric || 0);
+    if (!active) {
+      setShown(safe);
       return undefined;
     }
     const start = performance.now();
@@ -62,12 +63,13 @@ function useCountUp(value, active) {
     const tick = (now) => {
       const progress = Math.min(1, (now - start) / duration);
       const eased = 1 - (1 - progress) ** 3;
-      setShown(Math.round(numeric * eased));
+      const next = Math.round(safe * eased);
+      setShown(next === 0 ? 0 : next);
       if (progress < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [numeric, active]);
+  }, [safe, active]);
 
   return shown;
 }
