@@ -43,6 +43,8 @@ import { startPhoneCall, hangupPhoneCall, phoneStatus } from '../services/otovoi
 import { assertPublicUrl } from '../services/otovoice/utils/safeUrl.js';
 import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
 import { saveUploadedVoicemail, prepareVoicemailAudio } from '../services/otovoice/phone/voicemailDrop.js';
+import { publicCustomTools } from '../services/otovoice/tools/customTools.js';
+import otovoiceCustomToolsRoutes from './otovoiceCustomToolsRoutes.js';
 const stateSecret = () => {
   const s = process.env.JWT_SECRET;
   if (!s) throw Object.assign(new Error('Server auth secret is not configured'), { status: 503 });
@@ -65,7 +67,13 @@ const asyncHandler = (fn) => (req, res, next) => {
 const serializeAgent = (doc) => {
   const obj = doc && typeof doc.toObject === 'function' ? doc.toObject() : doc;
   if (!obj) return obj;
-  return { ...obj, id: String(obj._id) };
+  const { versions, ...rest } = obj;
+  return {
+    ...rest,
+    ...(versions ? { versions: versions.map(({ snapshot, ...v }) => v) } : {}),
+    customTools: publicCustomTools(obj.customTools || []),
+    id: String(obj._id),
+  };
 };
 
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -974,5 +982,6 @@ router.use(otovoicePhase3Routes);
 router.use(otovoiceWebhooksAndTemplatesRoutes);
 router.use(otovoiceCampaignRoutes);
 router.use(otovoiceAnalyticsRoutes);
+router.use(otovoiceCustomToolsRoutes);
 
 export default router;

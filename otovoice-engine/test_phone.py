@@ -72,6 +72,14 @@ class PhoneTransportTests(unittest.TestCase):
         self.assertIn("summary", t.properties)
         self.assertIn("reason", t.properties)
 
+    def test_custom_business_tools_are_exposed_without_urls(self):
+        spec = {"name": "check_order", "description": "Look up an order by number", "properties": {"order_id": {"type": "string", "description": "Order number"}}, "required": ["order_id", "ghost"], "timeoutMs": 4000}
+        tools, fns = phone.build_call_tools({"endCall": True, "custom": [spec, {"name": "end_call"}]}, {"actionUrl": "http://127.0.0.1:5000/x"})
+        self.assertEqual(sorted(fns), ["check_order", "end_call"])
+        t = [x for x in tools.standard_tools if x.name == "check_order"][0]
+        self.assertEqual(t.required, ["order_id"])
+        self.assertNotIn("url", json.dumps(t.properties))
+
     def test_serializer_available(self):
         self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
 

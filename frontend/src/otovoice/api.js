@@ -400,3 +400,19 @@ export async function previewVoicemail(agentId, message) {
   const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/voicemail-preview`, { message });
   return asObject(data);
 }
+
+// --- Custom function tools
+export async function getCustomTools(agentId) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${agentId}/custom-tools`);
+  return asArray(data, 'tools');
+}
+
+export async function saveCustomTools(agentId, tools) {
+  const { data } = await axiosInstance.put(`${BASE}/agents/${agentId}/custom-tools`, { tools });
+  return asArray(data, 'tools');
+}
+
+export async function testCustomTool(agentId, toolId, args) {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/custom-tools/${toolId}/test`, { args });
+  return asObject(data);
+}

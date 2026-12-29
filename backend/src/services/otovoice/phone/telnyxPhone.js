@@ -21,6 +21,7 @@ import { settleAndAnalyzeCall } from "../audio/fsBridge.js";
 import { dispatchCallWebhook } from "../webhooks/dispatcher.js";
 import { verifyTelnyxSignature } from "../../../middleware/verifyTelnyxWebhook.js";
 import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction } from "./voicemailDrop.js";
+import { engineToolSchemas, executeCustomTool } from "../tools/customTools.js";
 
 /**
  * Real PSTN calls on the Pipecat engine via Telnyx Call Control media streaming.
@@ -79,14 +80,15 @@ function phoneSessionConfig(agent, base, cfg) {
   base.maxSeconds = Math.min(Number(base.maxSeconds) || cfg.maxSeconds, cfg.maxSeconds);
   base.channel = "phone";
   base.bargeInMs = agent.bargeIn === false ? 600 : ({ low: 600, medium: 400, high: 250 }[agent.interruptionSensitivity] || 400);
-  base.phoneTools = { endCall: true, transfer: Boolean(agent.transferNumber && isNanp(agent.transferNumber)) };
+  base.phoneTools = { endCall: true, transfer: Boolean(agent.transferNumber && isNanp(agent.transferNumber)), custom: engineToolSchemas(agent.customTools) };
   const warm = agent.transferMode === "warm";
   base.systemPrompt = String(base.systemPrompt || "") + "\n\nThis is a real phone call. When the caller is finished, say one short goodbye and then call end_call." +
     (base.phoneTools.transfer
       ? (warm
         ? " If the caller asks for a person or needs something you cannot do, tell them you'll get someone on the line and ask them to hold, then call transfer_call with a one-sentence summary of who the caller is and what they need (the human hears it before you connect them)."
         : " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_call.")
-      : " If the caller asks for a person, offer to take a message; you cannot transfer this call.");
+      : " If the caller asks for a person, offer to take a message; you cannot transfer this call.") +
+    (base.phoneTools.custom.length ? " You also have these business tools: " + base.phoneTools.custom.map((t) => t.name).join(", ") + ". Use them when the caller needs that information or action, and answer from what they return; never invent results." : "");
   return base;
 }
 
@@ -372,6 +374,7 @@ async function maybeSettle(s, deps = {}) {
       mode: s.free ? "phone_test" : s.inbound ? "phone_inbound" : "phone_outbound",
       rawDurationSeconds: seconds,
       transcript,
+      toolCalls: (s.toolCalls || []).slice(0, 50),
       latencies: avg ? { totalTurnLatencyMs: avg, totalMs: avg } : {},
       integration: s.integration,
       forcedOutcome: s.forcedOutcome || null,
@@ -822,6 +825,14 @@ export async function handlePhoneAction(req, res, deps = {}) {
     s.endReasonOverride = "agent_ended";
     await telnyx("POST", "/calls/" + cc + "/actions/hangup", {}, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
     return;
+  }
+  if (body.action === "custom_tool") {
+    const tool = (s.agent?.customTools || []).find((t) => t && t.enabled !== false && t.name === String(body.tool || ""));
+    if (!tool) return res.json({ ok: false, error: "unknown_tool" });
+    const out = await (deps.executeTool || executeCustomTool)(tool, body.args || {}, { callId: s.callId, agentId: s.agent?._id, from: s.inbound ? s.callerNumber : s.ourNumber, to: s.inbound ? s.ourNumber : "", test: Boolean(s.free) });
+    (s.toolCalls ||= []).push({ name: tool.name, mode: "custom", args: out.args, result: out.ok ? out.result : { error: out.error || "http_" + out.status }, ms: out.ms, ts: new Date() });
+    if (s.toolCalls.length > 50) s.toolCalls.shift();
+    return res.json({ ok: out.ok, status: out.status, result: out.ok ? out.result : null, error: out.ok ? undefined : out.error || "http_" + out.status });
   }
   if (body.action === "transfer_call") {
     const target = String(s.agent?.transferNumber || "");

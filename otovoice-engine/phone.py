@@ -77,9 +77,9 @@ def build_call_tools(phone_tools: dict, meta: dict):
         return None, {}
     schemas, handlers = [], {}
 
-    async def _act(action: str, reason: str = "", extra: dict | None = None) -> dict:
+    async def _act(action: str, reason: str = "", extra: dict | None = None, timeout: float = 5) -> dict:
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 body = {"sessionId": meta.get("sessionId"), "token": meta.get("callbackToken"), "action": action, "reason": reason[:200]}
                 body.update(extra or {})
                 r = await client.post(meta["actionUrl"], json=body)
@@ -123,6 +123,27 @@ def build_call_tools(phone_tools: dict, meta: dict):
             await params.result_callback({"ok": bool(out.get("ok")), "note": note})
 
         handlers["transfer_call"] = _transfer
+    # Customer business tools: Node holds the URL + secret headers and makes the HTTPS call; the LLM only
+    # sees the name, description and argument schema.
+    for spec in (phone_tools.get("custom") or [])[:10]:
+        name = str(spec.get("name") or "")
+        if not name or name in handlers:
+            continue
+        props = spec.get("properties") if isinstance(spec.get("properties"), dict) else {}
+        req = [r for r in (spec.get("required") or []) if r in props]
+        schemas.append(FunctionSchema(name=name, description=str(spec.get("description") or name)[:500], properties=props, required=req))
+        wait_s = min(10.0, max(2.0, float(spec.get("timeoutMs") or 5000) / 1000 + 1.5))
+
+        def _make(tool_name: str, wait: float):
+            async def _custom(params):
+                out = await _act("custom_tool", "", {"tool": tool_name, "args": dict(params.arguments or {})}, timeout=wait)
+                if out.get("ok"):
+                    await params.result_callback({"ok": True, "result": out.get("result")})
+                else:
+                    await params.result_callback({"ok": False, "note": "That lookup didn't work just now. Tell the caller briefly and offer another way to help; do not make up an answer."})
+            return _custom
+
+        handlers[name] = _make(name, wait_s)
     if not schemas:
         return None, {}
     return ToolsSchema(standard_tools=schemas), handlers

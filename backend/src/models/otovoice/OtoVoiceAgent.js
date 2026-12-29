@@ -39,6 +39,8 @@ const OtoVoiceAgentSchema = new Schema(
     transferNumber: { type: String, default: "" },
     // cold = blind hand-off; warm = hold the caller, brief the human with the AI's summary, then connect.
     transferMode: { type: String, enum: ["cold", "warm"], default: "cold" },
+    // Custom function tools (customer HTTPS endpoints). Header values encrypted (headersEnc); see tools/customTools.js.
+    customTools: { type: [Schema.Types.Mixed], default: [] },
     transferWhisper: { type: String, default: "" },
     transferFallback: { type: String, enum: ["resume_ai", "end_call"], default: "resume_ai" },
     transferTimeoutSecs: { type: Number, default: 25 },

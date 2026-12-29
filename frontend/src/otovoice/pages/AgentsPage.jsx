@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import SelfLearningCard from '../components/SelfLearningCard';
 import AgentLiveCallSettings, { AgentVersionsCard } from '../components/AgentLiveCallSettings';
+import CustomToolsEditor from '../components/CustomToolsEditor';
 import ClinicKnowledgeEditor from '../components/ClinicKnowledgeEditor';
 import {
   listAgents,
@@ -1034,6 +1035,7 @@ export default function AgentsPage() {
                         <input className="ov-input ov-mono" style={{ paddingLeft: 34, fontSize: 13 }} value={form.postCall.webhookUrl} onChange={(e) => handleNestedChange('postCall', 'webhookUrl', e.target.value)} placeholder="https://example.com/webhook" />
                       </div>
                     </Field>
+                    <CustomToolsEditor agentId={selectedId} />
                   </div>
                 )}
 
