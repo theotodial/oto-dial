@@ -178,7 +178,7 @@ export function buildEngineSessionConfig({ agent, variables = {}, timezone = "",
     endpointingMs: agent?.silenceThresholdMs ?? 500,
     humanStyle: ["subtle", "natural", "expressive"].includes(agent?.humanStyle) ? agent.humanStyle : "natural",
     moodPacing: true,
-    bargeInMs: 400,
+    bargeInMs: agent?.bargeIn === false ? 600 : ({ low: 600, medium: 400, high: 250 }[agent?.interruptionSensitivity] || 400),
     speed: Number(process.env.OTOVOICE_TTS_SPEED) || 1.1,
     maxSeconds: Math.min(1800, maxMinutes * 60),
   }, agent);

@@ -1,4 +1,6 @@
 import { WebSocketServer } from "ws";
+import { evaluatePostCallQA } from "../qa/evaluator.js";
+import { updateCallerMemoryAfterCall } from "../memory/contacts.js";
 import { complianceReport, redactTranscript, redactPii, complianceAnalysisFields } from "../compliance/compliance.js";
 import { URL } from "node:url";
 import {
@@ -78,6 +80,8 @@ export async function settleAndAnalyzeCall({
   models = null,
   forcedOutcome = null,
   complianceAgent = null,
+  contactPhone = "",
+  liveAgent = null,
 } = {}) {
   // Regulated-industry controls: disclosure check on the raw transcript, then PII redaction before anything is stored.
   const compAgent = complianceAgent || (agentId && !models && OtoVoiceAgent.db?.readyState === 1
@@ -145,7 +149,7 @@ export async function settleAndAnalyzeCall({
       const agentForFields = agentId && !models && OtoVoiceAgent.db?.readyState === 1
         ? await OtoVoiceAgent.findOne({ _id: agentId, userId }).select("analysisFields").lean()
         : null;
-      const analysis = await analyzePostCall(transcript, { provider, fields: [...(agentForFields?.analysisFields || []), ...complianceAnalysisFields(compAgent)] });
+      const analysis = await (models?.analyze || analyzePostCall)(transcript, { provider, fields: [...(agentForFields?.analysisFields || []), ...complianceAnalysisFields(compAgent)] });
       if (analysis.mock && !models) {
         // No analysis provider reachable: keep the call honest (no invented summary/outcome).
         await CallModel.findByIdAndUpdate(callId, { outcome: forcedOutcome || "unknown", summary: "" });
@@ -184,6 +188,16 @@ export async function settleAndAnalyzeCall({
         analysisUpdate.emailDraft = { to: "", subject: "", body: analysis.emailDraft };
       }
       await CallModel.findByIdAndUpdate(callId, analysisUpdate);
+      const qaAgent = liveAgent || (!models && agentId && OtoVoiceAgent.db?.readyState === 1 ? await OtoVoiceAgent.findOne({ _id: agentId, userId }).lean() : null);
+      if (String(mode).startsWith("phone") && qaAgent && transcript.some((t) => t?.role === "user")) {
+        // AI QA on every real phone call (Test Lab and campaigns already had it): rubric score + issues on the call record.
+        const qaResult = await (models?.evaluateQA || evaluatePostCallQA)({ transcript, agent: qaAgent, analysis }).catch(() => null);
+        if (qaResult) await CallModel.findByIdAndUpdate(callId, { qaResult });
+        // Cross-call memory per phone number (skipped for voicemail: nobody spoke).
+        if (contactPhone && qaAgent.memoryEnabled !== false && outcome !== "voicemail") {
+          await (models?.updateMemory || updateCallerMemoryAfterCall)({ userId, workspaceId: qaAgent.workspaceId || "", phone: contactPhone, transcript, analysis: { ...analysis, outcome } }).catch(() => null);
+        }
+      }
       if (!models && agentId && OtoVoiceAgent.db?.readyState === 1) {
         const agentDoc = await OtoVoiceAgent.findOne({ _id: agentId, userId }).lean();
         if (agentDoc) await runPostCallLearning({ userId, agent: agentDoc, callId, transcript, analysis, integration });

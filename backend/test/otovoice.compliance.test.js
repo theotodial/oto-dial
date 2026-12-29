@@ -69,3 +69,48 @@ test("retention purge only touches calls older than the agent's window", async (
   assert.equal(calls[0].q.startedAt.$lt.getTime(), now - 30 * 86400000);
   assert.deepEqual(calls[0].u.$set.transcript, []);
 });
+
+import { addCallerContext } from "../src/services/otovoice/phone/telnyxPhone.js";
+import { settleAndAnalyzeCall } from "../src/services/otovoice/audio/fsBridge.js";
+
+test("caller memory + caller-ID match are added to phone calls, and can be turned off", async () => {
+  const getMem = async () => ({ contact: { name: "Jordan Lee" }, callerMemoryText: "Last outcome: callback\nNext best action: call after 5pm" });
+  const cfg = await addCallerContext({ systemPrompt: "base" }, { agent: {}, userId: "u", phone: "+14155550123", inbound: true }, { getCallerMemory: getMem });
+  assert.match(cfg.systemPrompt, /saved contact: Jordan Lee/);
+  assert.match(cfg.systemPrompt, /call after 5pm/);
+  const out = await addCallerContext({ systemPrompt: "base" }, { agent: { memoryEnabled: false }, userId: "u", phone: "+14155550123", inbound: true }, { getCallerMemory: getMem });
+  assert.equal(out.systemPrompt, "base");
+});
+
+test("Test Lab honours interruption sensitivity", () => {
+  assert.equal(buildEngineSessionConfig({ agent: { name: "A", interruptionSensitivity: "high" } }).bargeInMs, 250);
+  assert.equal(buildEngineSessionConfig({ agent: { name: "A", bargeIn: false } }).bargeInMs, 600);
+});
+
+test("phone settle redacts PII, records the disclosure audit, runs AI QA and updates caller memory", async () => {
+  const updates = [];
+  const qa = [];
+  const mem = [];
+  const models = {
+    OtoVoiceCall: { findByIdAndUpdate: async (id, u) => { updates.push(u); return u; } },
+    OtoVoiceWallet: { findOneAndUpdate: async () => ({ balanceUsd: 5 }), findOne: () => ({ lean: async () => ({ balanceUsd: 5 }) }), updateOne: async () => ({}) },
+    OtoVoiceUsageLog: { create: async () => ({}) },
+    OtoVoiceAgent: { findById: async () => null },
+    evaluateQA: async (x) => { qa.push(x); return { score: 90 }; },
+    updateMemory: async (x) => { mem.push(x); return {}; },
+    analyze: async () => ({ summary: "Paid with card 4111 1111 1111 1111.", outcome: "callback", actionItems: [] }),
+  };
+  const agent = { _id: "a1", compliance: { redactPii: true, disclosure: MINI } };
+  await settleAndAnalyzeCall({
+    callId: "c1", userId: "u1", agentId: "a1", mode: "phone_test", rawDurationSeconds: 30, models, complianceAgent: agent, liveAgent: agent, contactPhone: "+14155550123",
+    transcript: [{ role: "assistant", text: MINI }, { role: "user", text: "my card is 4111 1111 1111 1111" }],
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.match(updates[0].transcript[1].text, /\[card \*\*\*\*1111\]/);
+  assert.equal(updates[0].compliance.disclosureGiven, true);
+  assert.equal(qa.length, 1);
+  assert.doesNotMatch(JSON.stringify(qa[0].transcript), /4111 1111/);
+  assert.equal(mem[0].phone, "+14155550123");
+  assert.ok(updates.some((u) => u.qaResult?.score === 90));
+  assert.ok(updates.some((u) => u.summary === "Paid with card [card ****1111]."));
+});

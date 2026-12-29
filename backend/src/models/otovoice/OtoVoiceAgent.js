@@ -43,6 +43,8 @@ const OtoVoiceAgentSchema = new Schema(
     customTools: { type: [Schema.Types.Mixed], default: [] },
     // Regulated-industry controls (see compliance/compliance.js): disclosure, recording notice, ID verification, PII redaction, retention.
     compliance: { type: Schema.Types.Mixed, default: null },
+    // Cross-call memory per phone number (recall on the next call, update after each call).
+    memoryEnabled: { type: Boolean, default: true },
     transferWhisper: { type: String, default: "" },
     transferFallback: { type: String, enum: ["resume_ai", "end_call"], default: "resume_ai" },
     transferTimeoutSecs: { type: Number, default: 25 },

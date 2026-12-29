@@ -227,6 +227,10 @@ export default function AgentLiveCallSettings({ form, handleChange, agentId }) {
           </select>
         </Field>
       </div>
+      <label className="ov-card-alt flex items-start gap-2" style={{ padding: 12, fontSize: 13 }}>
+        <input type="checkbox" style={{ marginTop: 3 }} checked={form.memoryEnabled !== false} onChange={(e) => handleChange("memoryEnabled", e.target.checked)} />
+        <span><b>Remember callers across calls</b><br /><span className="ov-text-muted">After each phone call the agent saves a short note per phone number (outcome, key facts, objections, next step) and uses it on the next call, so callers never repeat themselves. Saved callers are greeted by name.</span></span>
+      </label>
       <TransferSettings form={form} handleChange={handleChange} />
       <VoicemailDropSettings form={form} handleChange={handleChange} agentId={agentId} />
       <ComplianceSettings form={form} handleChange={handleChange} />

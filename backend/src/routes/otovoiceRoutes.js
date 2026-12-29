@@ -110,6 +110,7 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   data.silenceThresholdMs = body.silenceThresholdMs ?? body.endpointingThreshold ?? undefined;
   data.maxDurationMinutes = body.maxDurationMinutes ?? body.maxCallDuration ?? undefined;
   data.amdEnabled = body.amdEnabled ?? body.amd ?? undefined;
+  if (body.memoryEnabled !== undefined) data.memoryEnabled = Boolean(body.memoryEnabled);
   data.comfortNoise = body.comfortNoise ?? body.backgroundNoise ?? undefined;
   if (body.comfortNoiseDb !== undefined) {
     const db = Number(body.comfortNoiseDb);

@@ -22,6 +22,26 @@ import { dispatchCallWebhook } from "../webhooks/dispatcher.js";
 import { verifyTelnyxSignature } from "../../../middleware/verifyTelnyxWebhook.js";
 import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction } from "./voicemailDrop.js";
 import { engineToolSchemas, executeCustomTool } from "../tools/customTools.js";
+import { getCallerMemory } from "../memory/contacts.js";
+
+/**
+ * Cross-call memory + caller-ID match: tell the agent what happened on earlier calls with this number,
+ * and whether the number belongs to a known contact (a hint, never proof of identity).
+ */
+export async function addCallerContext(sessionCfg, { agent, userId, phone, inbound }, deps = {}) {
+  if (agent?.memoryEnabled === false || !phone) return sessionCfg;
+  try {
+    const mem = await (deps.getCallerMemory || getCallerMemory)({ userId, workspaceId: agent?.workspaceId || "", phone });
+    const lines = [];
+    const name = String(mem?.contact?.name || "").trim();
+    if (name && inbound) lines.push("Caller ID matches a saved contact: " + name.slice(0, 80) + ". Greet them by first name if it fits, but this is NOT identity verification; still follow any verification rule before sharing private details.");
+    if (mem?.callerMemoryText) lines.push("Notes from earlier calls with this number (use them naturally; don't re-ask what you already know, and don't read these notes out):\n" + String(mem.callerMemoryText).slice(0, 1500));
+    if (lines.length) sessionCfg.systemPrompt = String(sessionCfg.systemPrompt || "") + "\n\nCALLER CONTEXT:\n" + lines.join("\n");
+  } catch (err) {
+    console.warn("[OtoVoice Phone] caller memory unavailable: " + err.message);
+  }
+  return sessionCfg;
+}
 
 /**
  * Real PSTN calls on the Pipecat engine via Telnyx Call Control media streaming.
@@ -252,7 +272,7 @@ export async function startPhoneCall({
 
   const tz = resolveCallTimezone(agent, String(timezone || ""));
   const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
-  const sessionCfg = phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: variables && typeof variables === "object" ? variables : {}, timezone: tz, messages: [], live: liveData }), cfg);
+  const sessionCfg = await addCallerContext(phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: variables && typeof variables === "object" ? variables : {}, timezone: tz, messages: [], live: liveData }), cfg), { agent, userId, phone: to, inbound: false }, deps);
 
   const call = await Call.create({
     userId,
@@ -286,7 +306,7 @@ export async function startPhoneCall({
   }
 
   prune();
-  const session = { sessionCfg, token, reportToken, callId, userId: String(userId), agent, ourNumber: from, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
+  const session = { sessionCfg, token, reportToken, callId, userId: String(userId), agent, ourNumber: from, remoteNumber: to, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
   sessions.set(token, session);
 
   const dial = await telnyx("POST", "/calls", {
@@ -403,6 +423,8 @@ async function maybeSettle(s, deps = {}) {
       integration: s.integration,
       forcedOutcome: s.forcedOutcome || null,
       complianceAgent: s.agent || null,
+      contactPhone: s.inbound ? s.callerNumber : s.remoteNumber,
+      liveAgent: s.agent || null,
     });
     if (!deps.skipWebhook) {
       // Post-call analysis runs in the background: wait (max ~30 s) so the webhook carries summary + extracted fields.
@@ -577,7 +599,7 @@ export async function answerInboundCall(p, deps = {}) {
 
   const tz = resolveCallTimezone(agent, "");
   const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
-  const sessionCfg = phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: { caller_phone: from }, timezone: tz, messages: [], live: liveData }), cfg);
+  const sessionCfg = await addCallerContext(phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: { caller_phone: from }, timezone: tz, messages: [], live: liveData }), cfg), { agent, userId, phone: from, inbound: true }, deps);
   const call = await Call.create({
     userId, agentId: agent._id, agentName: agent.name, mode: "phone_inbound", direction: "inbound", status: "ringing",
     testCall: free, toNumber: to, fromNumber: from, callerPhone: from, startedAt: new Date(),
