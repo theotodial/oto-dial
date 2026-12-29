@@ -92,6 +92,9 @@ export function getPlanFeatureBullets(plan) {
       { text: "Free Virtual Number", included: true },
       { text: "Unlimited telecom credits", included: true },
       { text: "SMS not included", included: false },
+      { text: "Call recording included", included: true },
+      { text: "Call transcript included", included: true },
+      { text: "Conference calling included", included: true },
       { text: "Email support", included: true },
     ];
   }
@@ -110,6 +113,9 @@ export function getPlanFeatureBullets(plan) {
     { text: "Free Virtual Number", included: true },
     { text: `${c.toLocaleString()} Telecom Credits`, included: true },
     { text: "Calls & SMS billed from your credits", included: true },
+    { text: "Call recording included", included: true },
+    { text: "Call transcript included", included: true },
+    { text: "Conference calling included", included: true },
     { text: "Email Support", included: true },
   ];
 }

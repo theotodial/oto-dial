@@ -29,6 +29,9 @@ const DEFAULT_MARKETING_PLANS = [
       "Free Virtual Number",
       "1,500 Telecom Credits",
       "Calls & SMS billed from your credits",
+      "Call recording included",
+      "Call transcript included",
+      "Conference calling included",
       "Email Support"
     ],
     cta: "Get Started Instantly",
@@ -43,6 +46,9 @@ const DEFAULT_MARKETING_PLANS = [
       "Free Virtual Number",
       "2,500 Telecom Credits",
       "Calls & SMS billed from your credits",
+      "Call recording included",
+      "Call transcript included",
+      "Conference calling included",
       "Email Support"
     ],
     cta: "Get Started Instantly",
@@ -57,6 +63,9 @@ const DEFAULT_MARKETING_PLANS = [
       { text: 'Free Virtual Number', included: true },
       { text: 'Unlimited telecom credits', included: true },
       { text: 'SMS not included', included: false },
+      { text: 'Call recording included', included: true },
+      { text: 'Call transcript included', included: true },
+      { text: 'Conference calling included', included: true },
       { text: 'Email Support', included: true },
     ],
     cta: 'Coming Soon',
@@ -70,6 +79,9 @@ const DEFAULT_MARKETING_PLANS = [
     description: 'Custom volume pricing for large teams',
     features: [
       { text: 'Custom telecom credit volume', included: true },
+      { text: 'Call recording included', included: true },
+      { text: 'Call transcript included', included: true },
+      { text: 'Conference calling included', included: true },
       { text: 'Dedicated onboarding & support', included: true },
       { text: 'Volume discounts', included: true },
       { text: 'SLA & priority routing', included: true },
@@ -138,8 +150,8 @@ function NewPricingSection() {
             Simple, transparent pricing
           </h2>
           <p className="text-base md:text-lg text-gray-600 dark:text-gray-400 leading-relaxed">
-            Every paid plan includes a free US virtual number, browser-based calling, and fair telecom credit billing.
-            No hidden carrier fees, no surprise add-ons.
+            Every paid plan includes a free US virtual number, browser-based calling, call recording, transcripts,
+            conference calling, and fair telecom credit billing. No hidden carrier fees, no surprise add-ons.
           </p>
         </div>
 
@@ -233,7 +245,7 @@ function NewPricingSection() {
         </div>
 
         <p className="text-center text-xs md:text-sm text-gray-500 dark:text-gray-500 mt-10">
-          Free US virtual number · Browser-based calling · No VPN · No LLC · No SIM
+          Free US virtual number · Call recording · Transcripts · Conference calling · No VPN · No LLC · No SIM
         </p>
       </div>
     </section>
