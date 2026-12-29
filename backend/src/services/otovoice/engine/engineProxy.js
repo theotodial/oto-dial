@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { applyComplianceToSession, redactTranscript, complianceReport } from "../compliance/compliance.js";
 import OtoVoiceAgent from "../../../models/otovoice/OtoVoiceAgent.js";
 import OtoVoiceCall from "../../../models/otovoice/OtoVoiceCall.js";
 import { buildSystemPromptForTurn, renderAgentTemplate } from "../flow/engine.js";
@@ -166,7 +167,7 @@ export function buildEngineSessionConfig({ agent, variables = {}, timezone = "",
     .map((m) => ({ role: m.role, content: String(m.content || m.text) }));
   const maxMinutes = Number(agent?.maxDurationMinutes) || 10;
   const llmModel = ENGINE_LLM_MODELS.includes(agent?.llmModel) ? agent.llmModel : DEFAULT_ENGINE_LLM_MODEL;
-  return {
+  return applyComplianceToSession({
     type: "config",
     systemPrompt,
     companyName,
@@ -180,11 +181,13 @@ export function buildEngineSessionConfig({ agent, variables = {}, timezone = "",
     bargeInMs: 400,
     speed: Number(process.env.OTOVOICE_TTS_SPEED) || 1.1,
     maxSeconds: Math.min(1800, maxMinutes * 60),
-  };
+  }, agent);
 }
 
-async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), transcript, timings, integration = null, deps = {} }) {
-  if (!transcript.some((t) => t.role === "user")) return null;
+async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), transcript: rawTranscript, timings, integration = null, deps = {} }) {
+  if (!rawTranscript.some((t) => t.role === "user")) return null;
+  const compliance = complianceReport(agent, rawTranscript);
+  const transcript = agent?.compliance?.redactPii ? redactTranscript(rawTranscript) : rawTranscript;
   const Call = deps.OtoVoiceCall || OtoVoiceCall;
   const avg = (k) => {
     const vals = timings.map((t) => t[k]).filter((v) => Number.isFinite(v));
@@ -220,6 +223,7 @@ async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), 
     })),
     transcript,
     toolCalls: [],
+    compliance,
   });
   if (deps.skipAnalysis) return call;
   (async () => {

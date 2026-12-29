@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2, Rocket, History, RotateCcw, Loader2, PhoneForwarded, Gauge, Voicemail, ListChecks, Upload, Play } from "lucide-react";
 import { Field, errMsg } from "./ui";
+import ComplianceSettings from "./ComplianceSettings";
 import { listAgentVersions, publishAgent, restoreAgentVersion, uploadVoicemailAudio, previewVoicemail } from "../api";
 
 const FIELD_TYPES = [
@@ -228,6 +229,7 @@ export default function AgentLiveCallSettings({ form, handleChange, agentId }) {
       </div>
       <TransferSettings form={form} handleChange={handleChange} />
       <VoicemailDropSettings form={form} handleChange={handleChange} agentId={agentId} />
+      <ComplianceSettings form={form} handleChange={handleChange} />
       <AnalysisFieldsEditor value={form.analysisFields} onChange={(v) => handleChange("analysisFields", v)} />
     </div>
   );

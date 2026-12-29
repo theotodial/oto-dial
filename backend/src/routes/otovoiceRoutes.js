@@ -44,6 +44,7 @@ import { assertPublicUrl } from '../services/otovoice/utils/safeUrl.js';
 import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
 import { saveUploadedVoicemail, prepareVoicemailAudio } from '../services/otovoice/phone/voicemailDrop.js';
 import { publicCustomTools } from '../services/otovoice/tools/customTools.js';
+import { normalizeCompliance } from '../services/otovoice/compliance/compliance.js';
 import otovoiceCustomToolsRoutes from './otovoiceCustomToolsRoutes.js';
 import otovoiceNumbersRoutes from './otovoiceNumbersRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
@@ -191,6 +192,7 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     if (t && !e164) return { error: 'Transfer number must be a US/Canada phone number' };
     data.transferNumber = e164;
   }
+  if (body.compliance !== undefined) data.compliance = normalizeCompliance(body.compliance);
   if (body.transferMode !== undefined) {
     if (!['cold', 'warm'].includes(body.transferMode)) return { error: 'Invalid transfer mode' };
     data.transferMode = body.transferMode;

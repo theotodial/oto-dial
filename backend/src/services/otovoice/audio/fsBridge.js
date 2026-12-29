@@ -1,4 +1,5 @@
 import { WebSocketServer } from "ws";
+import { complianceReport, redactTranscript, redactPii, complianceAnalysisFields } from "../compliance/compliance.js";
 import { URL } from "node:url";
 import {
   OtoVoiceAgent,
@@ -76,7 +77,14 @@ export async function settleAndAnalyzeCall({
   integration = null,
   models = null,
   forcedOutcome = null,
+  complianceAgent = null,
 } = {}) {
+  // Regulated-industry controls: disclosure check on the raw transcript, then PII redaction before anything is stored.
+  const compAgent = complianceAgent || (agentId && !models && OtoVoiceAgent.db?.readyState === 1
+    ? await OtoVoiceAgent.findOne({ _id: agentId, userId }).select("compliance").lean().catch(() => null)
+    : null);
+  const compliance = complianceReport(compAgent, transcript);
+  if (compAgent?.compliance?.redactPii) transcript = redactTranscript(transcript);
   const CallModel = models?.OtoVoiceCall || OtoVoiceCall;
   const WalletModel = models?.OtoVoiceWallet || OtoVoiceWallet;
   const UsageLogModel = models?.OtoVoiceUsageLog || OtoVoiceUsageLog;
@@ -124,6 +132,7 @@ export async function settleAndAnalyzeCall({
       transcript,
       toolCalls,
       latency: latencies,
+      ...(compliance ? { compliance } : {}),
     },
     { new: true }
   );
@@ -136,7 +145,7 @@ export async function settleAndAnalyzeCall({
       const agentForFields = agentId && !models && OtoVoiceAgent.db?.readyState === 1
         ? await OtoVoiceAgent.findOne({ _id: agentId, userId }).select("analysisFields").lean()
         : null;
-      const analysis = await analyzePostCall(transcript, { provider, fields: agentForFields?.analysisFields || [] });
+      const analysis = await analyzePostCall(transcript, { provider, fields: [...(agentForFields?.analysisFields || []), ...complianceAnalysisFields(compAgent)] });
       if (analysis.mock && !models) {
         // No analysis provider reachable: keep the call honest (no invented summary/outcome).
         await CallModel.findByIdAndUpdate(callId, { outcome: forcedOutcome || "unknown", summary: "" });
@@ -159,7 +168,7 @@ export async function settleAndAnalyzeCall({
             .filter((item) => item.length > 0)
         : [];
       const analysisUpdate = {
-        summary: typeof analysis.summary === "string" ? analysis.summary : "",
+        summary: typeof analysis.summary === "string" ? (compAgent?.compliance?.redactPii ? redactPii(analysis.summary) : analysis.summary) : "",
         outcome,
         outcomeJson: analysis,
         actionItems,

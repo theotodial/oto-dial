@@ -345,7 +345,7 @@ export default function CallLogsPage() {
 
               {detailTab === "data" && (
                 <>
-                  {(selected.voicemail?.detected || selected.transfer) && (
+                  {(selected.voicemail?.detected || selected.transfer || selected.compliance) && (
                     <div>
                       <SectionTitle icon={Code2}>Call events</SectionTitle>
                       <div className="flex flex-col gap-2" style={{ fontSize: 13 }}>
@@ -356,6 +356,16 @@ export default function CallLogsPage() {
                               ? `voicemail left (${({ recording: "your recording", agent_voice: "agent voice", carrier_tts: "carrier voice" })[selected.voicemail.via] || "message"})`
                               : selected.voicemail.action === "hangup" ? "hung up without a message" : "message not completed (call ended first)"}
                             {selected.voicemail.beep ? ` · beep: ${String(selected.voicemail.beep).replace(/_/g, " ")}` : ""}
+                          </div>
+                        )}
+                        {selected.compliance && (
+                          <div className="ov-card-alt" style={{ padding: 12 }}>
+                            <b>Compliance</b>
+                            {selected.compliance.disclosureRequired ? (selected.compliance.disclosureGiven ? " · required disclosure said" : " · required disclosure NOT said") : ""}
+                            {selected.compliance.identityVerificationRequired ? (selected.extracted?.identity_verified === true ? " · identity verified" : selected.extracted?.identity_verified === false ? " · identity NOT verified" : " · identity check required") : ""}
+                            {selected.compliance.recordingNotice ? " · recording notice given" : ""}
+                            {selected.compliance.piiRedacted ? " · sensitive numbers redacted" : ""}
+                            {selected.retentionPurgedAt ? " · transcript erased by retention policy" : selected.compliance.retentionDays ? ` · transcript kept ${selected.compliance.retentionDays} days` : ""}
                           </div>
                         )}
                         {selected.transfer && (

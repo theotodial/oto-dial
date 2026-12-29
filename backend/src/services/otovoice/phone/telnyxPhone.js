@@ -402,6 +402,7 @@ async function maybeSettle(s, deps = {}) {
       latencies: avg ? { totalTurnLatencyMs: avg, totalMs: avg } : {},
       integration: s.integration,
       forcedOutcome: s.forcedOutcome || null,
+      complianceAgent: s.agent || null,
     });
     if (!deps.skipWebhook) {
       // Post-call analysis runs in the background: wait (max ~30 s) so the webhook carries summary + extracted fields.

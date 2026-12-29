@@ -41,6 +41,8 @@ const OtoVoiceAgentSchema = new Schema(
     transferMode: { type: String, enum: ["cold", "warm"], default: "cold" },
     // Custom function tools (customer HTTPS endpoints). Header values encrypted (headersEnc); see tools/customTools.js.
     customTools: { type: [Schema.Types.Mixed], default: [] },
+    // Regulated-industry controls (see compliance/compliance.js): disclosure, recording notice, ID verification, PII redaction, retention.
+    compliance: { type: Schema.Types.Mixed, default: null },
     transferWhisper: { type: String, default: "" },
     transferFallback: { type: String, enum: ["resume_ai", "end_call"], default: "resume_ai" },
     transferTimeoutSecs: { type: Number, default: 25 },

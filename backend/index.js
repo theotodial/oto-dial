@@ -182,6 +182,11 @@ registerOtoVoiceNamespace(io);
 attachOtoVoiceWsServer(server);
 attachPhoneStreamProxy(server);
 if (process.env.OTOVOICE_CAMPAIGN_SCHEDULER !== "false") startCampaignScheduler();
+if (process.env.OTOVOICE_RETENTION_JOB !== "false") {
+  Promise.all([import("./src/services/otovoice/compliance/compliance.js"), import("./src/models/otovoice/OtoVoiceAgent.js"), import("./src/models/otovoice/OtoVoiceCall.js")])
+    .then(([c, a, k]) => c.startRetentionJob({ AgentModel: a.default, CallModel: k.default }))
+    .catch((err) => console.warn("[OtoVoice Compliance] retention job not started: " + err.message));
+}
 registerPerformanceTelemetryIo(io);
 startPerformanceTelemetryService();
 startWorkerHeartbeatPublisher();

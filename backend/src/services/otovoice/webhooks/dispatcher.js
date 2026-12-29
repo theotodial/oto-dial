@@ -44,6 +44,7 @@ export function buildCallWebhookPayload({ call, agent = null } = {}) {
     calendarEventId: call?.calendarEventId || "",
     endReason: call?.endReason || "",
     voicemail: call?.voicemail?.detected ? { detected: true, left: Boolean(call.voicemail.left), via: call.voicemail.via || "", action: call.voicemail.action || "" } : null,
+    compliance: call?.compliance || null,
     transfer: call?.transfer ? { mode: call.transfer.mode || "cold", to: call.transfer.to || "", status: call.transfer.status || "", fallback: call.transfer.fallback || "" } : null,
   };
 }
