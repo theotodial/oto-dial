@@ -37,6 +37,11 @@ const OtoVoiceAgentSchema = new Schema(
     interruptionSensitivity: { type: String, enum: ["low", "medium", "high"], default: "medium" },
     // Live transfer target for real phone calls (E.164, US/Canada). Empty = transfer tool off.
     transferNumber: { type: String, default: "" },
+    // cold = blind hand-off; warm = hold the caller, brief the human with the AI's summary, then connect.
+    transferMode: { type: String, enum: ["cold", "warm"], default: "cold" },
+    transferWhisper: { type: String, default: "" },
+    transferFallback: { type: String, enum: ["resume_ai", "end_call"], default: "resume_ai" },
+    transferTimeoutSecs: { type: Number, default: 25 },
     // Custom post-call extraction fields (boolean / text / number / selector).
     analysisFields: [
       {

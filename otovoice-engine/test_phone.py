@@ -66,6 +66,12 @@ class PhoneTransportTests(unittest.TestCase):
         self.assertEqual(sorted(fns), ["end_call", "transfer_call"])
         self.assertEqual(phone.build_call_tools({"endCall": True}, {"actionUrl": None}), (None, {}))
 
+    def test_transfer_tool_takes_a_summary_for_warm_transfer(self):
+        tools, _ = phone.build_call_tools({"endCall": True, "transfer": True}, {"actionUrl": "http://127.0.0.1:5000/x"})
+        t = [x for x in tools.standard_tools if x.name == "transfer_call"][0]
+        self.assertIn("summary", t.properties)
+        self.assertIn("reason", t.properties)
+
     def test_serializer_available(self):
         self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
 

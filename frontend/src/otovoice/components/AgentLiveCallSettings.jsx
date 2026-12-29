@@ -88,6 +88,45 @@ export function AgentVersionsCard({ agentId, onRestored }) {
   );
 }
 
+export function TransferSettings({ form, handleChange }) {
+  const warm = form.transferMode === "warm";
+  const on = String(form.transferNumber || "").trim().length > 0;
+  return (
+    <div className="ov-card-alt flex flex-col gap-3" style={{ padding: 12 }}>
+      <div className="flex items-center gap-2" style={{ fontWeight: 700 }}><PhoneForwarded size={16} /> Transfer to a human</div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Field label="Transfer number" help="US/Canada number the agent can hand live phone calls to. Leave empty to turn transfers off.">
+          <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0123" value={form.transferNumber || ""} onChange={(e) => handleChange("transferNumber", e.target.value)} />
+        </Field>
+        <Field label="Transfer style" help={warm ? "Caller hears hold music while the agent rings your team and briefs them, then they are connected." : "The caller is handed straight to the number (no briefing)."}>
+          <select className="ov-select" value={warm ? "warm" : "cold"} disabled={!on} onChange={(e) => handleChange("transferMode", e.target.value)}>
+            <option value="cold">Cold transfer (direct hand-off)</option>
+            <option value="warm">Warm transfer (brief the human first)</option>
+          </select>
+        </Field>
+      </div>
+      {on && warm && (
+        <>
+          <Field label="Whisper intro (optional)" help="Heard only by your team member before connecting, followed by the agent's one-line summary of the caller. Default: 'Call transfer from your AI receptionist <agent name>.'">
+            <input className="ov-input" maxLength={300} placeholder="New caller from the website line." value={form.transferWhisper || ""} onChange={(e) => handleChange("transferWhisper", e.target.value)} />
+          </Field>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <Field label="If nobody answers" help="No answer, busy, or the human's voicemail picks up.">
+              <select className="ov-select" value={form.transferFallback === "end_call" ? "end_call" : "resume_ai"} onChange={(e) => handleChange("transferFallback", e.target.value)}>
+                <option value="resume_ai">Agent comes back and takes a message</option>
+                <option value="end_call">Apologise and end the call</option>
+              </select>
+            </Field>
+            <Field label={`Ring your team for ${form.transferTimeoutSecs || 25} s`}>
+              <input type="range" min={10} max={40} step={5} value={form.transferTimeoutSecs || 25} onChange={(e) => handleChange("transferTimeoutSecs", Number(e.target.value))} />
+            </Field>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function VoicemailDropSettings({ form, handleChange, agentId }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
@@ -167,10 +206,8 @@ export default function AgentLiveCallSettings({ form, handleChange, agentId }) {
             <option value="high">High (about 0.25 s)</option>
           </select>
         </Field>
-        <Field label={<span className="flex items-center gap-2"><PhoneForwarded size={14} /> Transfer to a human</span>} help="US/Canada number the agent can hand live phone calls to. Leave empty to turn transfers off.">
-          <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0123" value={form.transferNumber || ""} onChange={(e) => handleChange("transferNumber", e.target.value)} />
-        </Field>
       </div>
+      <TransferSettings form={form} handleChange={handleChange} />
       <VoicemailDropSettings form={form} handleChange={handleChange} agentId={agentId} />
       <AnalysisFieldsEditor value={form.analysisFields} onChange={(v) => handleChange("analysisFields", v)} />
     </div>

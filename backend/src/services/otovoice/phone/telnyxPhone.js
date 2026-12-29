@@ -41,6 +41,7 @@ export const PHONE_ACTION_PATH = "/api/otovoice-engine-internal/phone-action";
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const sessions = new Map(); // token -> session
 const byCallControl = new Map(); // call_control_id -> token
+const transferLegs = new Map(); // warm-transfer human leg call_control_id -> caller session token
 
 export function phoneConfig(env = process.env) {
   const apiKey = String(env.TELNYX_API_KEY || "").trim();
@@ -79,8 +80,13 @@ function phoneSessionConfig(agent, base, cfg) {
   base.channel = "phone";
   base.bargeInMs = agent.bargeIn === false ? 600 : ({ low: 600, medium: 400, high: 250 }[agent.interruptionSensitivity] || 400);
   base.phoneTools = { endCall: true, transfer: Boolean(agent.transferNumber && isNanp(agent.transferNumber)) };
+  const warm = agent.transferMode === "warm";
   base.systemPrompt = String(base.systemPrompt || "") + "\n\nThis is a real phone call. When the caller is finished, say one short goodbye and then call end_call." +
-    (base.phoneTools.transfer ? " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_call." : " If the caller asks for a person, offer to take a message; you cannot transfer this call.");
+    (base.phoneTools.transfer
+      ? (warm
+        ? " If the caller asks for a person or needs something you cannot do, tell them you'll get someone on the line and ask them to hold, then call transfer_call with a one-sentence summary of who the caller is and what they need (the human hears it before you connect them)."
+        : " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_call.")
+      : " If the caller asks for a person, offer to take a message; you cannot transfer this call.");
   return base;
 }
 
@@ -254,7 +260,7 @@ export async function startPhoneCall({
   }
 
   prune();
-  const session = { token, reportToken, callId, userId: String(userId), agent, ourNumber: from, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
+  const session = { sessionCfg, token, reportToken, callId, userId: String(userId), agent, ourNumber: from, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
   sessions.set(token, session);
 
   const dial = await telnyx("POST", "/calls", {
@@ -340,7 +346,9 @@ async function maybeSettle(s, deps = {}) {
   const Call = deps.OtoVoiceCall || OtoVoiceCall;
   const answered = s.answeredAt > 0;
   const seconds = answered ? Math.max(0, Math.round((s.endedAt - s.answeredAt) / 1000)) : 0;
-  const transcript = (s.report?.transcript || []).slice(0, 400)
+  if (s.transfer?.legCcid) transferLegs.delete(s.transfer.legCcid);
+  if (s.transfer?.timer) clearTimeout(s.transfer.timer);
+  const transcript = [...(s.priorReports || []).flatMap((r) => r?.transcript || []), ...(s.report?.transcript || [])].slice(0, 400)
     .filter((t) => t && (t.role === "user" || t.role === "assistant") && String(t.text || "").trim())
     .map((t) => ({ role: t.role, text: String(t.text).slice(0, 2000), ts: new Date(Number(t.ts) || Date.now()) }));
   if (!answered) {
@@ -348,7 +356,7 @@ async function maybeSettle(s, deps = {}) {
     await Call.findByIdAndUpdate(s.callId, { status, endedAt: new Date(s.endedAt), endReason: s.hangupCause || status, "carrier.hangupCause": s.hangupCause });
     return;
   }
-  const timings = (s.report?.timings || []).filter((t) => t && typeof t === "object").slice(0, 200);
+  const timings = [...(s.priorReports || []).flatMap((r) => r?.timings || []), ...(s.report?.timings || [])].filter((t) => t && typeof t === "object").slice(0, 200);
   const ttfas = timings.map((t) => Number(t.ttfaMs)).filter((n) => n > 0);
   const avg = ttfas.length ? Math.round(ttfas.reduce((a, b) => a + b, 0) / ttfas.length) : undefined;
   await Call.findByIdAndUpdate(s.callId, {
@@ -462,6 +470,12 @@ export async function handlePhoneEvent(req, res, deps = {}) {
     await answerInboundCall(p, deps).catch((err) => console.warn("[OtoVoice Phone] inbound error: " + err.message));
     return;
   }
+  const legToken = transferLegs.get(String(p.call_control_id || ""));
+  if (legToken) {
+    const owner = sessions.get(legToken);
+    if (owner) await onTransferLegEvent(owner, ev, deps).catch((err) => console.warn("[OtoVoice Phone] transfer leg error " + ev.event_type + ": " + err.message));
+    return;
+  }
   const token = byCallControl.get(String(p.call_control_id || ""));
   const s = token ? sessions.get(token) : null;
   if (!s) return;
@@ -476,6 +490,8 @@ export async function handlePhoneEvent(req, res, deps = {}) {
       await onMachineDetection(s, String(p.result || ""), deps);
     } else if (ev.event_type === "call.machine.greeting.ended" || ev.event_type === "call.machine.premium.greeting.ended") {
       await leaveVoicemail(s, String(p.result || "ended"), deps);
+    } else if (ev.event_type === "call.speak.ended" && s.hangupAfterSpeak) {
+      await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: (deps.config || phoneConfig()).apiKey, fetchImpl: deps.fetchImpl });
     } else if ((ev.event_type === "call.playback.ended" || ev.event_type === "call.speak.ended") && s.voicemail?.leaving) {
       s.voicemail.leaving = false;
       s.voicemail.left = true;
@@ -485,6 +501,14 @@ export async function handlePhoneEvent(req, res, deps = {}) {
     } else if (ev.event_type === "call.hangup") {
       s.hungUp = true;
       if (s.voicemail?.timer) clearTimeout(s.voicemail.timer);
+      if (s.transfer?.legCcid && !["bridged"].includes(s.transfer.status) && !s.transfer.fallbackDone) {
+        // Caller gave up while the human leg was ringing / being briefed: drop that leg too.
+        s.transfer.fallbackDone = true;
+        s.transfer.status = "caller_hung_up";
+        if (s.transfer.timer) clearTimeout(s.transfer.timer);
+        await telnyx("POST", "/calls/" + encodeURIComponent(s.transfer.legCcid) + "/actions/hangup", {}, { apiKey: (deps.config || phoneConfig()).apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
+        await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(s.transfer) }).catch(() => {});
+      }
       stopBillingGuard(s);
       s.endedAt = at;
       s.hangupCause = String(p.hangup_cause || "");
@@ -541,7 +565,7 @@ export async function answerInboundCall(p, deps = {}) {
     return reject("USER_BUSY");
   }
   prune();
-  const s = { token, reportToken, callId, userId, agent, ourNumber: to, integration: liveData.integration || null, free, createdAt: Date.now(), callControlId: ccid, reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false, inbound: true };
+  const s = { sessionCfg, callerNumber: from, token, reportToken, callId, userId, agent, ourNumber: to, integration: liveData.integration || null, free, createdAt: Date.now(), callControlId: ccid, reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false, inbound: true };
   sessions.set(token, s);
   byCallControl.set(ccid, token);
   const ans = await telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/answer", {
@@ -569,6 +593,13 @@ export async function handlePhoneReport(req, res, deps = {}) {
   const body = req.body || {};
   const s = [...sessions.values()].find((x) => x.callId === String(body.sessionId || ""));
   const given = Buffer.from(String(body.token || ""));
+  // A warm-transfer fallback restarts the agent on a new engine session; the first session's report may land late.
+  const prevIdx = (s?.prevReportTokens || []).findIndex((t) => t.length === given.length && crypto.timingSafeEqual(Buffer.from(t), given));
+  if (s && prevIdx >= 0) {
+    s.prevReportTokens.splice(prevIdx, 1);
+    (s.priorReports ||= []).push({ transcript: Array.isArray(body.transcript) ? body.transcript : [], timings: Array.isArray(body.timings) ? body.timings : [] });
+    return res.json({ ok: true });
+  }
   const want = Buffer.from(s?.reportToken || "");
   if (!s || s.reported || !want.length || given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
     return res.status(403).json({ error: "invalid_session" });
@@ -590,6 +621,185 @@ export async function handlePhoneReport(req, res, deps = {}) {
  * POST /api/otovoice-engine-internal/phone-action — the agent's own tools on a live phone call:
  * end_call (hang up after the goodbye plays) and transfer_call (to the agent's configured human number).
  */
+// ---------------------------------------------------------------------------------------------------------
+// Live warm transfer: hold the caller, dial the human, brief (whisper) them with the AI's summary, then bridge.
+// Nobody answers (no answer, busy, voicemail, 45 s) -> the AI comes back to take a message, or ends politely.
+// ---------------------------------------------------------------------------------------------------------
+export function holdAudioUrl(env = process.env) {
+  const own = String(env.OTOVOICE_HOLD_AUDIO_URL || "").trim();
+  if (/^https:\/\//.test(own)) return own;
+  return phoneConfig(env).publicBase + "/otovoice-assets/hold.mp3";
+}
+
+export function publicTransfer(t) {
+  if (!t) return null;
+  const { timer, legCcid, fallbackDone, ...rest } = t;
+  return { ...rest, ...(legCcid ? { legCallControlId: legCcid } : {}) };
+}
+
+export function whisperText(s) {
+  const t = s.transfer || {};
+  const custom = String(s.agent?.transferWhisper || "").trim();
+  const intro = custom || ("Call transfer from your A I receptionist " + String(s.agent?.name || "").slice(0, 60) + ".");
+  const caller = s.inbound && s.callerNumber ? " The caller's number is " + String(s.callerNumber).replace(/^\+1/, "").split("").join(" ") + "." : "";
+  const about = t.summary || t.reason ? " " + String(t.summary || t.reason).replace(/[<>]/g, "") : "";
+  return (intro + caller + about + " Connecting you now.").slice(0, 900);
+}
+
+export async function startWarmTransfer(s, { target, reason = "", summary = "" }, deps = {}) {
+  const cfg = deps.config || phoneConfig();
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const opts = { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl };
+  const cc = encodeURIComponent(s.callControlId);
+  s.transfer = { mode: "warm", to: target, status: "dialing", reason, summary, at: new Date(), legCcid: "" };
+  await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(s.transfer) }).catch(() => {});
+  // Mute the agent and play hold music to the caller while the human is dialled.
+  await telnyx("POST", "/calls/" + cc + "/actions/streaming_stop", {}, opts).catch(() => {});
+  await telnyx("POST", "/calls/" + cc + "/actions/playback_start", { audio_url: deps.holdUrl || holdAudioUrl(), loop: "infinity" }, opts).catch(() => {});
+  const timeoutSecs = Math.min(40, Math.max(10, Number(s.agent?.transferTimeoutSecs) || 25));
+  const dial = await telnyx("POST", "/calls", {
+    connection_id: cfg.connectionId,
+    to: target,
+    from: s.ourNumber,
+    timeout_secs: timeoutSecs,
+    time_limit_secs: cfg.maxSeconds,
+    answering_machine_detection: "detect",
+    webhook_url: cfg.publicBase + PHONE_EVENTS_PATH,
+    webhook_url_method: "POST",
+    client_state: Buffer.from(JSON.stringify({ ov: s.callId, leg: "transfer" })).toString("base64"),
+  }, opts).catch(() => ({ ok: false, data: null }));
+  const legCcid = dial?.data?.data?.call_control_id;
+  if (!dial.ok || !legCcid) {
+    console.warn("[OtoVoice Phone] warm transfer dial failed callId=" + s.callId + " reason=" + telnyxError(dial?.data));
+    return transferFallback(s, "failed", deps);
+  }
+  s.transfer.legCcid = String(legCcid);
+  transferLegs.set(s.transfer.legCcid, s.token);
+  s.transfer.timer = setTimeout(async () => {
+    if (!s.transfer || s.transfer.fallbackDone || s.transfer.status === "bridged") return;
+    await telnyx("POST", "/calls/" + encodeURIComponent(s.transfer.legCcid) + "/actions/hangup", {}, opts).catch(() => {});
+    await transferFallback(s, "no_answer", deps).catch(() => {});
+  }, deps.transferTimeoutMs ?? (timeoutSecs + 20) * 1000);
+  s.transfer.timer.unref?.();
+  console.log("[OtoVoice Phone] warm transfer dialing callId=" + s.callId);
+  return { ok: true, legCcid };
+}
+
+export async function onTransferLegEvent(s, ev, deps = {}) {
+  const t = s.transfer;
+  if (!t || t.fallbackDone && t.status !== "bridged") return;
+  const cfg = deps.config || phoneConfig();
+  const opts = { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl };
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const leg = encodeURIComponent(t.legCcid);
+  const p = ev.payload || {};
+  if (ev.event_type === "call.answered" && t.status === "dialing") {
+    t.status = "briefing";
+    t.answeredAt = new Date();
+    await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(t) }).catch(() => {});
+    const r = await telnyx("POST", "/calls/" + leg + "/actions/speak", { payload: whisperText(s), voice: "female", language: "en-US" }, opts).catch(() => ({ ok: false }));
+    if (!r.ok) await bridgeTransfer(s, deps); // could not whisper: connect anyway
+  } else if (ev.event_type === "call.machine.detection.ended" && t.status !== "bridged") {
+    if (isMachineResult(p.result)) {
+      t.humanVoicemail = true;
+      await telnyx("POST", "/calls/" + leg + "/actions/hangup", {}, opts).catch(() => {});
+      await transferFallback(s, "no_answer", deps);
+    }
+  } else if (ev.event_type === "call.speak.ended" && t.status === "briefing") {
+    await bridgeTransfer(s, deps);
+  } else if (ev.event_type === "call.hangup") {
+    transferLegs.delete(t.legCcid);
+    if (t.status !== "bridged") await transferFallback(s, /busy/i.test(String(p.hangup_cause || "")) ? "busy" : "no_answer", deps);
+  }
+}
+
+export async function bridgeTransfer(s, deps = {}) {
+  const t = s.transfer;
+  if (!t || t.status === "bridged" || t.fallbackDone) return;
+  const cfg = deps.config || phoneConfig();
+  const opts = { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl };
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const cc = encodeURIComponent(s.callControlId);
+  await telnyx("POST", "/calls/" + cc + "/actions/playback_stop", {}, opts).catch(() => {});
+  const r = await telnyx("POST", "/calls/" + cc + "/actions/bridge", { call_control_id: t.legCcid }, opts).catch(() => ({ ok: false }));
+  if (!r.ok) {
+    await telnyx("POST", "/calls/" + encodeURIComponent(t.legCcid) + "/actions/hangup", {}, opts).catch(() => {});
+    return transferFallback(s, "failed", deps);
+  }
+  t.status = "bridged";
+  t.bridgedAt = new Date();
+  if (t.timer) clearTimeout(t.timer);
+  s.forcedOutcome = "transferred";
+  s.endReasonOverride = "transferred_warm";
+  await Call.findByIdAndUpdate(s.callId, { outcome: "transferred", transfer: publicTransfer(t) }).catch(() => {});
+  console.log("[OtoVoice Phone] warm transfer bridged callId=" + s.callId);
+}
+
+/** Restart the agent on the caller's leg with a fresh engine session that knows the transfer failed. */
+export async function resumeAgentAfterTransfer(s, deps = {}) {
+  if (!s.sessionCfg || s.hungUp) return false;
+  const cfg = deps.config || phoneConfig();
+  const recent = (s.report?.transcript || []).filter((x) => x && (x.role === "user" || x.role === "assistant")).slice(-12)
+    .map((x) => (x.role === "user" ? "Caller: " : "You: ") + String(x.text || "").slice(0, 300)).join("\n");
+  const config = {
+    ...s.sessionCfg,
+    greeting: "Sorry about the wait, I couldn't reach anyone just now. Can I take a message so they can call you back?",
+    phoneTools: { ...(s.sessionCfg.phoneTools || {}), transfer: false },
+    systemPrompt: String(s.sessionCfg.systemPrompt || "") + "\n\nA transfer to a human was just attempted and nobody answered. Do not offer or try another transfer. Take a message (name, best callback number, reason), confirm it back briefly, then say goodbye and call end_call." + (recent ? "\n\nConversation so far:\n" + recent : ""),
+  };
+  const token = crypto.randomBytes(32).toString("hex");
+  const reportToken = crypto.randomBytes(32).toString("hex");
+  const prep = await (deps.forwardPrepare || forwardPrepare)({ token, config, meta: { sessionId: s.callId, callbackUrl: reportUrl(), callbackToken: reportToken, actionUrl: reportUrl(PHONE_ACTION_PATH) } }, deps.fetchImpl || fetch)
+    .catch(() => ({ status: 502, data: null }));
+  if (prep.status !== 200 || !prep.data?.ok) return false;
+  if (!s.reported) (s.prevReportTokens ||= []).push(s.reportToken);
+  else (s.priorReports ||= []).push(s.report);
+  sessions.delete(s.token);
+  s.token = token;
+  s.reportToken = reportToken;
+  s.reported = false;
+  s.report = null;
+  s.streamOpened = false;
+  sessions.set(token, s);
+  byCallControl.set(s.callControlId, token);
+  const r = await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/streaming_start", {
+    stream_url: cfg.publicBase.replace(/^https:/, "wss:") + PHONE_STREAM_PREFIX + token,
+    stream_track: "inbound_track",
+    stream_bidirectional_mode: "rtp",
+    stream_bidirectional_codec: "PCMU",
+  }, { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
+  return Boolean(r.ok);
+}
+
+export async function transferFallback(s, why, deps = {}) {
+  const t = s.transfer;
+  if (!t || t.fallbackDone || t.status === "bridged") return;
+  t.fallbackDone = true;
+  if (t.timer) clearTimeout(t.timer);
+  if (t.legCcid) transferLegs.delete(t.legCcid);
+  t.status = why;
+  const cfg = deps.config || phoneConfig();
+  const opts = { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl };
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const cc = encodeURIComponent(s.callControlId);
+  if (s.hungUp) {
+    await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(t) }).catch(() => {});
+    return;
+  }
+  await telnyx("POST", "/calls/" + cc + "/actions/playback_stop", {}, opts).catch(() => {});
+  let resumed = false;
+  if (s.agent?.transferFallback !== "end_call") resumed = await resumeAgentAfterTransfer(s, deps);
+  t.fallback = resumed ? "agent_took_message" : "ended_politely";
+  if (!resumed) {
+    s.hangupAfterSpeak = true;
+    s.endReasonOverride = "transfer_no_answer";
+    const r = await telnyx("POST", "/calls/" + cc + "/actions/speak", { payload: "Sorry, nobody is available to take your call right now. We'll get back to you as soon as we can. Goodbye.", voice: "female", language: "en-US" }, opts).catch(() => ({ ok: false }));
+    if (!r.ok) await telnyx("POST", "/calls/" + cc + "/actions/hangup", {}, opts).catch(() => {});
+  }
+  await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(t) }).catch(() => {});
+  console.log("[OtoVoice Phone] warm transfer fallback callId=" + s.callId + " why=" + why + " -> " + t.fallback);
+}
+
 export async function handlePhoneAction(req, res, deps = {}) {
   const addr = String(req.socket?.remoteAddress || "");
   if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(addr) || req.headers["x-forwarded-for"] || req.headers["x-real-ip"]) {
@@ -616,10 +826,22 @@ export async function handlePhoneAction(req, res, deps = {}) {
   if (body.action === "transfer_call") {
     const target = String(s.agent?.transferNumber || "");
     if (!isNanp(target)) return res.json({ ok: false, error: "transfer_not_configured" });
+    const reason = String(body.reason || "").slice(0, 200);
+    const summary = String(body.summary || "").slice(0, 400);
+    if (s.agent?.transferMode === "warm") {
+      if (s.transfer && !s.transfer.fallbackDone) return res.json({ ok: false, error: "transfer_in_progress" });
+      if (s.transfer?.fallbackDone) return res.json({ ok: false, error: "nobody_available" });
+      res.json({ ok: true, to: target, mode: "warm" });
+      await delay(2500);
+      await startWarmTransfer(s, { target, reason, summary }, deps);
+      return;
+    }
     res.json({ ok: true, to: target });
     await delay(2500);
     const r = await telnyx("POST", "/calls/" + cc + "/actions/transfer", { to: target, from: s.ourNumber || undefined, timeout_secs: 30 }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
-    await Call.findByIdAndUpdate(s.callId, { endReason: r.ok ? "transferred" : "transfer_failed", ...(r.ok ? { outcome: "transferred" } : {}) }).catch(() => {});
+    if (r.ok) s.forcedOutcome = "transferred";
+    s.transfer = { mode: "cold", to: target, status: r.ok ? "transferred" : "failed", reason, summary, at: new Date() };
+    await Call.findByIdAndUpdate(s.callId, { endReason: r.ok ? "transferred" : "transfer_failed", transfer: publicTransfer(s.transfer), ...(r.ok ? { outcome: "transferred" } : {}) }).catch(() => {});
     console.log("[OtoVoice Phone] transfer callId=" + s.callId + " ok=" + Boolean(r.ok));
     return;
   }
@@ -673,4 +895,4 @@ export function attachPhoneStreamProxy(httpServer, { engineWsBase } = {}) {
   return wss;
 }
 
-export const __test = { sessions, byCallControl, maybeSettle };
+export const __test = { sessions, byCallControl, transferLegs, maybeSettle };

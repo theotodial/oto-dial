@@ -77,10 +77,12 @@ def build_call_tools(phone_tools: dict, meta: dict):
         return None, {}
     schemas, handlers = [], {}
 
-    async def _act(action: str, reason: str = "") -> dict:
+    async def _act(action: str, reason: str = "", extra: dict | None = None) -> dict:
         try:
             async with httpx.AsyncClient(timeout=5) as client:
-                r = await client.post(meta["actionUrl"], json={"sessionId": meta.get("sessionId"), "token": meta.get("callbackToken"), "action": action, "reason": reason[:200]})
+                body = {"sessionId": meta.get("sessionId"), "token": meta.get("callbackToken"), "action": action, "reason": reason[:200]}
+                body.update(extra or {})
+                r = await client.post(meta["actionUrl"], json=body)
                 return r.json() if r.status_code == 200 else {"ok": False}
         except Exception:  # noqa: BLE001
             return {"ok": False}
@@ -102,13 +104,22 @@ def build_call_tools(phone_tools: dict, meta: dict):
         schemas.append(FunctionSchema(
             name="transfer_call",
             description="Transfer the caller to a human team member. Use when the caller asks for a person, or for anything you cannot handle. Tell them you're connecting them first.",
-            properties={"reason": {"type": "string", "description": "Short reason for the transfer."}},
+            properties={
+                "reason": {"type": "string", "description": "Short reason for the transfer."},
+                "summary": {"type": "string", "description": "One sentence for the human who picks up: who the caller is and what they need."},
+            },
             required=[],
         ))
 
         async def _transfer(params):
-            out = await _act("transfer_call", str((params.arguments or {}).get("reason") or ""))
-            note = "Connecting now; say one short line like 'Connecting you now, one sec.'" if out.get("ok") else "Transfer is not available; offer to take a message instead."
+            args = params.arguments or {}
+            out = await _act("transfer_call", str(args.get("reason") or ""), {"summary": str(args.get("summary") or "")[:400]})
+            if out.get("ok") and out.get("mode") == "warm":
+                note = "Say one short line like 'Please hold one moment while I get someone for you.' and nothing else."
+            elif out.get("ok"):
+                note = "Connecting now; say one short line like 'Connecting you now, one sec.'"
+            else:
+                note = "Transfer is not available; offer to take a message instead."
             await params.result_callback({"ok": bool(out.get("ok")), "note": note})
 
         handlers["transfer_call"] = _transfer

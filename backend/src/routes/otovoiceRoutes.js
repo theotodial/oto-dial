@@ -181,6 +181,20 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     if (t && !e164) return { error: 'Transfer number must be a US/Canada phone number' };
     data.transferNumber = e164;
   }
+  if (body.transferMode !== undefined) {
+    if (!['cold', 'warm'].includes(body.transferMode)) return { error: 'Invalid transfer mode' };
+    data.transferMode = body.transferMode;
+  }
+  if (body.transferFallback !== undefined) {
+    if (!['resume_ai', 'end_call'].includes(body.transferFallback)) return { error: 'Invalid transfer fallback' };
+    data.transferFallback = body.transferFallback;
+  }
+  if (body.transferWhisper !== undefined) data.transferWhisper = clip(body.transferWhisper, 300);
+  if (body.transferTimeoutSecs !== undefined) {
+    const v = Number(body.transferTimeoutSecs);
+    if (!Number.isFinite(v) || v < 10 || v > 40) return { error: 'Transfer ring time must be between 10 and 40 seconds' };
+    data.transferTimeoutSecs = Math.round(v);
+  }
   if (body.analysisFields !== undefined) data.analysisFields = sanitizeAnalysisFields(body.analysisFields);
 
   if (data.silenceThresholdMs !== undefined) {
