@@ -75,6 +75,7 @@ export async function settleAndAnalyzeCall({
   audioUrl = null,
   integration = null,
   models = null,
+  forcedOutcome = null,
 } = {}) {
   const CallModel = models?.OtoVoiceCall || OtoVoiceCall;
   const WalletModel = models?.OtoVoiceWallet || OtoVoiceWallet;
@@ -138,7 +139,7 @@ export async function settleAndAnalyzeCall({
       const analysis = await analyzePostCall(transcript, { provider, fields: agentForFields?.analysisFields || [] });
       if (analysis.mock && !models) {
         // No analysis provider reachable: keep the call honest (no invented summary/outcome).
-        await CallModel.findByIdAndUpdate(callId, { outcome: "unknown", summary: "" });
+        await CallModel.findByIdAndUpdate(callId, { outcome: forcedOutcome || "unknown", summary: "" });
         return;
       }
       const valid = [
@@ -148,9 +149,10 @@ export async function settleAndAnalyzeCall({
         "voicemail",
         "failed",
       ];
-      const outcome = valid.includes(analysis.outcome)
+      // Carrier facts (voicemail detected, warm transfer bridged) beat the transcript classifier.
+      const outcome = forcedOutcome || (valid.includes(analysis.outcome)
         ? analysis.outcome
-        : "failed";
+        : "failed");
       const actionItems = Array.isArray(analysis.actionItems)
         ? analysis.actionItems
             .map((item) => String(item ?? "").trim())

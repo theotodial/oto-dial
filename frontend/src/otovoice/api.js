@@ -383,3 +383,20 @@ export async function dismissKbSuggestion(id) {
   const { data } = await axiosInstance.post(`${BASE}/kb-suggestions/${id}/dismiss`);
   return asObject(data);
 }
+
+// --- Voicemail drop
+export async function uploadVoicemailAudio(agentId, file) {
+  const audioBase64 = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('Could not read the file'));
+    r.readAsDataURL(file);
+  });
+  const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/voicemail-audio`, { audioBase64 });
+  return asObject(data);
+}
+
+export async function previewVoicemail(agentId, message) {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/voicemail-preview`, { message });
+  return asObject(data);
+}

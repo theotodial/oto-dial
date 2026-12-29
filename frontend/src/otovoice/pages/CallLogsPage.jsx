@@ -345,6 +345,30 @@ export default function CallLogsPage() {
 
               {detailTab === "data" && (
                 <>
+                  {(selected.voicemail?.detected || selected.transfer) && (
+                    <div>
+                      <SectionTitle icon={Code2}>Call events</SectionTitle>
+                      <div className="flex flex-col gap-2" style={{ fontSize: 13 }}>
+                        {selected.voicemail?.detected && (
+                          <div className="ov-card-alt" style={{ padding: 12 }}>
+                            <b>Answering machine detected</b>{" · "}
+                            {selected.voicemail.left
+                              ? `voicemail left (${({ recording: "your recording", agent_voice: "agent voice", carrier_tts: "carrier voice" })[selected.voicemail.via] || "message"})`
+                              : selected.voicemail.action === "hangup" ? "hung up without a message" : "message not completed (call ended first)"}
+                            {selected.voicemail.beep ? ` · beep: ${String(selected.voicemail.beep).replace(/_/g, " ")}` : ""}
+                          </div>
+                        )}
+                        {selected.transfer && (
+                          <div className="ov-card-alt" style={{ padding: 12 }}>
+                            <b>{selected.transfer.mode === "warm" ? "Warm transfer" : "Transfer"}</b> to <span className="ov-mono">{selected.transfer.to}</span>{" · "}
+                            {({ bridged: "connected to the human", dialing: "dialing", briefing: "briefing the human", no_answer: "human did not answer", failed: "failed", transferred: "handed off" })[selected.transfer.status] || selected.transfer.status}
+                            {selected.transfer.fallback ? ` · fallback: ${String(selected.transfer.fallback).replace(/_/g, " ")}` : ""}
+                            {selected.transfer.summary ? <div className="ov-text-muted" style={{ marginTop: 4 }}>Briefing: {selected.transfer.summary}</div> : null}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <SectionTitle icon={Wrench}>Tool calls</SectionTitle>
                     {toolCalls.length === 0 ? (

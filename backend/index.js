@@ -149,6 +149,7 @@ import { attachOtoVoiceWsServer } from "./src/services/otovoice/audio/fsBridge.j
 import { registerOtoVoiceNamespace } from "./src/services/otovoice/audio/pipeline.js";
 import { handleEngineCallReport, ENGINE_REPORT_PATH } from "./src/services/otovoice/engine/engineProxy.js";
 import { otovoiceLimits } from "./src/services/otovoice/utils/rateLimits.js";
+import { serveVoicemailAudio, VOICEMAIL_PUBLIC_PREFIX } from "./src/services/otovoice/phone/voicemailDrop.js";
 import { attachPhoneStreamProxy, handlePhoneAction, handlePhoneEvent, handlePhoneReport, PHONE_ACTION_PATH, PHONE_EVENTS_PATH, PHONE_REPORT_PATH } from "./src/services/otovoice/phone/telnyxPhone.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
@@ -554,6 +555,8 @@ app.get("/api/otovoice/connectors/google-calendar/callback", googleCalendarCallb
 app.post("/api/otovoice/triggers/call", otovoiceLimits.publicApi, triggerOutboundCallHandler);
 // Engine -> Node call report (loopback + one-time token; no user auth by design).
 app.post(ENGINE_REPORT_PATH, (req, res) => handleEngineCallReport(req, res).catch(() => res.status(500).end()));
+// Voicemail-drop audio fetched by the carrier (unguessable token, no auth by design).
+app.get(VOICEMAIL_PUBLIC_PREFIX + ":token", (req, res) => serveVoicemailAudio(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_EVENTS_PATH, (req, res) => handlePhoneEvent(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_ACTION_PATH, (req, res) => handlePhoneAction(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_REPORT_PATH, (req, res) => handlePhoneReport(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));

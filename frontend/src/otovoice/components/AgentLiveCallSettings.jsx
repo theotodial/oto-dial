@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import { Plus, Trash2, Rocket, History, RotateCcw, Loader2, PhoneForwarded, Gauge, Voicemail, ListChecks } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, Trash2, Rocket, History, RotateCcw, Loader2, PhoneForwarded, Gauge, Voicemail, ListChecks, Upload, Play } from "lucide-react";
 import { Field, errMsg } from "./ui";
-import { listAgentVersions, publishAgent, restoreAgentVersion } from "../api";
+import { listAgentVersions, publishAgent, restoreAgentVersion, uploadVoicemailAudio, previewVoicemail } from "../api";
 
 const FIELD_TYPES = [
   { id: "boolean", label: "Yes / No" },
@@ -88,7 +88,75 @@ export function AgentVersionsCard({ agentId, onRestored }) {
   );
 }
 
-export default function AgentLiveCallSettings({ form, handleChange }) {
+export function VoicemailDropSettings({ form, handleChange, agentId }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState("");
+  const [previewUrl, setPreviewUrl] = useState("");
+  const fileRef = useRef(null);
+  const action = ["leave_tts", "leave_audio"].includes(form.voicemailAction) ? form.voicemailAction : "hangup";
+  const onFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !agentId) return;
+    setBusy("upload"); setMsg("");
+    try {
+      const r = await uploadVoicemailAudio(agentId, file);
+      handleChange("voicemailAudioUrl", r.voicemailAudioUrl);
+      handleChange("voicemailAction", "leave_audio");
+      setMsg("Recording uploaded. Save and publish the agent to use it on live calls.");
+    } catch (err) { setMsg(errMsg(err, "Upload failed")); }
+    finally { setBusy(""); }
+  };
+  const preview = async () => {
+    if (!agentId) return;
+    setBusy("preview"); setMsg("");
+    try { const r = await previewVoicemail(agentId, form.voicemailMessage); setPreviewUrl(r.url); }
+    catch (err) { setMsg(errMsg(err, "Preview failed")); }
+    finally { setBusy(""); }
+  };
+  return (
+    <div className="ov-card-alt flex flex-col gap-3" style={{ padding: 12 }}>
+      <div className="flex items-center gap-2" style={{ fontWeight: 700 }}><Voicemail size={16} /> Voicemail drop</div>
+      <div className="ov-text-muted" style={{ fontSize: 13 }}>
+        On outbound phone calls the carrier listens for an answering machine. When it hears one, the agent goes quiet at once, waits for the beep, leaves your message, hangs up, and the call is logged with the outcome <b>voicemail</b>. Human pickups talk to the agent as normal.
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <Field label="When a machine answers">
+          <select className="ov-select" value={action} onChange={(e) => handleChange("voicemailAction", e.target.value)}>
+            <option value="hangup">Hang up without a message</option>
+            <option value="leave_tts">Leave a message in the agent's voice</option>
+            <option value="leave_audio">Play my recording</option>
+          </select>
+        </Field>
+        {action === "leave_audio" && (
+          <Field label="Recording (MP3 or WAV, up to 3 MB)" help={agentId ? "Or paste an https:// link to your own file." : "Save the agent first, then upload."}>
+            <div className="flex gap-2">
+              <input className="ov-input" placeholder="https://.../voicemail.mp3" value={form.voicemailAudioUrl || ""} onChange={(e) => handleChange("voicemailAudioUrl", e.target.value)} />
+              <input ref={fileRef} type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,.mp3,.wav" style={{ display: "none" }} onChange={onFile} />
+              <button type="button" className="ov-btn-ghost" disabled={!agentId || busy === "upload"} onClick={() => fileRef.current?.click()}>{busy === "upload" ? <Loader2 className="ov-spin" size={16} /> : <Upload size={16} />} Upload</button>
+            </div>
+          </Field>
+        )}
+      </div>
+      {(action === "leave_tts" || action === "leave_audio") && (
+        <Field label={action === "leave_tts" ? "Voicemail message" : "Fallback text (used only if the recording cannot play)"}>
+          <textarea className="ov-input" rows={3} maxLength={600} placeholder="Hi, this is Tessa from Bright Smile Dental. Please call us back at..." value={form.voicemailMessage || ""} onChange={(e) => handleChange("voicemailMessage", e.target.value)} />
+        </Field>
+      )}
+      {action === "leave_tts" && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <button type="button" className="ov-btn-ghost" disabled={!agentId || !String(form.voicemailMessage || "").trim() || busy === "preview"} onClick={preview}>{busy === "preview" ? <Loader2 className="ov-spin" size={16} /> : <Play size={16} />} Hear it in the agent's voice</button>
+          {previewUrl && <audio controls src={previewUrl} style={{ height: 36 }} />}
+        </div>
+      )}
+      {action === "leave_audio" && /^https:\/\//.test(form.voicemailAudioUrl || "") && <audio controls src={form.voicemailAudioUrl} style={{ height: 36 }} />}
+      {!form.amdEnabled && <div className="ov-text-muted" style={{ fontSize: 13 }}>Turn on <b>Voicemail detection</b> above to use this.</div>}
+      {msg && <div className="ov-text-muted" style={{ fontSize: 13 }}>{msg}</div>}
+    </div>
+  );
+}
+
+export default function AgentLiveCallSettings({ form, handleChange, agentId }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -103,21 +171,7 @@ export default function AgentLiveCallSettings({ form, handleChange }) {
           <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0123" value={form.transferNumber || ""} onChange={(e) => handleChange("transferNumber", e.target.value)} />
         </Field>
       </div>
-      {form.amdEnabled && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <Field label={<span className="flex items-center gap-2"><Voicemail size={14} /> When voicemail answers</span>} help="Applies to outbound phone calls and campaigns.">
-            <select className="ov-select" value={form.voicemailAction === "leave_tts" ? "leave_tts" : "hangup"} onChange={(e) => handleChange("voicemailAction", e.target.value)}>
-              <option value="hangup">Hang up</option>
-              <option value="leave_tts">Leave a message after the beep</option>
-            </select>
-          </Field>
-          {form.voicemailAction === "leave_tts" && (
-            <Field label="Voicemail message">
-              <textarea className="ov-input" rows={3} maxLength={600} placeholder="Hi, this is Tessa from Bright Smile Dental..." value={form.voicemailMessage || ""} onChange={(e) => handleChange("voicemailMessage", e.target.value)} />
-            </Field>
-          )}
-        </div>
-      )}
+      <VoicemailDropSettings form={form} handleChange={handleChange} agentId={agentId} />
       <AnalysisFieldsEditor value={form.analysisFields} onChange={(v) => handleChange("analysisFields", v)} />
     </div>
   );

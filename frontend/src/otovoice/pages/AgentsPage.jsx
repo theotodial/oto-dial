@@ -990,7 +990,7 @@ export default function AgentsPage() {
                         help="Keep this very low. -38 dB is a soft office bed under the voice."
                       />
                     )}
-                    <AgentLiveCallSettings form={form} handleChange={handleChange} />
+                    <AgentLiveCallSettings form={form} handleChange={handleChange} agentId={selectedId} />
                     {selectedId && <AgentVersionsCard agentId={selectedId} onRestored={() => window.location.reload()} />}
                   </div>
                 )}

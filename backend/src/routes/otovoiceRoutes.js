@@ -42,6 +42,7 @@ import { evaluatePostCallQA } from '../services/otovoice/qa/evaluator.js';
 import { startPhoneCall, hangupPhoneCall, phoneStatus } from '../services/otovoice/phone/telnyxPhone.js';
 import { assertPublicUrl } from '../services/otovoice/utils/safeUrl.js';
 import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
+import { saveUploadedVoicemail, prepareVoicemailAudio } from '../services/otovoice/phone/voicemailDrop.js';
 const stateSecret = () => {
   const s = process.env.JWT_SECRET;
   if (!s) throw Object.assign(new Error('Server auth secret is not configured'), { status: 503 });
@@ -131,8 +132,12 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     if (!['hangup', 'leave_tts', 'leave_audio'].includes(body.voicemailAction)) return { error: 'Invalid voicemail action' };
     data.voicemailAction = body.voicemailAction;
   }
-  if (body.voicemailMessage !== undefined) data.voicemailMessage = body.voicemailMessage;
-  if (body.voicemailAudioUrl !== undefined) data.voicemailAudioUrl = body.voicemailAudioUrl;
+  if (body.voicemailMessage !== undefined) data.voicemailMessage = clip(body.voicemailMessage, 600);
+  if (body.voicemailAudioUrl !== undefined) {
+    const u = clip(body.voicemailAudioUrl, 500);
+    if (u && !/^https:\/\/[^\s]+$/i.test(u)) return { error: 'Voicemail recording must be an https:// link to an MP3 or WAV file' };
+    data.voicemailAudioUrl = u;
+  }
   if (body.qaRubric !== undefined) data.qaRubric = body.qaRubric;
   if (body.scenarios !== undefined) data.scenarios = body.scenarios;
   if (body.bargeIn !== undefined) data.bargeIn = body.bargeIn;
@@ -319,6 +324,28 @@ router.post('/agents/:id/publish', asyncHandler(async (req, res) => {
     { new: true }
   ).lean();
   res.json({ ok: true, publishedVersion: version, versions: (updated.versions || []).map(({ snapshot, ...v }) => v).reverse() });
+}));
+
+// --- Voicemail drop: upload a recording (MP3/WAV <= 3 MB) or preview the message rendered in the agent's voice.
+router.post('/agents/:id/voicemail-audio', otovoiceLimits.preview, asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).select('_id').lean();
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  const saved = await saveUploadedVoicemail({ userId: req.userId, agentId: agent._id, audioBase64: req.body?.audioBase64 });
+  if (saved.error) return res.status(400).json({ error: saved.error, message: saved.message || (saved.error === 'audio_too_large' ? 'Recording must be 3 MB or smaller.' : 'Upload an MP3 or WAV file.') });
+  await OtoVoiceAgent.updateOne({ _id: agent._id, userId: req.userId }, { $set: { voicemailAudioUrl: saved.url, voicemailAction: 'leave_audio' } });
+  res.json({ ok: true, voicemailAudioUrl: saved.url, voicemailAction: 'leave_audio', bytes: saved.bytes, mimeType: saved.mimeType });
+}));
+
+router.post('/agents/:id/voicemail-preview', otovoiceLimits.preview, asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
+  const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).lean();
+  if (!agent) return res.status(404).json({ error: 'Agent not found' });
+  const message = clip(req.body?.message ?? agent.voicemailMessage, 600);
+  if (!message) return res.status(400).json({ error: 'message_required', message: 'Write the voicemail message first.' });
+  const url = await prepareVoicemailAudio({ agent: { ...agent, voicemailAction: 'leave_tts', voicemailMessage: message }, userId: req.userId }).catch(() => '');
+  if (!url) return res.status(503).json({ error: 'render_failed', message: 'Could not render this message in the agent voice right now; the carrier voice will be used as a fallback.' });
+  res.json({ ok: true, url });
 }));
 
 router.get('/agents/:id/versions', asyncHandler(async (req, res) => {

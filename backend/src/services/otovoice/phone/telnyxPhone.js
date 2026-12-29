@@ -20,6 +20,7 @@ import {
 import { settleAndAnalyzeCall } from "../audio/fsBridge.js";
 import { dispatchCallWebhook } from "../webhooks/dispatcher.js";
 import { verifyTelnyxSignature } from "../../../middleware/verifyTelnyxWebhook.js";
+import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction } from "./voicemailDrop.js";
 
 /**
  * Real PSTN calls on the Pipecat engine via Telnyx Call Control media streaming.
@@ -269,7 +270,8 @@ export async function startPhoneCall({
     webhook_url: cfg.publicBase + PHONE_EVENTS_PATH,
     webhook_url_method: "POST",
     client_state: Buffer.from(JSON.stringify({ ov: callId })).toString("base64"),
-    ...(agent.amdEnabled && kind !== "test" ? { answering_machine_detection: agent.voicemailAction === "leave_tts" ? "detect_beep" : "detect" } : {}),
+    // Answering-machine detection runs on test calls too, so voicemail drop can be verified from the Test Lab.
+    ...amdDialParams(agent),
   }, { apiKey: cfg.apiKey, fetchImpl }).catch((err) => ({ ok: false, status: 0, data: { errors: [{ detail: err.message }] } }));
 
   if (!dial.ok || !dial.data?.data?.call_control_id) {
@@ -364,6 +366,7 @@ async function maybeSettle(s, deps = {}) {
       transcript,
       latencies: avg ? { totalTurnLatencyMs: avg, totalMs: avg } : {},
       integration: s.integration,
+      forcedOutcome: s.forcedOutcome || null,
     });
     if (!deps.skipWebhook) {
       // Post-call analysis runs in the background: wait (max ~30 s) so the webhook carries summary + extracted fields.
@@ -380,6 +383,67 @@ async function maybeSettle(s, deps = {}) {
     console.log("[OtoVoice Phone] settled callId=" + s.callId + " seconds=" + seconds + " billedMin=" + settled.billedMinutes + " turns=" + timings.length);
   } catch (err) {
     console.warn("[OtoVoice Phone] settle failed: " + err.message);
+  }
+}
+
+/**
+ * Answering-machine detection result. On a machine the agent is muted at once (media stream stopped) so it
+ * never talks over the greeting; then either hang up or wait for the beep and drop the voicemail.
+ */
+export async function onMachineDetection(s, result, deps = {}) {
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const apiKey = (deps.config || phoneConfig()).apiKey;
+  const cc = encodeURIComponent(s.callControlId);
+  await Call.findByIdAndUpdate(s.callId, { "carrier.amdResult": result });
+  if (!isMachineResult(result) || s.voicemail?.detected) return;
+  const action = String(result).toLowerCase() === "fax_detected" ? "hangup" : voicemailAction(s.agent);
+  s.voicemail = { detected: true, action, left: false, leaving: false, via: "", beep: "" };
+  s.forcedOutcome = "voicemail";
+  await Call.findByIdAndUpdate(s.callId, { outcome: "voicemail", voicemail: { detected: true, action, left: false, result, at: new Date() } });
+  await telnyx("POST", "/calls/" + cc + "/actions/streaming_stop", {}, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
+  if (action === "hangup") {
+    s.endReasonOverride = "voicemail_hangup";
+    await telnyx("POST", "/calls/" + cc + "/actions/hangup", {}, { apiKey, fetchImpl: deps.fetchImpl });
+    return;
+  }
+  // Render (or fetch the cached) voicemail audio while the greeting plays.
+  s.voicemail.audio = (deps.prepareVoicemail || prepareVoicemailAudio)({ agent: s.agent, userId: s.userId }).catch((err) => {
+    console.warn("[OtoVoice Phone] voicemail audio render failed: " + err.message);
+    return "";
+  });
+  // No beep event (long greeting, no beep): leave the message anyway after a while.
+  s.voicemail.timer = setTimeout(() => leaveVoicemail(s, "timeout", deps).catch(() => {}), deps.voicemailTimeoutMs ?? 25000);
+  s.voicemail.timer.unref?.();
+}
+
+/** Beep heard (or greeting over / timed out): play the recording or agent-voice message, else carrier TTS. */
+export async function leaveVoicemail(s, beepResult, deps = {}) {
+  const v = s.voicemail;
+  if (!v?.detected || v.action === "hangup" || v.leaving || v.left || s.hungUp) return;
+  if (v.timer) clearTimeout(v.timer);
+  v.leaving = true;
+  v.beep = String(beepResult || "");
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const apiKey = (deps.config || phoneConfig()).apiKey;
+  const cc = encodeURIComponent(s.callControlId);
+  const url = await Promise.race([v.audio || Promise.resolve(""), new Promise((r) => setTimeout(() => r(""), deps.voicemailRenderWaitMs ?? 6000))]);
+  let ok = false;
+  if (url) {
+    const r = await telnyx("POST", "/calls/" + cc + "/actions/playback_start", { audio_url: url }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
+    ok = Boolean(r.ok);
+    if (ok) v.via = v.action === "leave_audio" ? "recording" : "agent_voice";
+  }
+  const text = String(s.agent?.voicemailMessage || "").trim();
+  if (!ok && text) {
+    const r = await telnyx("POST", "/calls/" + cc + "/actions/speak", { payload: text.slice(0, 600), voice: "female", language: "en-US" }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
+    ok = Boolean(r.ok);
+    if (ok) v.via = "carrier_tts";
+  }
+  await Call.findByIdAndUpdate(s.callId, { "voicemail.beep": v.beep, "voicemail.via": v.via }).catch(() => {});
+  if (!ok) {
+    v.leaving = false;
+    s.endReasonOverride = "voicemail_drop_failed";
+    await telnyx("POST", "/calls/" + cc + "/actions/hangup", {}, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
   }
 }
 
@@ -408,25 +472,19 @@ export async function handlePhoneEvent(req, res, deps = {}) {
       s.answeredAt = at;
       await Call.findByIdAndUpdate(s.callId, { status: "active", "carrier.answeredAt": new Date(at) });
       if (!deps.skipBillingGuard) startBillingGuard(s, deps);
-    } else if (ev.event_type === "call.machine.detection.ended") {
-      const result = String(p.result || "");
-      await Call.findByIdAndUpdate(s.callId, { "carrier.amdResult": result });
-      if (result === "machine") {
-        await Call.findByIdAndUpdate(s.callId, { outcome: "voicemail" });
-        if (s.agent?.voicemailAction !== "leave_tts" || !String(s.agent?.voicemailMessage || "").trim()) {
-          await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
-        }
-      }
-    } else if (ev.event_type === "call.machine.greeting.ended" && s.agent?.voicemailAction === "leave_tts" && String(s.agent?.voicemailMessage || "").trim()) {
-      // Beep heard: leave the configured message, then hang up when it finishes (call.speak.ended).
-      s.leavingVoicemail = true;
-      await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/speak", {
-        payload: String(s.agent.voicemailMessage).slice(0, 600), voice: "female", language: "en-US",
-      }, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
-    } else if (ev.event_type === "call.speak.ended" && s.leavingVoicemail) {
-      await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: phoneConfig().apiKey, fetchImpl: deps.fetchImpl });
+    } else if (ev.event_type === "call.machine.detection.ended" || ev.event_type === "call.machine.premium.detection.ended") {
+      await onMachineDetection(s, String(p.result || ""), deps);
+    } else if (ev.event_type === "call.machine.greeting.ended" || ev.event_type === "call.machine.premium.greeting.ended") {
+      await leaveVoicemail(s, String(p.result || "ended"), deps);
+    } else if ((ev.event_type === "call.playback.ended" || ev.event_type === "call.speak.ended") && s.voicemail?.leaving) {
+      s.voicemail.leaving = false;
+      s.voicemail.left = true;
+      s.endReasonOverride = "voicemail_left";
+      await Call.findByIdAndUpdate(s.callId, { "voicemail.left": true, "voicemail.via": s.voicemail.via || "" }).catch(() => {});
+      await telnyx("POST", "/calls/" + encodeURIComponent(s.callControlId) + "/actions/hangup", {}, { apiKey: (deps.config || phoneConfig()).apiKey, fetchImpl: deps.fetchImpl });
     } else if (ev.event_type === "call.hangup") {
       s.hungUp = true;
+      if (s.voicemail?.timer) clearTimeout(s.voicemail.timer);
       stopBillingGuard(s);
       s.endedAt = at;
       s.hangupCause = String(p.hangup_cause || "");
