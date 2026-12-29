@@ -33,6 +33,7 @@ const DOCK_ROUTES = {
   '/profile': 'me',
   '/support': 'me',
   '/dashboard': null,
+  '/analytics': null,
   '/campaign': null,
 };
 
@@ -58,7 +59,7 @@ function DashboardLayout({ children }) {
   ];
 
   // Sidebar toggle is merged into the page header (Dashboard / Profile / Billing)
-  const pagesWithMergedMobileHeader = ['/dashboard', '/profile', '/billing', '/buy-number', '/identity-verification'];
+  const pagesWithMergedMobileHeader = ['/dashboard', '/analytics', '/profile', '/billing', '/buy-number', '/identity-verification'];
 
   const shouldToggleSidebar = pagesWithSidebarToggle.includes(location.pathname);
   const shouldHideMobileButton = pagesWithOwnBackButton.includes(location.pathname);

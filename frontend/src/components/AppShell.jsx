@@ -34,6 +34,7 @@ import {
   Support,
   Recordings,
   Transcripts,
+  Analytics,
   OtoVoiceApp,
   Contact,
   Privacy,
@@ -342,6 +343,7 @@ export default function AppShell() {
           }
         />
         <Route path="/dashboard" element={<ProtectedRoute><DashboardLayout><Dashboard /></DashboardLayout></ProtectedRoute>} />
+        <Route path="/analytics" element={<ProtectedRoute><DashboardLayout><Analytics /></DashboardLayout></ProtectedRoute>} />
         <Route path="/dialer" element={<Navigate to="/recents" replace />} />
         <Route path="/chat" element={<Navigate to="/recents" replace />} />
         <Route path="/contacts" element={<ProtectedRoute><DashboardLayout><Contacts /></DashboardLayout></ProtectedRoute>} />

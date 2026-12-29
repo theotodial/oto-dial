@@ -18,6 +18,7 @@ export const IdentityVerification = lazy(() => import('../pages/IdentityVerifica
 export const Support = lazy(() => import('../pages/Support.jsx'));
 export const Recordings = lazy(() => import('../pages/Recordings.jsx'));
 export const Transcripts = lazy(() => import('../pages/Transcripts.jsx'));
+export const Analytics = lazy(() => import('../pages/Analytics.jsx'));
 export const ForgotPassword = lazy(() => import('../pages/ForgotPassword.jsx'));
 export const ResetPassword = lazy(() => import('../pages/ResetPassword.jsx'));
 export const OAuthConsent = lazy(() => import('../pages/OAuthConsent.jsx'));
