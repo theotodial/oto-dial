@@ -46,7 +46,7 @@ const navGroups = [
     items: [
       { to: "/otovoice/connectors", label: "Connectors & AI", icon: PlugZap, title: "Connectors & AI", sub: "Providers, integrations and API keys" },
       { to: "/otovoice/developers", label: "Developers", icon: Code2, title: "Developers", sub: "API, webhooks and keys" },
-      { to: "/otovoice/billing", label: "Billing", icon: Wallet, title: "Billing & Credits", sub: "Wallet, usage and pricing" },
+      { to: "/otovoice/billing", label: "Billing & Plans", icon: Wallet, title: "Billing & Plans", sub: "Plans, wallet top-ups and usage" },
     ],
   },
 ];

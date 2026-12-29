@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Wallet, ShieldCheck, AlertTriangle, Clock, FlaskConical, Zap, Receipt, CreditCard, Gauge, Crown, Check, ExternalLink, Phone, Loader2 } from "lucide-react";
+import { Wallet, ShieldCheck, AlertTriangle, Clock, FlaskConical, Zap, Receipt, CreditCard, Crown, Check, ExternalLink, Phone, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { getBillingSummary, createBillingCheckout, openBillingPortal } from "../api";
-import { PageHero, StatCard, Card, EmptyState, SkeletonRows, useToasts } from "../components/ui";
+import { StatCard, Card, EmptyState, SkeletonRows, useToasts } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
 
 const money = (n) => `$${Number(n || 0).toFixed(2)}`;
@@ -9,23 +9,48 @@ const billingErr = (e, fallback) => e?.response?.data?.message || e?.response?.d
 const LEDGER_LABELS = { topup: "Wallet top-up", call_usage: "AI call", sms_usage: "SMS", subscription_cycle: "Plan renewal", subscription_change: "Plan change", adjustment: "Adjustment" };
 const PLAN_ACCENT = { starter: "#38bdf8", pro: "#a78bfa", elite: "#f59e0b" };
 
+/** Static catalog: the page always shows plans and top-ups, even if the summary call fails. Mirrors backend billing/config.js. */
+const STATIC_PLANS = [
+  { key: "starter", name: "Starter", monthlyUsd: 25, includedMinutes: 200, includedNumbers: 1, tagline: "Standard voices included",
+    features: ["1 US phone number", "200 Standard voice minutes / month", "Cartesia voice calls from wallet at $0.11/min", "Overage $0.08/min Standard"] },
+  { key: "pro", name: "Pro", monthlyUsd: 99.99, includedMinutes: 900, includedNumbers: 1, popular: true, tagline: "Premium Cartesia voices included",
+    features: ["1 dedicated US phone number", "900 minutes / month, Cartesia voices included", "Overage $0.08/min Standard, $0.11/min Cartesia"] },
+  { key: "elite", name: "Elite", monthlyUsd: 299, includedMinutes: 3000, includedNumbers: 2, tagline: "High volume teams",
+    features: ["2 dedicated US phone numbers", "3,000 minutes / month, Cartesia voices included", "Overage $0.07/min Standard, $0.10/min Cartesia"] },
+];
+const STATIC_TOPUPS = [
+  { key: "payg_15", amountUsd: 15, firstDeposit: true },
+  { key: "payg_10", amountUsd: 10, reloadOnly: true },
+  { key: "payg_25", amountUsd: 25 },
+  { key: "payg_50", amountUsd: 50 },
+  { key: "payg_100", amountUsd: 100 },
+];
+const STATIC_RATES = { paygRates: { standard: 0.09, cartesia: 0.12 }, smsPerSegmentUsd: 0.02 };
+
 export default function BillingPage() {
   const { testMode, testModeAllowed, setTestMode } = useOtoVoice();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState("");
   const [toast, toastNode] = useToasts();
   const handledReturn = useRef(false);
 
   const load = useCallback(async () => {
-    const res = await getBillingSummary();
-    setData(res);
-    return res;
+    try {
+      const res = await getBillingSummary();
+      setData(res);
+      setLoadError("");
+      return res;
+    } catch (e) {
+      setLoadError(billingErr(e, "Could not load your balance"));
+      throw e;
+    }
   }, []);
 
   useEffect(() => {
-    load().catch((e) => toast(billingErr(e, "Failed to load billing"), "error")).finally(() => setLoading(false));
-  }, [load, toast]);
+    load().catch(() => {}).finally(() => setLoading(false));
+  }, [load]);
 
   // Back from Stripe Checkout: the webhook may land a moment later, so refresh a few times.
   useEffect(() => {
@@ -47,19 +72,22 @@ export default function BillingPage() {
   }, [load, toast]);
 
   const w = data?.wallet || {};
-  const catalog = data?.catalog || { plans: [], topups: [], paygRates: {} };
+  const server = data?.catalog || {};
+  const plans = STATIC_PLANS.map((p) => ({ ...p, ...((server.plans || []).find((x) => x.key === p.key) || {}), features: p.features, tagline: p.tagline, popular: p.popular }));
+  const topups = STATIC_TOPUPS.map((t) => ({ ...t, ...((server.topups || []).find((x) => x.key === t.key) || {}) }));
+  const rates = { ...STATIC_RATES.paygRates, ...(server.paygRates || {}) };
+  const smsRate = server.smsPerSegmentUsd ?? STATIC_RATES.smsPerSegmentUsd;
   const balance = Number(w.balanceUsd || 0);
   const firstDepositDone = Number(w.completedPaygDeposits || 0) >= 1;
-  const activePlan = w.planActive ? catalog.plans.find((p) => p.key === w.plan) : null;
+  const activePlan = w.planActive ? plans.find((p) => p.key === w.plan) : null;
   const incTotal = Number(w.includedMinutesTotal || 0);
   const incLeft = Number(w.includedMinutesRemaining || 0);
   const canStd = data?.canCall?.standard;
 
-  const checkout = async (priceId, mode, label) => {
-    if (!priceId) return;
+  const checkout = async (payload, label) => {
     setBusy(label);
     try {
-      const res = await createBillingCheckout(priceId, mode);
+      const res = await createBillingCheckout(payload);
       if (res.url) window.location.assign(res.url);
       else throw new Error("Checkout did not return a link");
     } catch (e) {
@@ -81,43 +109,47 @@ export default function BillingPage() {
   };
 
   const spin = (key) => (busy === key ? <Loader2 className="animate-spin" /> : null);
+  const chip = (label, value, color) => (
+    <div className="ov-card-alt" style={{ padding: "10px 14px", minWidth: 130 }}>
+      <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color, fontWeight: 700 }}>{label}</div>
+      <div style={{ fontSize: 20, fontWeight: 800, marginTop: 2 }}>{value}</div>
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-6">
       {toastNode}
-      <PageHero
-        art="billing"
-        eyebrow="Billing"
-        eyebrowIcon={Wallet}
-        title="Plans, wallet and AI calling costs"
-        subtitle="OTO Voice billing is separate from your human dialer plan. Browser Test Lab calls are always free."
-        actions={
-          <button type="button" className="ov-btn-secondary" onClick={portal} disabled={!w.hasBillingAccount || !!busy} title={w.hasBillingAccount ? "Invoices, payment methods, plan changes" : "Available after your first payment"}>
+
+      <div className="ov-card" style={{ padding: 20 }}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div style={{ minWidth: 0 }}>
+            <div className="flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--ov-accent)" }}><CreditCard size={14} /> Billing &amp; Plans</div>
+            <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em", marginTop: 6 }}>Choose a plan or add funds</h1>
+            <p className="ov-text-muted" style={{ fontSize: 14, marginTop: 4, lineHeight: 1.5 }}>Pay securely with Stripe. Plans include minutes every month; the wallet covers pay-as-you-go calls and overage. Browser Test Lab calls are always free.</p>
+          </div>
+          <button type="button" className="ov-btn-secondary" onClick={portal} disabled={!w.hasBillingAccount || !!busy} title={w.hasBillingAccount ? "Invoices, payment methods, plan changes, cancel" : "Available after your first payment"}>
             {spin("portal") || <ExternalLink />} Manage Billing
           </button>
-        }
-      >
-        <div className="flex flex-wrap items-center gap-6" style={{ marginTop: 18 }}>
-          <div>
-            <div style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "#7dd3fc", fontWeight: 700 }}>Wallet</div>
-            <div style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.03em", color: "#fff" }}>{loading ? "…" : money(balance)}</div>
-          </div>
-          <div style={{ width: 1, height: 40, background: "rgba(148,163,184,0.25)" }} />
-          <div>
-            <div style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "#c4b5fd", fontWeight: 700 }}>Plan</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#e2e8f0" }}>{loading ? "…" : activePlan ? activePlan.name : "Pay as you go"}</div>
-          </div>
-          {activePlan && (
-            <>
-              <div style={{ width: 1, height: 40, background: "rgba(148,163,184,0.25)" }} />
-              <div>
-                <div style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "#6ee7b7", fontWeight: 700 }}>Included minutes left</div>
-                <div style={{ fontSize: 20, fontWeight: 700, color: "#e2e8f0" }}>{incLeft.toLocaleString()} <span style={{ fontSize: 13, color: "#94a3b8" }}>/ {incTotal.toLocaleString()}</span></div>
-              </div>
-            </>
-          )}
         </div>
-      </PageHero>
+        <div className="flex flex-wrap gap-3" style={{ marginTop: 16 }}>
+          {chip("Wallet", loading ? "…" : money(balance), "#38bdf8")}
+          {chip("Plan", loading ? "…" : activePlan ? activePlan.name : "Pay as you go", "#a78bfa")}
+          {activePlan && chip("Minutes left", `${incLeft.toLocaleString()} / ${incTotal.toLocaleString()}`, "#34d399")}
+        </div>
+        {activePlan && (
+          <div style={{ marginTop: 12 }}>
+            <div className="ov-progress"><span style={{ width: `${incTotal ? Math.min(100, (incLeft / incTotal) * 100) : 0}%` }} /></div>
+            <div className="ov-text-muted" style={{ fontSize: 12, marginTop: 6 }}>{incLeft.toLocaleString()} of {incTotal.toLocaleString()} included minutes left{w.cycleEnd ? ` · renews ${new Date(w.cycleEnd).toLocaleDateString()}` : ""}</div>
+          </div>
+        )}
+      </div>
+
+      {loadError && (
+        <div className="ov-card flex items-center justify-between gap-3 flex-wrap" style={{ padding: 14, borderColor: "var(--ov-warn-border)", background: "var(--ov-warn-bg)" }}>
+          <div className="flex items-center gap-2" style={{ fontSize: 14 }}><AlertTriangle size={16} style={{ color: "var(--ov-warn-text)" }} /> Couldn't load your balance ({loadError}). Plans and top-ups below still work.</div>
+          <button type="button" className="ov-btn-secondary ov-btn-sm" onClick={() => load().catch(() => {})}><RefreshCw /> Retry</button>
+        </div>
+      )}
 
       {!loading && (w.aiRoutingPaused || ["past_due", "unpaid"].includes(w.subscriptionStatus)) && (
         <div className="ov-card flex items-start gap-3" style={{ padding: 16, borderColor: "var(--ov-warn-border)", background: "var(--ov-warn-bg)" }}>
@@ -129,6 +161,76 @@ export default function BillingPage() {
           </div>
         </div>
       )}
+
+      <section aria-labelledby="ov-plans-h">
+        <div className="flex items-end justify-between gap-3 flex-wrap" style={{ marginBottom: 12 }}>
+          <div>
+            <h2 id="ov-plans-h" style={{ fontSize: 20, fontWeight: 800 }}>Monthly plans</h2>
+            <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 2 }}>Included minutes reset every billing cycle. Cancel or switch any time in Manage Billing.</p>
+          </div>
+          {activePlan && <span className="ov-badge-live"><span className="ov-dot" />{activePlan.name} active</span>}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {plans.map((p) => {
+            const current = activePlan?.key === p.key;
+            const key = "plan_" + p.key;
+            return (
+              <div key={p.key} className="ov-card flex flex-col" style={{ padding: 22, position: "relative", borderColor: current || p.popular ? PLAN_ACCENT[p.key] : undefined, boxShadow: current || p.popular ? "var(--ov-glow)" : undefined }}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="ov-icon-tile" style={{ color: PLAN_ACCENT[p.key] }}>{p.key === "elite" ? <Crown /> : p.key === "pro" ? <Sparkles /> : <Zap />}</span>
+                  {current ? <span className="ov-badge-live"><span className="ov-dot" />Current plan</span> : p.popular ? <span className="ov-badge-info">Most popular</span> : null}
+                </div>
+                <div style={{ fontWeight: 800, fontSize: 20, marginTop: 12 }}>{p.name}</div>
+                <div className="ov-text-muted" style={{ fontSize: 13 }}>{p.tagline}</div>
+                <div style={{ marginTop: 10 }}><span style={{ fontSize: 34, fontWeight: 800, letterSpacing: "-0.02em" }}>{money(p.monthlyUsd)}</span><span className="ov-text-muted" style={{ fontSize: 14 }}> /month</span></div>
+                <div className="flex gap-2 flex-wrap" style={{ marginTop: 8 }}>
+                  <span className="ov-badge-neutral">{p.includedMinutes.toLocaleString()} min included</span>
+                  <span className="ov-badge-neutral">{p.includedNumbers} number{p.includedNumbers > 1 ? "s" : ""}</span>
+                </div>
+                <ul style={{ listStyle: "none", padding: 0, margin: "14px 0 18px", display: "flex", flexDirection: "column", gap: 7, flex: 1 }}>
+                  {p.features.map((f) => (
+                    <li key={f} className="flex items-start gap-2" style={{ fontSize: 13, lineHeight: 1.45 }}><Check size={15} style={{ color: "var(--ov-success-text)", flexShrink: 0, marginTop: 2 }} />{f}</li>
+                  ))}
+                </ul>
+                {current ? (
+                  <button type="button" className="ov-btn-secondary ov-btn-lg" onClick={portal} disabled={!!busy}>{spin("portal") || <ExternalLink />} Manage plan</button>
+                ) : activePlan ? (
+                  <button type="button" className="ov-btn-secondary ov-btn-lg" onClick={portal} disabled={!!busy}>{spin("portal") || <ExternalLink />} Switch to {p.name}</button>
+                ) : (
+                  <button type="button" className="ov-btn-primary ov-btn-lg" disabled={!!busy} onClick={() => checkout({ plan: p.key }, key)}>{spin(key) || <CreditCard />} Subscribe to {p.name}</button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="ov-card" style={{ padding: 22 }} aria-labelledby="ov-payg-h">
+        <div className="flex items-start gap-3">
+          <span className="ov-icon-tile"><Wallet /></span>
+          <div>
+            <h2 id="ov-payg-h" style={{ fontSize: 20, fontWeight: 800 }}>Pay as you go: add funds</h2>
+            <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 2 }}>
+              {firstDepositDone ? "Top up your AI wallet. Funds never expire." : "No monthly fee. Your first deposit is $15; $10 reloads unlock after it."} Calls cost {money(rates.standard)}/min with Standard voices and {money(rates.cartesia)}/min with Cartesia voices; SMS {money(smsRate)}/segment; email free.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3" style={{ marginTop: 16 }}>
+          {topups.map((t) => {
+            const locked = t.reloadOnly && !firstDepositDone;
+            const highlight = t.firstDeposit && !firstDepositDone;
+            const key = "topup_" + t.key;
+            return (
+              <button key={t.key} type="button" className={highlight ? "ov-btn-primary" : "ov-btn-secondary"} style={{ justifyContent: "center", minHeight: 64, flexDirection: "column", gap: 2 }}
+                disabled={locked || !!busy} onClick={() => checkout({ topup: t.key }, key)}
+                title={locked ? "Available after your first $15 deposit" : undefined}>
+                <span style={{ fontWeight: 800, fontSize: 20, display: "inline-flex", alignItems: "center", gap: 6 }}>{spin(key)}{money(t.amountUsd).replace(".00", "")}</span>
+                <span style={{ fontSize: 11, opacity: 0.85 }}>{t.firstDeposit ? (firstDepositDone ? "Add funds" : "First deposit · Add funds") : locked ? "After first deposit" : "Add funds"}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 ov-stagger">
         <div className="ov-card flex items-start gap-4" style={{ padding: 20, borderColor: testMode ? "var(--ov-warn-border)" : "var(--ov-success-border)" }}>
@@ -159,16 +261,8 @@ export default function BillingPage() {
           <div className="flex-1 min-w-0">
             <div style={{ fontWeight: 700, fontSize: 15 }}>{loading ? "Checking…" : canStd?.allowed ? "Ready for live AI calls" : "Add funds or choose a plan for live calls"}</div>
             <p className="ov-text-muted" style={{ fontSize: 13, marginTop: 6, lineHeight: 1.55 }}>
-              {loading ? "" : canStd?.allowed ? (activePlan ? `${activePlan.name} minutes are used first, then your wallet.` : `Billed from your wallet at ${money(catalog.paygRates.standard)}/min Standard, ${money(catalog.paygRates.cartesia)}/min Cartesia.`) : canStd?.message}
+              {loading ? "" : canStd?.allowed ? (activePlan ? `${activePlan.name} minutes are used first, then your wallet.` : `Billed from your wallet at ${money(rates.standard)}/min Standard, ${money(rates.cartesia)}/min Cartesia.`) : (canStd?.message || "Live phone calls need a plan or at least $0.50 in your wallet.")}
             </p>
-            {activePlan ? (
-              <>
-                <div className="ov-progress" style={{ marginTop: 12 }}><span style={{ width: `${incTotal ? Math.min(100, (incLeft / incTotal) * 100) : 0}%` }} /></div>
-                <div className="ov-text-muted" style={{ fontSize: 12, marginTop: 6 }}>
-                  {incLeft.toLocaleString()} of {incTotal.toLocaleString()} included minutes left{w.cycleEnd ? ` · renews ${new Date(w.cycleEnd).toLocaleDateString()}` : ""}
-                </div>
-              </>
-            ) : null}
           </div>
         </div>
       </div>
@@ -178,63 +272,6 @@ export default function BillingPage() {
         <StatCard loading={loading} label="Billed minutes" value={Number(w.totalMinutesUsed || 0)} icon={Clock} hint="60/60 full-minute rounding" glow="#a78bfa" />
         <StatCard loading={loading} label="Number quota" value={Number(w.includedNumbersQuota || 0)} icon={Phone} hint={activePlan ? `Included with ${activePlan.name}` : "Included with a plan"} glow="#34d399" />
       </div>
-
-      <Card title="Add funds" subtitle={firstDepositDone ? "Top up your AI wallet. Funds never expire." : "Your first deposit is $15. $10 reloads unlock after it."} icon={CreditCard}>
-        {loading ? <SkeletonRows rows={1} height={56} /> : (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {catalog.topups.map((t) => {
-              const locked = t.reloadOnly && !firstDepositDone;
-              const highlight = t.firstDeposit && !firstDepositDone;
-              const key = "topup_" + t.key;
-              return (
-                <button key={t.key} type="button" className={highlight ? "ov-btn-primary" : "ov-btn-secondary"} style={{ justifyContent: "center", minHeight: 56, flexDirection: "column", gap: 2 }}
-                  disabled={!t.priceId || locked || !!busy || !data?.checkoutReady} onClick={() => checkout(t.priceId, "payment", key)}
-                  title={locked ? "Available after your first $15 deposit" : undefined}>
-                  <span style={{ fontWeight: 800, fontSize: 18, display: "inline-flex", alignItems: "center", gap: 6 }}>{spin(key)}{money(t.amountUsd).replace(".00", "")}</span>
-                  <span style={{ fontSize: 11, opacity: 0.8 }}>{t.firstDeposit ? (firstDepositDone ? "Top up" : "First deposit") : locked ? "After first deposit" : "Top up"}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <p className="ov-text-muted" style={{ fontSize: 12, marginTop: 12 }}>
-          Pay as you go: {money(catalog.paygRates.standard)}/min Standard voices, {money(catalog.paygRates.cartesia)}/min Cartesia voices, SMS {money(catalog.smsPerSegmentUsd)}/segment, email free.
-        </p>
-      </Card>
-
-      <Card title="Monthly plans" subtitle="Included minutes reset every billing cycle. Overage comes from your wallet." icon={Gauge}
-        actions={activePlan ? <span className="ov-badge-live"><span className="ov-dot" />{activePlan.name} active</span> : null}>
-        {loading ? <SkeletonRows rows={2} height={120} /> : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {catalog.plans.map((p) => {
-              const current = activePlan?.key === p.key;
-              const key = "plan_" + p.key;
-              return (
-                <div key={p.key} className="ov-card-alt flex flex-col" style={{ padding: 20, borderColor: current ? PLAN_ACCENT[p.key] : undefined, boxShadow: current ? "var(--ov-glow)" : undefined }}>
-                  <div className="flex items-center justify-between">
-                    <span className="ov-icon-tile" style={{ color: PLAN_ACCENT[p.key] }}>{p.key === "elite" ? <Crown /> : <Zap />}</span>
-                    {current && <span className="ov-badge-live"><span className="ov-dot" />Current</span>}
-                  </div>
-                  <div style={{ fontWeight: 800, fontSize: 18, marginTop: 12 }}>{p.name}</div>
-                  <div style={{ marginTop: 4 }}><span style={{ fontSize: 28, fontWeight: 800 }}>{money(p.monthlyUsd)}</span><span className="ov-text-muted" style={{ fontSize: 13 }}>/mo</span></div>
-                  <ul style={{ listStyle: "none", padding: 0, margin: "12px 0 16px", display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
-                    {p.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2" style={{ fontSize: 13, lineHeight: 1.45 }}><Check size={15} style={{ color: "var(--ov-success-text)", flexShrink: 0, marginTop: 2 }} />{f}</li>
-                    ))}
-                  </ul>
-                  {current ? (
-                    <button type="button" className="ov-btn-secondary" onClick={portal} disabled={!!busy}>{spin("portal") || <ExternalLink />} Manage plan</button>
-                  ) : activePlan ? (
-                    <button type="button" className="ov-btn-secondary" onClick={portal} disabled={!!busy}>{spin("portal") || <ExternalLink />} Switch in Manage Billing</button>
-                  ) : (
-                    <button type="button" className="ov-btn-primary" disabled={!p.priceId || !!busy || !data?.checkoutReady} onClick={() => checkout(p.priceId, "subscription", key)}>{spin(key)} Choose {p.name}</button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
 
       <Card title="Billing activity" subtitle="Top-ups, plan renewals and AI call charges" icon={Receipt}>
         {loading ? <SkeletonRows rows={4} /> : (data?.ledger || []).length === 0 ? (

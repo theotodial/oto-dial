@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { PhoneCall, PhoneOff, Loader2, FlaskConical, Radio, CheckCircle2, AlertTriangle, PhoneIncoming } from "lucide-react";
 import { Card, Field, errMsg } from "./ui";
 import { callMyPhoneToTest, getCall, getPhoneCallStatus, getPhoneNumbers, hangupCall } from "../api";
@@ -21,7 +22,8 @@ const ERRORS = {
   invalid_to_number: "Enter a full phone number, for example +1 415 555 2671.",
   number_on_dnc: "That number is on your Do-Not-Call list.",
   daily_test_call_limit: "You reached today's free test-call limit. Switch to live mode to keep calling.",
-  insufficient_balance: "Add at least $0.50 to your AI wallet, or switch to test mode.",
+  insufficient_balance: "Your OTO Voice wallet is too low for a live call. Add funds or choose a plan in Billing & Plans, or switch to test mode.",
+  ai_routing_paused: "Live AI calls are paused until you add funds or fix your plan payment in Billing & Plans.",
   concurrency_limit: "Too many calls are live right now. Try again in a moment.",
   engine_down: "The voice engine is restarting. Try again in a few seconds.",
   engine_busy: "The voice engine is at capacity. Try again in a few seconds.",
@@ -117,7 +119,7 @@ export default function PhoneTestCallPanel({ selectedAgent, testMode }) {
           ) : (
             <button type="button" className="ov-btn-danger ov-btn-lg" onClick={stop}><PhoneOff /> Hang up</button>
           )}
-          {error && <div className="ov-badge-danger" style={{ padding: "10px 12px", borderRadius: 10, fontSize: 13, whiteSpace: "normal" }}><AlertTriangle size={14} /> {error}</div>}
+          {error && <div className="ov-badge-danger" style={{ padding: "10px 12px", borderRadius: 10, fontSize: 13, whiteSpace: "normal" }}><AlertTriangle size={14} /> {error}{/Billing & Plans/.test(error) && <> <Link to="/otovoice/billing" style={{ textDecoration: "underline", fontWeight: 700 }}>Open Billing &amp; Plans</Link></>}</div>}
           {call && (
             <div className="ov-card-alt" style={{ padding: 14 }}>
               <div className="flex items-center gap-2" style={{ fontWeight: 700 }}>

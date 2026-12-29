@@ -4,7 +4,7 @@ import mongoose from "mongoose";
 import OtoVoiceWallet from "../models/otovoice/OtoVoiceWallet.js";
 import OtoVoiceWalletLedger from "../models/otovoice/OtoVoiceWalletLedger.js";
 import OtoVoiceUsageLog from "../models/otovoice/OtoVoiceUsageLog.js";
-import { publicCatalog, resolvePrice, priceIdFor, FIRST_DEPOSIT_PRICE_ENV, RELOAD_ONLY_PRICE_ENV, isOtoVoiceWebhookConfigured } from "../services/otovoice/billing/config.js";
+import { PLANS, TOPUPS, publicCatalog, resolvePrice, priceIdFor, FIRST_DEPOSIT_PRICE_ENV, RELOAD_ONLY_PRICE_ENV, isOtoVoiceWebhookConfigured } from "../services/otovoice/billing/config.js";
 import { activePlan, quote, preCallCheck } from "../services/otovoice/billing/metering.js";
 import { isTestModeEnabled, isTestModeAllowed } from "../services/otovoice/utils/billingGuard.js";
 
@@ -105,7 +105,13 @@ export function createBillingRouter(deps = {}) {
     if (!mongoose.isValidObjectId(userId)) return res.status(401).json({ error: "unauthorized" });
     const stripe = getStripe();
     if (!stripe) return res.status(503).json({ error: "billing_not_configured", message: "Billing is temporarily unavailable." });
-    const priceId = String(req.body?.priceId || "").trim();
+    // Accept a price ID from the catalog, or a plan / top-up key (the page's static catalog sends keys).
+    let priceId = String(req.body?.priceId || "").trim();
+    const planKey = String(req.body?.plan || "").trim();
+    const topupKey = String(req.body?.topup || "").trim();
+    const keyEnv = !priceId && planKey && PLANS[planKey] ? PLANS[planKey].priceEnv : !priceId && topupKey ? TOPUPS.find((x) => x.key === topupKey)?.priceEnv : "";
+    if (keyEnv) priceId = priceIdFor(keyEnv, env);
+    if (keyEnv && !priceId) return res.status(503).json({ error: "price_not_configured", message: "Checkout for this option is being set up. Please try again shortly." });
     const mode = req.body?.mode ? String(req.body.mode) : "";
     const wallet = await loadWallet(userId);
     const v = validateCheckout({ priceId, mode, wallet, env });

@@ -215,6 +215,16 @@ test("$10 reload is blocked for a new PAYG user, allowed after the $15 first dep
     assert.equal(sub.subscription_data.metadata.isAddon, "true");
     r = await post("/portal");
     assert.equal(r.status, 200);
+    // The page's static catalog checks out by key.
+    r = await post("/checkout-session", { topup: "payg_25" });
+    assert.equal(r.status, 200);
+    assert.equal(created[created.length - 1].line_items[0].price, "price_p25");
+    r = await post("/checkout-session", { plan: "elite" });
+    assert.equal(r.status, 200);
+    assert.equal(created[created.length - 1].line_items[0].price, "price_elite");
+    assert.equal(created[created.length - 1].mode, "subscription");
+    r = await post("/checkout-session", { plan: "platinum" });
+    assert.equal(r.status, 400);
     const sum = await (await fetch(base + "/summary")).json();
     assert.equal(sum.wallet.balanceUsd, 15);
     assert.equal(sum.wallet.completedPaygDeposits, 1);

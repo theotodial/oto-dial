@@ -93,8 +93,9 @@ export async function getBillingSummary() {
   return asObject(data);
 }
 
-export async function createBillingCheckout(priceId, mode) {
-  const { data } = await axiosInstance.post("/api/billing/checkout-session", { priceId, mode });
+/** payload: { plan: "starter" | "pro" | "elite" } or { topup: "payg_15" | ... } or { priceId, mode }. */
+export async function createBillingCheckout(payload) {
+  const { data } = await axiosInstance.post("/api/billing/checkout-session", payload);
   return asObject(data);
 }
 

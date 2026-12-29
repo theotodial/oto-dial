@@ -17,7 +17,7 @@ import {
   Check,
   Loader2,
   Activity,
-} from "lucide-react";
+  CreditCard } from "lucide-react";
 import { getOverview, getPhoneNumbers, assignPhoneNumber, listAgents } from "../api";
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, StatusBadge } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
@@ -112,6 +112,9 @@ export default function OverviewPage() {
             </button>
             <button type="button" className="ov-btn-secondary ov-btn-lg" onClick={() => navigate("/otovoice/test-lab")}>
               <Play /> Open Test Lab
+            </button>
+            <button type="button" className="ov-btn-secondary ov-btn-lg" onClick={() => navigate("/otovoice/billing")}>
+              <CreditCard /> Plans &amp; Billing
             </button>
           </>
         }
