@@ -45,6 +45,7 @@ import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
 import { saveUploadedVoicemail, prepareVoicemailAudio } from '../services/otovoice/phone/voicemailDrop.js';
 import { publicCustomTools } from '../services/otovoice/tools/customTools.js';
 import { normalizeCompliance } from '../services/otovoice/compliance/compliance.js';
+import { numberTrust } from '../services/otovoice/numbers/provisioning.js';
 import otovoiceCustomToolsRoutes from './otovoiceCustomToolsRoutes.js';
 import otovoiceNumbersRoutes from './otovoiceNumbersRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
@@ -840,7 +841,7 @@ router.get('/numbers', asyncHandler(async (req, res) => {
   const integration = await OtoVoiceIntegration.findOne({ userId }).lean() || {};
   const routes = integration.numberRoutes || [];
   const agents = await OtoVoiceAgent.find({ userId }).select('_id name').lean();
-  const ovNumbers = await OtoVoiceNumber.find({ userId, status: { $in: ['active', 'past_due'] } }).select('phoneNumber source status numberType').lean();
+  const ovNumbers = await OtoVoiceNumber.find({ userId, status: { $in: ['active', 'past_due'] } }).select('phoneNumber source status numberType callerName callerNameStatus callerNameUpdatedAt').lean();
   const ovMap = new Map(ovNumbers.map((n) => [n.phoneNumber, n]));
   const agentMap = new Map();
   for (const a of agents) agentMap.set(String(a._id), a.name);
@@ -856,7 +857,7 @@ router.get('/numbers', asyncHandler(async (req, res) => {
       region: n.region || '',
       friendlyName: n.friendlyName || n.label || '',
       status: n.status,
-      otovoice: ovMap.has(n.phoneNumber) ? { id: String(ovMap.get(n.phoneNumber)._id), source: ovMap.get(n.phoneNumber).source, status: ovMap.get(n.phoneNumber).status, numberType: ovMap.get(n.phoneNumber).numberType } : null,
+      otovoice: ovMap.has(n.phoneNumber) ? { id: String(ovMap.get(n.phoneNumber)._id), source: ovMap.get(n.phoneNumber).source, status: ovMap.get(n.phoneNumber).status, numberType: ovMap.get(n.phoneNumber).numberType, trust: numberTrust(ovMap.get(n.phoneNumber)) } : null,
       assignment: matchedRoute ? {
         agentId: matchedRoute.agentId ? String(matchedRoute.agentId) : null,
         agentName: matchedAgentName,

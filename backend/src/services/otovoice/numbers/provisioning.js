@@ -176,3 +176,53 @@ export async function releaseNumber(numberId, deps = {}) {
 export async function planNumbersInUse(userId, N = OtoVoiceNumber) {
   return N.countDocuments({ userId, source: "plan", status: { $in: ["provisioning", "active"] } });
 }
+
+export function cleanCallerName(raw) {
+  const v = String(raw ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+  return /^[A-Z0-9 ]{1,15}$/.test(v) ? v : "";
+}
+
+/** Register (or clear) the outbound caller name (CNAM listing) on an OTO Voice number. Free on Telnyx. */
+export async function setCallerName(numberId, rawName, deps = {}) {
+  const N = deps.OtoVoiceNumber || OtoVoiceNumber;
+  const cfg = numbersConfig(deps.env);
+  const doc = await N.findById(numberId).lean();
+  if (!doc || doc.status !== "active") return { ok: false, error: "not_active" };
+  if (doc.numberType === "toll_free") return { ok: false, error: "toll_free_no_cnam", message: "Toll-free numbers can't show a caller name. Use a local number." };
+  const clear = String(rawName ?? "").trim() === "";
+  const name = clear ? "" : cleanCallerName(rawName);
+  if (!clear && !name) return { ok: false, error: "invalid_name", message: "Use up to 15 letters, numbers and spaces." };
+  if (!cfg.apiKey) return { ok: false, error: "carrier_not_configured" };
+  let id = doc.telnyxPhoneNumberId;
+  if (!id) {
+    const look = await telnyx("GET", "/phone_numbers", { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl, query: { "filter[phone_number]": doc.phoneNumber } }).catch(() => ({ ok: false }));
+    id = String(look?.data?.data?.[0]?.id || "");
+  }
+  if (!id) return { ok: false, error: "number_not_found" };
+  const r = await telnyx("PATCH", "/phone_numbers/" + encodeURIComponent(id) + "/voice", {
+    apiKey: cfg.apiKey,
+    fetchImpl: deps.fetchImpl,
+    body: { cnam_listing: clear ? { cnam_listing_enabled: false } : { cnam_listing_enabled: true, cnam_listing_details: name } },
+  }).catch((err) => ({ ok: false, data: { errors: [{ detail: err.message }] } }));
+  if (!r.ok) {
+    const reason = errText(r.data);
+    await N.updateOne({ _id: doc._id }, { $set: { callerNameStatus: "failed", callerNameUpdatedAt: new Date() } });
+    return { ok: false, error: "carrier_rejected", message: "The carrier did not accept that name (" + reason + ")." };
+  }
+  await N.updateOne({ _id: doc._id }, { $set: { callerName: name, callerNameStatus: clear ? "" : "pending", callerNameUpdatedAt: new Date(), ...(id !== doc.telnyxPhoneNumberId ? { telnyxPhoneNumberId: id } : {}) } });
+  return { ok: true, callerName: name };
+}
+
+/**
+ * Trust profile shown next to each number. STIR/SHAKEN: calls from numbers we own on Telnyx are signed
+ * with A attestation automatically. Spam-label registration is free via the Free Caller Registry.
+ */
+export function numberTrust(doc) {
+  const owned = doc && ["active", "past_due"].includes(doc.status);
+  return {
+    stirShaken: owned ? "A" : "",
+    callerName: doc?.callerName || "",
+    callerNameStatus: doc?.callerName ? (doc.callerNameStatus === "failed" ? "failed" : doc.callerNameUpdatedAt && Date.now() - new Date(doc.callerNameUpdatedAt).getTime() > 72 * 3600 * 1000 ? "live" : "pending") : "",
+    cnamSupported: doc?.numberType !== "toll_free",
+  };
+}

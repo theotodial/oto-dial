@@ -23,6 +23,10 @@ const OtoVoiceNumberSchema = new Schema(
     agentId: { type: Schema.Types.ObjectId, ref: "OtoVoiceAgent", default: null },
     monthlyCostUsd: { type: Number, default: 0 },
     error: { type: String, default: "" },
+    // Branded caller name (outbound CNAM listing, free on Telnyx, 12-72 h to propagate). Local numbers only.
+    callerName: { type: String, default: "" },
+    callerNameStatus: { type: String, enum: ["", "pending", "failed"], default: "" },
+    callerNameUpdatedAt: { type: Date, default: null },
     activatedAt: { type: Date, default: null },
     releasedAt: { type: Date, default: null },
   },

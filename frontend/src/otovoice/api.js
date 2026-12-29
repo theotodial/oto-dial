@@ -442,3 +442,8 @@ export async function releaseOtoVoiceNumber(id) {
   const { data } = await axiosInstance.delete(`${BASE}/numbers/${id}`);
   return asObject(data);
 }
+
+export async function setOtoVoiceCallerName(id, callerName) {
+  const { data } = await axiosInstance.put(`${BASE}/numbers/${id}/caller-name`, { callerName });
+  return asObject(data);
+}

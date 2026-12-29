@@ -19,6 +19,7 @@ import {
   Activity,
   CreditCard } from "lucide-react";
 import { getOverview, getPhoneNumbers, assignPhoneNumber, listAgents, releaseOtoVoiceNumber } from "../api";
+import NumberTrustBadges from "../components/NumberTrustBadges";
 import GetNumberPanel from "../components/GetNumberPanel";
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, StatusBadge } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
@@ -246,6 +247,7 @@ export default function OverviewPage() {
                       {num.otovoice && (
                         <button type="button" className="ov-btn-ghost ov-btn-sm" style={{ padding: "2px 6px", fontSize: 12 }} onClick={() => releaseNumber(num)}>Release</button>
                       )}
+                      <NumberTrustBadges num={num} onSaved={() => setReloadKey((k) => k + 1)} />
                     </div>
                   </div>
                   <select className="ov-select" value={localDirection[num.phoneNumber] || "both"} onChange={(e) => setLocalDirection((p) => ({ ...p, [num.phoneNumber]: e.target.value }))}>

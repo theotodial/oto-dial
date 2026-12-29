@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import Stripe from 'stripe';
 import { OtoVoiceAgent, OtoVoiceWallet } from '../models/otovoice/index.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
-import { searchNumbers, confirmAvailable, provisionNumber, releaseNumber, planNumbersInUse, numbersEnabled, toNanpE164 } from '../services/otovoice/numbers/provisioning.js';
+import { searchNumbers, confirmAvailable, provisionNumber, releaseNumber, planNumbersInUse, numbersEnabled, toNanpE164, setCallerName, numberTrust } from '../services/otovoice/numbers/provisioning.js';
 import { canProvisionNumber } from '../services/otovoice/billing/metering.js';
 import { NUMBER_ADDONS, priceIdFor } from '../services/otovoice/billing/config.js';
 import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
@@ -26,6 +26,7 @@ export function numberView(n) {
     id: String(n._id), phoneNumber: n.phoneNumber, numberType: n.numberType, countryCode: n.countryCode, source: n.source,
     status: n.status, region: n.region || '', error: n.error || '', agentId: n.agentId ? String(n.agentId) : null,
     monthlyUsd: n.source === 'addon' ? addonFor(n.numberType)?.monthlyUsd || 0 : 0, activatedAt: n.activatedAt, createdAt: n.createdAt,
+      trust: numberTrust(n),
   };
 }
 
@@ -152,6 +153,16 @@ export function createNumbersRouter(deps = {}) {
     const r = await provision(doc._id);
     const fresh = await N.findById(doc._id).lean();
     if (!r.ok) return res.status(502).json({ error: r.error, message: fresh?.error, number: numberView(fresh) });
+    res.json({ ok: true, number: numberView(fresh) });
+  }));
+
+  router.put('/numbers/:id/caller-name', otovoiceLimits.phone, h(async (req, res) => {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'not_found' });
+    const doc = await N.findOne({ _id: req.params.id, userId: req.userId }).select('_id').lean();
+    if (!doc) return res.status(404).json({ error: 'not_found' });
+    const r = await (deps.setCallerName || setCallerName)(doc._id, req.body?.callerName, deps.numberDeps || {});
+    if (!r.ok) return res.status(r.error === 'not_active' ? 409 : r.error === 'carrier_rejected' ? 502 : 400).json(r);
+    const fresh = await N.findById(doc._id).lean();
     res.json({ ok: true, number: numberView(fresh) });
   }));
 

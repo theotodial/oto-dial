@@ -23,6 +23,7 @@ import { verifyTelnyxSignature } from "../../../middleware/verifyTelnyxWebhook.j
 import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction } from "./voicemailDrop.js";
 import { engineToolSchemas, executeCustomTool } from "../tools/customTools.js";
 import { getCallerMemory } from "../memory/contacts.js";
+import OtoVoiceNumber from "../../../models/otovoice/OtoVoiceNumber.js";
 
 /**
  * Cross-call memory + caller-ID match: tell the agent what happened on earlier calls with this number,
@@ -309,10 +310,13 @@ export async function startPhoneCall({
   const session = { sessionCfg, token, reportToken, callId, userId: String(userId), agent, ourNumber: from, remoteNumber: to, integration: liveData.integration || null, free, createdAt: now, callControlId: "", reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false };
   sessions.set(token, session);
 
+  // Branded caller name: the CNAM listing covers US carriers; from_display_name covers Canada / SIP display.
+  const branded = await Promise.resolve((deps.OtoVoiceNumber || OtoVoiceNumber).findOne?.({ phoneNumber: from, userId, status: "active" })?.select?.("callerName")?.lean?.()).catch(() => null);
   const dial = await telnyx("POST", "/calls", {
     connection_id: cfg.connectionId,
     to,
     from,
+    ...(branded?.callerName ? { from_display_name: String(branded.callerName).slice(0, 15) } : {}),
     timeout_secs: 40,
     time_limit_secs: cfg.maxSeconds,
     stream_url: cfg.publicBase.replace(/^https:/, "wss:") + PHONE_STREAM_PREFIX + token,
