@@ -80,6 +80,13 @@ class PhoneTransportTests(unittest.TestCase):
         self.assertEqual(t.required, ["order_id"])
         self.assertNotIn("url", json.dumps(t.properties))
 
+    def test_ivr_routing_and_keypad_tools(self):
+        tools, fns = phone.build_call_tools({"endCall": True, "transfer": True, "dtmf": True, "destinations": [{"name": "Billing", "description": "invoices"}, {"name": "Dispatch"}]}, {"actionUrl": "http://127.0.0.1:5000/x"})
+        self.assertIn("press_digits", fns)
+        t = [x for x in tools.standard_tools if x.name == "transfer_call"][0]
+        self.assertEqual(t.properties["destination"]["enum"], ["Billing", "Dispatch"])
+        self.assertEqual(t.required, ["destination"])
+
     def test_serializer_available(self):
         self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
 

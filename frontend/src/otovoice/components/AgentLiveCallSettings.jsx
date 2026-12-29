@@ -90,7 +90,9 @@ export function AgentVersionsCard({ agentId, onRestored }) {
 
 export function TransferSettings({ form, handleChange }) {
   const warm = form.transferMode === "warm";
-  const on = String(form.transferNumber || "").trim().length > 0;
+  const dests = Array.isArray(form.transferDestinations) ? form.transferDestinations : [];
+  const on = String(form.transferNumber || "").trim().length > 0 || dests.some((d) => String(d.number || "").trim());
+  const setDest = (i, patch) => handleChange("transferDestinations", dests.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   return (
     <div className="ov-card-alt flex flex-col gap-3" style={{ padding: 12 }}>
       <div className="flex items-center gap-2" style={{ fontWeight: 700 }}><PhoneForwarded size={16} /> Transfer to a human</div>
@@ -105,6 +107,23 @@ export function TransferSettings({ form, handleChange }) {
           </select>
         </Field>
       </div>
+      <div className="flex flex-col gap-2">
+        <div style={{ fontWeight: 600, fontSize: 13 }}>Route by department (AI IVR / dispatch)</div>
+        <div className="ov-text-muted" style={{ fontSize: 12 }}>Optional. The agent picks the right team from what the caller says, so callers never press 1 for billing. The transfer number above stays the default.</div>
+        {dests.map((d, i) => (
+          <div key={i} className="grid grid-cols-1 md:grid-cols-[1fr_1fr_2fr_auto] gap-2">
+            <input className="ov-input" placeholder="Billing" maxLength={40} value={d.name || ""} onChange={(e) => setDest(i, { name: e.target.value })} />
+            <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0199" value={d.number || ""} onChange={(e) => setDest(i, { number: e.target.value })} />
+            <input className="ov-input" placeholder="When to use it, e.g. invoices, refunds, payments" maxLength={200} value={d.description || ""} onChange={(e) => setDest(i, { description: e.target.value })} />
+            <button type="button" className="ov-icon-btn" aria-label="Remove destination" onClick={() => handleChange("transferDestinations", dests.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
+          </div>
+        ))}
+        {dests.length < 8 && <button type="button" className="ov-btn-ghost" style={{ alignSelf: "flex-start" }} onClick={() => handleChange("transferDestinations", [...dests, { name: "", number: "", description: "" }])}><Plus size={14} /> Add department</button>}
+      </div>
+      <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+        <input type="checkbox" checked={Boolean(form.tools?.dtmf)} onChange={(e) => handleChange("tools", { ...(form.tools || {}), dtmf: e.target.checked })} />
+        Let the agent press keypad keys to get through other companies' phone menus (outbound calls)
+      </label>
       {on && warm && (
         <>
           <Field label="Whisper intro (optional)" help="Heard only by your team member before connecting, followed by the agent's one-line summary of the caller. Default: 'Call transfer from your AI receptionist <agent name>.'">

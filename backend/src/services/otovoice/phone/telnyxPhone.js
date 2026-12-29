@@ -80,7 +80,14 @@ function phoneSessionConfig(agent, base, cfg) {
   base.maxSeconds = Math.min(Number(base.maxSeconds) || cfg.maxSeconds, cfg.maxSeconds);
   base.channel = "phone";
   base.bargeInMs = agent.bargeIn === false ? 600 : ({ low: 600, medium: 400, high: 250 }[agent.interruptionSensitivity] || 400);
-  base.phoneTools = { endCall: true, transfer: Boolean(agent.transferNumber && isNanp(agent.transferNumber)), custom: engineToolSchemas(agent.customTools) };
+  const destinations = transferDestinations(agent);
+  base.phoneTools = {
+    endCall: true,
+    transfer: Boolean((agent.transferNumber && isNanp(agent.transferNumber)) || destinations.length),
+    destinations: destinations.map((d) => ({ name: d.name, description: d.description || "" })),
+    dtmf: Boolean(agent.tools?.dtmf),
+    custom: engineToolSchemas(agent.customTools),
+  };
   const warm = agent.transferMode === "warm";
   base.systemPrompt = String(base.systemPrompt || "") + "\n\nThis is a real phone call. When the caller is finished, say one short goodbye and then call end_call." +
     (base.phoneTools.transfer
@@ -88,8 +95,25 @@ function phoneSessionConfig(agent, base, cfg) {
         ? " If the caller asks for a person or needs something you cannot do, tell them you'll get someone on the line and ask them to hold, then call transfer_call with a one-sentence summary of who the caller is and what they need (the human hears it before you connect them)."
         : " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_call.")
       : " If the caller asks for a person, offer to take a message; you cannot transfer this call.") +
+    (destinations.length ? " Departments you can transfer to (pass the name as destination): " + destinations.map((d) => d.name + (d.description ? " (" + d.description + ")" : "")).join("; ") + "." : "") +
+    (base.phoneTools.dtmf ? " If you reach an automated phone menu, listen to the options and call press_digits with the right key(s); never press keys while a person is talking." : "") +
     (base.phoneTools.custom.length ? " You also have these business tools: " + base.phoneTools.custom.map((t) => t.name).join(", ") + ". Use them when the caller needs that information or action, and answer from what they return; never invent results." : "");
   return base;
+}
+
+/** Valid named routing destinations (AI IVR / dispatch). */
+export function transferDestinations(agent) {
+  return (Array.isArray(agent?.transferDestinations) ? agent.transferDestinations : []).filter((d) => d && d.name && isNanp(d.number)).slice(0, 8);
+}
+
+/** Pick the transfer target: the named destination the agent asked for, else the default transfer number. */
+export function resolveTransferTarget(agent, destination = "") {
+  const list = transferDestinations(agent);
+  const want = String(destination || "").trim().toLowerCase();
+  const hit = want ? list.find((d) => d.name.toLowerCase() === want) || list.find((d) => d.name.toLowerCase().includes(want) || want.includes(d.name.toLowerCase())) : null;
+  if (hit) return { number: hit.number, name: hit.name };
+  if (isNanp(agent?.transferNumber)) return { number: String(agent.transferNumber), name: "" };
+  return list[0] ? { number: list[0].number, name: list[0].name } : null;
 }
 
 export function toE164(raw) {
@@ -834,10 +858,18 @@ export async function handlePhoneAction(req, res, deps = {}) {
     if (s.toolCalls.length > 50) s.toolCalls.shift();
     return res.json({ ok: out.ok, status: out.status, result: out.ok ? out.result : null, error: out.ok ? undefined : out.error || "http_" + out.status });
   }
+  if (body.action === "send_dtmf") {
+    const digits = String(body.digits || "").replace(/\s+/g, "");
+    if (!s.agent?.tools?.dtmf || !/^[0-9*#wW]{1,32}$/.test(digits)) return res.json({ ok: false, error: "invalid_digits" });
+    const r = await telnyx("POST", "/calls/" + cc + "/actions/send_dtmf", { digits, duration_millis: 250 }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
+    (s.toolCalls ||= []).push({ name: "press_digits", mode: "phone", args: { digits }, result: { ok: Boolean(r.ok) }, ts: new Date() });
+    return res.json({ ok: Boolean(r.ok) });
+  }
   if (body.action === "transfer_call") {
-    const target = String(s.agent?.transferNumber || "");
+    const picked = resolveTransferTarget(s.agent, body.destination);
+    const target = picked?.number || "";
     if (!isNanp(target)) return res.json({ ok: false, error: "transfer_not_configured" });
-    const reason = String(body.reason || "").slice(0, 200);
+    const reason = (picked?.name ? "[" + picked.name + "] " : "") + String(body.reason || "").slice(0, 200);
     const summary = String(body.summary || "").slice(0, 400);
     if (s.agent?.transferMode === "warm") {
       if (s.transfer && !s.transfer.fallbackDone) return res.json({ ok: false, error: "transfer_in_progress" });

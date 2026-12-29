@@ -200,6 +200,21 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     data.transferFallback = body.transferFallback;
   }
   if (body.transferWhisper !== undefined) data.transferWhisper = clip(body.transferWhisper, 300);
+  if (body.transferDestinations !== undefined) {
+    const list = Array.isArray(body.transferDestinations) ? body.transferDestinations.slice(0, 8) : [];
+    const out = [];
+    for (const [i, d] of list.entries()) {
+      const name = clip(d?.name, 40);
+      const raw = String(d?.number || '').replace(/[^\d+]/g, '');
+      const num = /^\+1[2-9]\d{9}$/.test(raw) ? raw : /^[2-9]\d{9}$/.test(raw) ? '+1' + raw : /^1[2-9]\d{9}$/.test(raw) ? '+' + raw : '';
+      if (!name && !raw) continue;
+      if (!name) return { error: 'Every routing destination needs a name (e.g. Billing)' };
+      if (!num) return { error: `"${name}" needs a US/Canada phone number` };
+      if (out.some((x) => x.name.toLowerCase() === name.toLowerCase())) return { error: `Duplicate destination "${name}"` };
+      out.push({ id: clip(d?.id, 40) || `dest-${i + 1}`, name, number: num, description: clip(d?.description, 200) });
+    }
+    data.transferDestinations = out;
+  }
   if (body.transferTimeoutSecs !== undefined) {
     const v = Number(body.transferTimeoutSecs);
     if (!Number.isFinite(v) || v < 10 || v > 40) return { error: 'Transfer ring time must be between 10 and 40 seconds' };

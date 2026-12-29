@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handlePhoneAction, handlePhoneEvent, handlePhoneReport, whisperText, holdAudioUrl, __test } from "../src/services/otovoice/phone/telnyxPhone.js";
+import { handlePhoneAction, handlePhoneEvent, handlePhoneReport, whisperText, holdAudioUrl, resolveTransferTarget, __test } from "../src/services/otovoice/phone/telnyxPhone.js";
 
 const CFG = { enabled: true, apiKey: "k", connectionId: "c1", publicBase: "https://otodial.com", maxSeconds: 600 };
 function rig({ agent = {}, dialOk = true } = {}) {
@@ -118,4 +118,24 @@ test("cold transfer still uses the carrier transfer and records it", async () =>
 test("whisper text and hold music URL", () => {
   assert.match(whisperText({ agent: { name: "Tessa", transferWhisper: "Website line." }, transfer: { summary: "Wants a quote." } }), /^Website line\. Wants a quote\. Connecting you now\.$/);
   assert.equal(holdAudioUrl({ OTOVOICE_HOLD_AUDIO_URL: "https://cdn.x/hold.mp3" }), "https://cdn.x/hold.mp3");
+});
+
+test("AI IVR routing: the agent's destination picks the department number; keypad presses go to the carrier", async () => {
+  const agent = { transferNumber: "+14155550123", transferDestinations: [{ name: "Billing", number: "+14155550144" }, { name: "Dispatch", number: "+14155550155" }, { name: "Bad", number: "+92300" }] };
+  assert.deepEqual(resolveTransferTarget(agent, "billing"), { number: "+14155550144", name: "Billing" });
+  assert.deepEqual(resolveTransferTarget(agent, "dispatch team"), { number: "+14155550155", name: "Dispatch" });
+  assert.deepEqual(resolveTransferTarget(agent, ""), { number: "+14155550123", name: "" });
+  assert.deepEqual(resolveTransferTarget({ transferDestinations: agent.transferDestinations }, "x"), { number: "+14155550144", name: "Billing" });
+  const { s, sent, deps } = rig({ agent: { transferMode: "cold", transferDestinations: agent.transferDestinations, tools: { dtmf: true } } });
+  await action(deps, { destination: "Dispatch" });
+  assert.equal(sent[0].body.to, "+14155550155");
+  assert.match(s.transfer.reason, /^\[Dispatch\]/);
+  const r = res();
+  await handlePhoneAction({ socket: { remoteAddress: "127.0.0.1" }, headers: {}, body: { sessionId: "c1", token: "r".repeat(64), action: "send_dtmf", digits: "1w2#" } }, r, deps);
+  assert.equal(r.body.ok, true);
+  assert.equal(sent.at(-1).body.digits, "1w2#");
+  const bad = res();
+  await handlePhoneAction({ socket: { remoteAddress: "127.0.0.1" }, headers: {}, body: { sessionId: "c1", token: "r".repeat(64), action: "send_dtmf", digits: "1; rm" } }, bad, deps);
+  assert.equal(bad.body.ok, false);
+  __test.sessions.clear(); __test.byCallControl.clear();
 });

@@ -44,6 +44,8 @@ const OtoVoiceAgentSchema = new Schema(
     transferWhisper: { type: String, default: "" },
     transferFallback: { type: String, enum: ["resume_ai", "end_call"], default: "resume_ai" },
     transferTimeoutSecs: { type: Number, default: 25 },
+    // AI IVR / dispatch: named departments the agent can route to (transfer_call "destination").
+    transferDestinations: [{ _id: false, id: String, name: String, number: String, description: { type: String, default: "" } }],
     // Custom post-call extraction fields (boolean / text / number / selector).
     analysisFields: [
       {

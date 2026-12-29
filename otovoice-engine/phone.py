@@ -70,6 +70,22 @@ async def wait_for_start(websocket: WebSocket, timeout: float = 15.0) -> dict | 
     return None
 
 
+def _destination_names(phone_tools: dict) -> list:
+    return [str(d.get("name")) for d in (phone_tools.get("destinations") or []) if isinstance(d, dict) and d.get("name")][:8]
+
+
+def _transfer_props(phone_tools: dict) -> dict:
+    props = {
+        "reason": {"type": "string", "description": "Short reason for the transfer."},
+        "summary": {"type": "string", "description": "One sentence for the human who picks up: who the caller is and what they need."},
+    }
+    names = _destination_names(phone_tools)
+    if names:
+        detail = "; ".join(f"{d.get('name')}: {d.get('description')}" if d.get("description") else str(d.get("name")) for d in phone_tools.get("destinations") or [] if isinstance(d, dict) and d.get("name"))
+        props["destination"] = {"type": "string", "enum": names, "description": "Which team to connect the caller to. " + detail[:400]}
+    return props
+
+
 def build_call_tools(phone_tools: dict, meta: dict):
     """end_call is always available on phone calls; transfer_call only when the agent has a transfer number.
     Each tool asks Node (loopback, per-call token) to act on the carrier leg after the spoken line plays."""
@@ -104,16 +120,13 @@ def build_call_tools(phone_tools: dict, meta: dict):
         schemas.append(FunctionSchema(
             name="transfer_call",
             description="Transfer the caller to a human team member. Use when the caller asks for a person, or for anything you cannot handle. Tell them you're connecting them first.",
-            properties={
-                "reason": {"type": "string", "description": "Short reason for the transfer."},
-                "summary": {"type": "string", "description": "One sentence for the human who picks up: who the caller is and what they need."},
-            },
-            required=[],
+            properties=_transfer_props(phone_tools),
+            required=["destination"] if _destination_names(phone_tools) else [],
         ))
 
         async def _transfer(params):
             args = params.arguments or {}
-            out = await _act("transfer_call", str(args.get("reason") or ""), {"summary": str(args.get("summary") or "")[:400]})
+            out = await _act("transfer_call", str(args.get("reason") or ""), {"summary": str(args.get("summary") or "")[:400], "destination": str(args.get("destination") or "")[:60]})
             if out.get("ok") and out.get("mode") == "warm":
                 note = "Say one short line like 'Please hold one moment while I get someone for you.' and nothing else."
             elif out.get("ok"):
@@ -123,6 +136,19 @@ def build_call_tools(phone_tools: dict, meta: dict):
             await params.result_callback({"ok": bool(out.get("ok")), "note": note})
 
         handlers["transfer_call"] = _transfer
+    if phone_tools.get("dtmf"):
+        schemas.append(FunctionSchema(
+            name="press_digits",
+            description="Press phone keypad keys to navigate an automated phone menu (IVR), e.g. '1' or '2#'. Use 'w' for a half-second pause.",
+            properties={"digits": {"type": "string", "description": "Keys to press: 0-9, *, #, w (pause)."}},
+            required=["digits"],
+        ))
+
+        async def _dtmf(params):
+            out = await _act("send_dtmf", "", {"digits": str((params.arguments or {}).get("digits") or "")[:32]})
+            await params.result_callback({"ok": bool(out.get("ok")), "note": "Keys sent; stay quiet and listen for the next prompt." if out.get("ok") else "Could not press those keys."})
+
+        handlers["press_digits"] = _dtmf
     # Customer business tools: Node holds the URL + secret headers and makes the HTTPS call; the LLM only
     # sees the name, description and argument schema.
     for spec in (phone_tools.get("custom") or [])[:10]:
