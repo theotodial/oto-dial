@@ -2,6 +2,7 @@ import express from "express";
 import { sendOutboundSms } from "../services/smsOutboundService.js";
 import { getUserCreditSnapshot } from "../services/creditLedgerService.js";
 import { CREDIT_RULES } from "../config/creditConfig.js";
+import { isFairUseAccount } from "../services/dialerFairUseService.js";
 
 const router = express.Router();
 
@@ -68,7 +69,8 @@ router.post("/send", async (req, res) => {
   });
 
   if (!result.ok) {
-    const creditSnapshot = await getUserCreditSnapshot(req.userId).catch(() => null);
+    // Basic/Super: legacy credit balances equal the internal minute allowance; never expose them.
+    const creditSnapshot = (await isFairUseAccount(req.userId).catch(() => true)) ? null : await getUserCreditSnapshot(req.userId).catch(() => null);
     return res.status(result.status || 500).json({
       error: result.error,
       ...(creditSnapshot
