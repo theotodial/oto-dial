@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useSubscription } from '../context/SubscriptionContext';
 import API from '../api';
 import SubscriptionCreditHistory from '../components/SubscriptionCreditHistory';
+import DialerUsageCard from '../components/billing/DialerUsageCard';
+import useDialerUsage from '../components/billing/useDialerUsage';
 
 const EMPTY_STATISTICS = {
   calls: { made: 0, received: 0, rings: 0, total: 0 },
@@ -12,6 +14,9 @@ const EMPTY_STATISTICS = {
 function SubscriptionDetails() {
   const navigate = useNavigate();
   const { subscription, usage, hydrated, refreshSubscription } = useSubscription();
+  // Basic/Super run on fair use (minutes, daily calls, SMS segments, wallet), not telecom credits.
+  const { usage: dialerUsage } = useDialerUsage({ pollMs: 0 });
+  const fairUse = Boolean(dialerUsage?.fairUse);
   const [statistics, setStatistics] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -190,6 +195,13 @@ function SubscriptionDetails() {
             </div>
           </div>
 
+          {fairUse ? (
+          <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-6">
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Usage this cycle</h2>
+            <DialerUsageCard usage={dialerUsage} onTopUp={() => navigate('/billing#wallet')} />
+          </div>
+          ) : (
+          <>
           {/* Usage Limits Card */}
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-6">
             <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-4">Usage Limits</h2>
@@ -268,6 +280,8 @@ function SubscriptionDetails() {
               Open Billing to buy add-ons
             </button>
           </div>
+          </>
+          )}
 
           {/* Call Statistics Card */}
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-6">

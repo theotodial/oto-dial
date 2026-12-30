@@ -128,6 +128,7 @@ export default function DialPad({
   onCallerIdChange,
   engineReady = true,
   credits = null,
+  balanceLabel = null,
   planName = '',
   onOpenCredits,
   blocker = null,
@@ -190,8 +191,9 @@ export default function DialPad({
     ? 'w-[4.6rem] h-[4.6rem] [@media(max-height:740px)]:w-16 [@media(max-height:740px)]:h-16'
     : 'w-[3.9rem] h-[3.9rem] [@media(max-height:820px)]:w-14 [@media(max-height:820px)]:h-14';
 
+  // Fair-use plans (Basic/Super) pass minutes used / cap; the legacy credit meter read "0 credits" there.
   const creditsLabel =
-    credits == null ? null : `${Math.max(0, Math.floor(Number(credits))).toLocaleString()} credits`;
+    balanceLabel || (credits == null ? null : `${Math.max(0, Math.floor(Number(credits))).toLocaleString()} credits`);
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900" data-testid={`dialpad-${variant}`}>

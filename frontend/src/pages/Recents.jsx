@@ -16,6 +16,7 @@ import { loadArchivedPhones, archiveSmsChat, unarchiveSmsChat } from '../utils/s
 import { getDialCountriesForUser, validateOutboundDestination } from '../utils/callingCountries';
 import { fetchProjectedBalance } from '../services/projectedCreditService';
 import DialPad from '../components/dialer/DialPad';
+import useDialerUsage from '../components/billing/useDialerUsage';
 import CallerAvatar from '../components/dialer/CallerAvatar';
 import { formatPhonePretty, samePhone, toDialE164 } from '../utils/phoneFormat';
 import { notifyContactsChanged, primeContactDirectory } from '../utils/contactDirectory';
@@ -304,6 +305,11 @@ function Recents() {
   const [calling, setCalling] = useState(false);
   const isCallBusy = calling || isInCall;
   const [projectedAvailableCredits, setProjectedAvailableCredits] = useState(null);
+  const { usage: dialerUsage } = useDialerUsage({ pollMs: 60000 });
+  const fairUseDialLabel =
+    dialerUsage?.fairUse && dialerUsage.voice
+      ? `${Number(dialerUsage.voice.used || 0).toLocaleString('en-US')} / ${Number(dialerUsage.voice.cap || 0).toLocaleString('en-US')} min`
+      : null;
 
   // Mobile navigation state
   const [expandedRecentId, setExpandedRecentId] = useState(null); // mobile: row tapped to reveal actions
@@ -2179,8 +2185,9 @@ function Recents() {
                 onCallerIdChange={chooseCallerId}
                 engineReady={Boolean(callContext?.isClientReady)}
                 credits={Number.isFinite(Number(projectedAvailableCredits)) ? projectedAvailableCredits : subscriptionData.creditsRemaining}
+                balanceLabel={fairUseDialLabel}
                 planName={subscriptionData.planName}
-                onOpenCredits={() => navigate('/subscription-details')}
+                onOpenCredits={() => navigate(fairUseDialLabel ? '/billing' : '/subscription-details')}
                 blocker={dialBlocker}
                 notice={dialNotice}
                 onDismissNotice={() => setDialNotice('')}
@@ -2655,8 +2662,9 @@ function Recents() {
                 onCallerIdChange={chooseCallerId}
                 engineReady={Boolean(callContext?.isClientReady)}
                 credits={Number.isFinite(Number(projectedAvailableCredits)) ? projectedAvailableCredits : subscriptionData.creditsRemaining}
+                balanceLabel={fairUseDialLabel}
                 planName={subscriptionData.planName}
-                onOpenCredits={() => navigate('/subscription-details')}
+                onOpenCredits={() => navigate(fairUseDialLabel ? '/billing' : '/subscription-details')}
                 blocker={dialBlocker}
                 notice={dialNotice}
                 onDismissNotice={() => setDialNotice('')}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
 import { useSubscription } from '../context/SubscriptionContext';
+import useDialerUsage from './billing/useDialerUsage';
 
 const EMPTY = {
   calls: { made: 0, received: 0, rings: 0, total: 0 },
@@ -28,6 +29,8 @@ function MixBar({ label, value, total, color }) {
 export default function AnalyticsDashboardCard() {
   const navigate = useNavigate();
   const { usage, subscription } = useSubscription();
+  const { usage: dialerUsage } = useDialerUsage({ pollMs: 0 });
+  const fairUse = Boolean(dialerUsage?.fairUse);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(EMPTY);
@@ -131,6 +134,20 @@ export default function AnalyticsDashboardCard() {
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              {fairUse ? (
+              <p className="oto-muted text-sm">
+                Fair-use minutes left{' '}
+                <span className="oto-title font-semibold">{Number(dialerUsage.voice?.remaining || 0).toLocaleString('en-US')}</span>
+                {' · '}
+                {Number(dialerUsage.sms?.included || 0) > 0 ? (
+                  <>
+                    SMS segments left <span className="oto-title font-semibold">{Number(dialerUsage.sms?.remaining || 0).toLocaleString('en-US')}</span>
+                  </>
+                ) : (
+                  <>SMS from wallet ($0.02/seg)</>
+                )}
+              </p>
+              ) : (
               <p className="oto-muted text-sm">
                 Credits left{' '}
                 <span className="oto-title font-semibold">
@@ -142,6 +159,7 @@ export default function AnalyticsDashboardCard() {
                   {unlimitedSms ? '∞' : Number(usage?.smsRemaining || 0).toLocaleString()}
                 </span>
               </p>
+              )}
               <button
                 type="button"
                 onClick={() => navigate('/analytics')}
