@@ -27,6 +27,58 @@ except Exception as _err:  # noqa: BLE001
     PHONE_IMPORT_ERROR = type(_err).__name__
 
 try:
+    import base64 as _b64
+
+    from pipecat.audio.dtmf.types import KeypadEntry
+    from pipecat.frames.frames import InputAudioRawFrame, InputDTMFFrame, InterruptionFrame, OutputAudioRawFrame
+    from pipecat.serializers.base_serializer import FrameSerializer
+
+    class FsStreamSerializer(FrameSerializer):
+        """Otodial FreeSWITCH (mod_ov_stream) media over the backend's loopback proxy.
+
+        In:  binary frames = caller audio, PCM16 LE mono at 8 kHz; text {"event":"dtmf","digit":"5"}.
+        Out: {"type":"ovAudio","data":<base64 PCM16 8 kHz>} (FreeSWITCH plays it with a ~100 ms jitter buffer),
+             {"type":"ovClear"} on barge-in (flushes what FreeSWITCH has queued).
+        """
+
+        WIRE_RATE = 8000
+
+        def __init__(self, params=None, **kwargs):
+            super().__init__(params or FrameSerializer.InputParams(audio_in_sample_rate=self.WIRE_RATE, audio_out_sample_rate=self.WIRE_RATE), **kwargs)
+
+        async def serialize(self, frame):
+            if isinstance(frame, InterruptionFrame):
+                await self._reset_audio_out()
+                return [json.dumps({"type": "ovClear"})]
+            if isinstance(frame, OutputAudioRawFrame):
+                data = await self._resample_audio_out(frame)
+                if not data:
+                    return []
+                return [json.dumps({"type": "ovAudio", "data": _b64.b64encode(data).decode("ascii")})]
+            return []
+
+        async def deserialize(self, data):
+            if isinstance(data, (bytes, bytearray)):
+                if not data:
+                    return []
+                audio = await self._resample_audio_in(bytes(data))
+                if not audio:
+                    return []
+                return [InputAudioRawFrame(audio=audio, num_channels=1, sample_rate=self._sample_rate)]
+            try:
+                msg = json.loads(data)
+            except Exception:  # noqa: BLE001
+                return []
+            if isinstance(msg, dict) and msg.get("event") == "dtmf":
+                try:
+                    return [InputDTMFFrame(KeypadEntry(str(msg.get("digit") or "")))]
+                except ValueError:
+                    return []
+            return []
+except Exception:  # noqa: BLE001
+    FsStreamSerializer = None
+
+try:
     from pipecat.adapters.schemas.function_schema import FunctionSchema
     from pipecat.adapters.schemas.tools_schema import ToolsSchema
 except Exception:  # noqa: BLE001
@@ -276,3 +328,30 @@ def register(app, run_session, missing_keys, has_capacity):
         logger.info(f"[OtoVoice Phone] stream start encoding={enc} session={entry['meta'].get('sessionId', '')}")
         await run_session(None, entry["cfg"], entry["meta"], transport=transport)
         logger.info(f"[OtoVoice Phone] stream end session={entry['meta'].get('sessionId', '')}")
+
+    @app.websocket("/ws/fsphone/{token}")
+    async def fs_phone_ws(websocket: WebSocket, token: str):
+        """Same pipeline as /ws/phone, fed by Otodial's FreeSWITCH (mod_ov_stream) through the backend proxy."""
+        host = websocket.client.host if websocket.client else ""
+        if host not in ("127.0.0.1", "::1") or FsStreamSerializer is None:
+            await websocket.close(code=1008)
+            return
+        _prune()
+        entry = PENDING.pop(token, None) if valid_token(token) else None
+        await websocket.accept()
+        if not entry:
+            logger.warning("[OtoVoice Phone] unknown or expired FreeSWITCH stream token")
+            await websocket.close(code=1008)
+            return
+        transport = FastAPIWebsocketTransport(
+            websocket=websocket,
+            params=FastAPIWebsocketParams(
+                audio_in_enabled=True,
+                audio_out_enabled=True,
+                add_wav_header=False,
+                serializer=FsStreamSerializer(),
+            ),
+        )
+        logger.info(f"[OtoVoice Phone] freeswitch stream start session={entry['meta'].get('sessionId', '')}")
+        await run_session(None, entry["cfg"], entry["meta"], transport=transport)
+        logger.info(f"[OtoVoice Phone] freeswitch stream end session={entry['meta'].get('sessionId', '')}")

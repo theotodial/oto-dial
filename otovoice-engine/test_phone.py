@@ -146,5 +146,50 @@ class PhoneTransportTests(unittest.TestCase):
         self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
 
 
+
+class FsStreamSerializerTests(unittest.TestCase):
+    def setUp(self):
+        self.ser = phone.FsStreamSerializer()
+        self.ser._sample_rate = 8000
+
+    def test_binary_is_caller_audio(self):
+        frames = asyncio.run(self.ser.deserialize(b"\x01\x00" * 160))
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(type(frames[0]).__name__, "InputAudioRawFrame")
+        self.assertEqual(frames[0].sample_rate, 8000)
+        self.assertEqual(len(frames[0].audio), 320)
+
+    def test_dtmf_text(self):
+        frames = asyncio.run(self.ser.deserialize(json.dumps({"event": "dtmf", "digit": "5"})))
+        self.assertEqual(type(frames[0]).__name__, "InputDTMFFrame")
+        self.assertEqual(asyncio.run(self.ser.deserialize(json.dumps({"event": "dtmf", "digit": "x"}))), [])
+        self.assertEqual(asyncio.run(self.ser.deserialize("junk")), [])
+
+    def test_output_audio_and_clear(self):
+        from pipecat.frames.frames import InterruptionFrame, OutputAudioRawFrame
+        out = asyncio.run(self.ser.serialize(OutputAudioRawFrame(audio=b"\x02\x00" * 160, sample_rate=8000, num_channels=1)))
+        msg = json.loads(out[0])
+        self.assertEqual(msg["type"], "ovAudio")
+        import base64
+        self.assertEqual(len(base64.b64decode(msg["data"])), 320)
+        up = asyncio.run(self.ser.serialize(OutputAudioRawFrame(audio=b"\x02\x00" * 480, sample_rate=24000, num_channels=1)))
+        self.assertTrue(json.loads(up[0])["type"] == "ovAudio" or up == [])
+        self.assertEqual(json.loads(asyncio.run(self.ser.serialize(InterruptionFrame()))[0]), {"type": "ovClear"})
+
+
+class FsStreamRouteTests(unittest.TestCase):
+    def test_fs_stream_from_non_loopback_is_refused(self):
+        app = FastAPI()
+        ran = []
+
+        async def fake_run(connection, cfg, meta, transport=None):
+            ran.append(1)
+
+        phone.register(app, fake_run, lambda: False, lambda: True)
+        with self.assertRaises(Exception):
+            with TestClient(app).websocket_connect("/ws/fsphone/" + "a" * 64) as ws:
+                ws.receive_text()
+        self.assertEqual(ran, [])
+
 if __name__ == "__main__":
     unittest.main()

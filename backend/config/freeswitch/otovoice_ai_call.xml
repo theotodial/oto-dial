@@ -1,9 +1,42 @@
 <include>
   <!--
-    OTO Voice isolated AI audio bridge context.
-    100% isolated from existing human dialer dialplans.
+    OTO Voice isolated AI call context. 100% isolated from the human dialer's dialplans.
+
+    ov_fs      AI call media: answer, cap the length, start mod_ov_stream (full-duplex PCM16 8 kHz to the backend,
+               which pipes it to the Pipecat engine) and keep writing silence frames so returned agent audio is
+               played (mod_ov_stream replaces outgoing frames). Hold music / whisper / voicemail files are played
+               on top with uuid_broadcast by the backend over ESL. Outbound: bgapi originate ... ov_fs XML otovoice_ai_call.
+    ov_fs_loop keeps the channel writing frames after a uuid_break (end of hold music).
+    ov_in      inbound AI DIDs (public/00_otovoice_ai_did.xml transfers here): ring, tell the backend
+               (CUSTOM otovoice::inbound) and park; the backend answers into ov_fs or rejects. 20 s safety timeout.
+    otovoice_ai_bridge  legacy Node-pipeline bridge (kept unchanged as the last, catch-all extension).
   -->
   <context name="otovoice_ai_call">
+    <extension name="ov_fs" continue="false">
+      <condition field="destination_number" expression="^ov_fs$">
+        <action application="answer"/>
+        <action application="set" data="hangup_after_bridge=true"/>
+        <action application="sched_hangup" data="+${ov_max_secs} ALLOTTED_TIMEOUT"/>
+        <action application="set" data="ov_stream_result=${uuid_ov_stream(${uuid} start ${ov_stream_url} mono 8000)}"/>
+        <action application="log" data="INFO [otovoice] ov_stream start call=${ov_call_id} result=${ov_stream_result}"/>
+        <action application="playback" data="silence_stream://-1"/>
+        <action application="transfer" data="ov_fs_loop XML otovoice_ai_call"/>
+      </condition>
+    </extension>
+    <extension name="ov_fs_loop" continue="false">
+      <condition field="destination_number" expression="^ov_fs_loop$">
+        <action application="playback" data="silence_stream://-1"/>
+        <action application="transfer" data="ov_fs_loop XML otovoice_ai_call"/>
+      </condition>
+    </extension>
+    <extension name="ov_in" continue="false">
+      <condition field="destination_number" expression="^ov_in$">
+        <action application="ring_ready"/>
+        <action application="set" data="park_timeout=20:NO_ANSWER"/>
+        <action application="event" data="Event-Subclass=otovoice::inbound,Event-Name=CUSTOM"/>
+        <action application="park"/>
+      </condition>
+    </extension>
     <extension name="otovoice_ai_bridge" continue="false">
       <condition field="destination_number" expression="^otovoice_ai_bridge$|^(.+)$">
         <action application="answer"/>

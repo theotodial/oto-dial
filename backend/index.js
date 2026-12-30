@@ -152,6 +152,7 @@ import { otovoiceLimits } from "./src/services/otovoice/utils/rateLimits.js";
 import { serveVoicemailAudio, VOICEMAIL_PUBLIC_PREFIX } from "./src/services/otovoice/phone/voicemailDrop.js";
 import { handleWidgetConfig, handleWidgetIce, handleWidgetOffer, WIDGET_PREFIX } from "./src/services/otovoice/widget/widget.js";
 import { createRateLimiter } from "./src/middleware/simpleRateLimit.js";
+import { attachFsStreamProxy, startFsPhone } from "./src/services/otovoice/phone/fsPhone.js";
 import { attachPhoneStreamProxy, handlePhoneAction, handlePhoneEvent, handlePhoneReport, PHONE_ACTION_PATH, PHONE_EVENTS_PATH, PHONE_REPORT_PATH } from "./src/services/otovoice/phone/telnyxPhone.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
@@ -183,6 +184,7 @@ registerUserSmsNamespace(io);
 registerOtoVoiceNamespace(io);
 attachOtoVoiceWsServer(server);
 attachPhoneStreamProxy(server);
+attachFsStreamProxy(server);
 if (process.env.OTOVOICE_CAMPAIGN_SCHEDULER !== "false") startCampaignScheduler();
 if (process.env.OTOVOICE_RETENTION_JOB !== "false") {
   Promise.all([import("./src/services/otovoice/compliance/compliance.js"), import("./src/models/otovoice/OtoVoiceAgent.js"), import("./src/models/otovoice/OtoVoiceCall.js")])
@@ -903,6 +905,12 @@ async function startServer() {
       if (isFreeswitchMasterEnabled()) startFreeswitchEngine();
     } catch (fsErr) {
       console.error("⚠️ FreeSWITCH engine failed to start:", fsErr.message);
+    }
+    try {
+      // OTO Voice AI calls on FreeSWITCH: its own ESL connection (the dialer's is untouched).
+      if (process.env.OTOVOICE_FS_ESL !== "false") startFsPhone();
+    } catch (ovFsErr) {
+      console.error("⚠️ OTO Voice FreeSWITCH link failed to start:", ovFsErr.message);
     }
     try {
       startCallHeartbeatMonitor();

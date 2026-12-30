@@ -13,7 +13,8 @@ export const COUNTRIES = Object.freeze(["US", "CA"]);
 export function numbersConfig(env = process.env) {
   return {
     apiKey: String(env.TELNYX_API_KEY || "").trim(),
-    connectionId: String(env.OTOVOICE_NUMBER_CONNECTION_ID || env.OTOVOICE_TELNYX_CONNECTION_ID || "").trim(),
+    // FreeSWITCH transport: new AI numbers go on the Elastic SIP trunk connection that points at FreeSWITCH.
+    connectionId: String((String(env.OTOVOICE_PHONE_TRANSPORT || "").trim().toLowerCase() === "freeswitch" && env.OTOVOICE_FS_NUMBER_CONNECTION_ID) || env.OTOVOICE_NUMBER_CONNECTION_ID || env.OTOVOICE_TELNYX_CONNECTION_ID || "").trim(),
     maxMonthlyUsd: Number(env.OTOVOICE_MAX_NUMBER_MONTHLY_COST || 2),
     maxUpfrontUsd: Number(env.OTOVOICE_MAX_NUMBER_UPFRONT_COST || 2),
   };

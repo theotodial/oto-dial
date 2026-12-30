@@ -1,0 +1,7 @@
+cmake-build-debug/
+.idea/
+.vscode/
+build/
+
+*.crt
+*.key
