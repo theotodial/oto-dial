@@ -6,6 +6,7 @@ import { computeProjectedUserBalance } from "../services/projectedBalanceService
 import { getCustomerCreditTimeline } from "../services/creditReconciliationService.js";
 import Wallet from "../models/Wallet.js";
 import Subscription from "../models/Subscription.js";
+import { resolveDialerPlanKey } from "../config/dialerPlans.js";
 
 const router = express.Router();
 
@@ -91,16 +92,20 @@ router.get("/", async (req, res) => {
       activeReservations: activeCallReservations.length,
     });
 
+    // Basic/Super are marketed as unlimited: never expose the internal minute allowance as credits.
+    const hideCaps = Boolean(resolveDialerPlanKey(latestSub));
     res.json({
       success: true,
       authority: "subscription",
       subscriptionId: String(latestSub._id),
       planName: latestSub.planName || latestSub.planType || null,
+      ...(hideCaps ? {} : {
       balance: remainingCredits,
       remainingCredits,
       reservedCredits,
       availableCredits,
       projectedAvailableCredits: projection?.projectedAvailableCredits ?? availableCredits,
+      }),
       lastChargeAt: lastLedger?.createdAt || null,
       lastChargeType: lastLedger?.type || null,
       activeCallReservations,

@@ -141,8 +141,8 @@ router.get("/bootstrap", async (req, res) => {
         smsUsed: canonical.smsUsed,
         minutesUsed: canonical.minutesUsed,
         smsRemaining: canonical.smsRemaining,
-        minutesRemaining: canonical.minutesRemaining,
-        creditsRemaining: Number(
+        minutesRemaining: dialerFairUsePlan ? null : canonical.minutesRemaining,
+        creditsRemaining: dialerFairUsePlan ? null : Number(
           creditSnapshot?.remainingCredits ??
             latestSub.remainingCredits ??
             latestSub.telecomCredits ??

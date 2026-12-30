@@ -8,6 +8,7 @@ import {
   buildEffectiveUsage,
   loadUserSubscription,
 } from "../services/subscriptionService.js";
+import { resolveDialerPlanKey } from "../config/dialerPlans.js";
 import { normalizeFeatures } from "../utils/userFeatures.js";
 import {
   normalizeSelfieLiveness,
@@ -68,6 +69,34 @@ router.get("/profile", async (req, res) => {
 /**
  * GET /api/users/me (alternative endpoint)
  */
+
+/** Basic/Super are marketed as unlimited: hide internal minute caps from the user's own payload. */
+function isDialerFairUse(sub) {
+  return Boolean(sub && resolveDialerPlanKey(sub));
+}
+function hideDialerCapsFromState(state, sub) {
+  if (!state || !isDialerFairUse(sub)) return state;
+  const s = { ...state };
+  if (s.limits) {
+    const lim = { ...s.limits };
+    delete lim.minutesTotal;
+    delete lim.creditsTotal;
+    s.limits = lim;
+  }
+  for (const k of ["creditsLimit", "minutesLimit", "creditsRemaining", "minutesRemaining", "remainingCredits", "telecomCredits"]) {
+    if (k in s) s[k] = null;
+  }
+  return s;
+}
+function hideDialerCapsFromUsage(usage, sub) {
+  if (!usage || !isDialerFairUse(sub)) return usage;
+  const u = { ...usage };
+  for (const k of ["creditsLimit", "minutesLimit", "creditsRemaining", "minutesRemaining", "telecomCredits"]) {
+    if (k in u) u[k] = null;
+  }
+  return u;
+}
+
 router.get("/me", async (req, res) => {
   try {
     const userId = req.user._id;
@@ -123,9 +152,9 @@ router.get("/me", async (req, res) => {
             (user || req.user)?.preferences?.campaignMode === "pro" ? "pro" : "lite",
         },
       },
-      subscription: buildPublicSubscriptionState(resolvedSubscription),
+      subscription: hideDialerCapsFromState(buildPublicSubscriptionState(resolvedSubscription), resolvedSubscription),
       customPackage: resolvedSubscription?.customPackage || null,
-      usage: effective,
+      usage: hideDialerCapsFromUsage(effective, resolvedSubscription),
     });
   } catch (err) {
     console.error("GET /me error:", err);

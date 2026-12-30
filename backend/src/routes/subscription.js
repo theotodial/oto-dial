@@ -136,6 +136,13 @@ router.get("/projected-balance", async (req, res) => {
   try {
     const userId = req.userId;
     const projection = await computeProjectedUserBalance(userId);
+    const latestSub = await Subscription.findOne({ userId }).sort({ createdAt: -1 }).select("planName planType stripePriceId").lean();
+    if (latestSub && resolveDialerPlanKey(latestSub)) {
+      // Omit credit balances (not null: the dialer treats 0 as "out of credits").
+      const safe = { ...(projection || {}) };
+      for (const k of ["cachedBalance", "projectedAvailableCredits", "remainingCredits", "availableCredits", "reservedCredits", "balance"]) delete safe[k];
+      return res.json({ success: true, ...safe });
+    }
     res.json({ success: true, ...projection });
   } catch (err) {
     console.error("[subscription] projected-balance", err);
