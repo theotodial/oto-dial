@@ -298,7 +298,7 @@ export default function OverviewPage() {
             }
           />
         ) : (
-          <div className="ov-table-wrap">
+          <div className="ov-table-wrap ov-stack-sm">
             <table className="ov-table">
               <thead>
                 <tr>
@@ -313,16 +313,16 @@ export default function OverviewPage() {
               <tbody>
                 {calls.map((call, i) => (
                   <tr key={call._id || i} className="ov-row-click" onClick={() => navigate("/otovoice/calls")}>
-                    <td style={{ fontWeight: 600 }}>{call.agentName || "—"}</td>
-                    <td>
+                    <td className="ov-stack-wide" data-label="Agent" style={{ fontWeight: 600 }}>{call.agentName || "—"}</td>
+                    <td data-label="Type">
                       <span className={call.mode === "webrtc_test" ? "ov-badge-info" : "ov-badge-neutral"}>{MODE_LABEL[call.mode] || call.mode || "—"}</span>
                     </td>
-                    <td className="ov-mono">{formatDuration(call.rawDurationSeconds)}</td>
-                    <td style={{ textTransform: "capitalize" }}>{call.outcome ? String(call.outcome).replace(/_/g, " ") : "—"}</td>
-                    <td>
+                    <td className="ov-mono" data-label="Duration">{formatDuration(call.rawDurationSeconds)}</td>
+                    <td data-label="Outcome" style={{ textTransform: "capitalize" }}>{call.outcome ? String(call.outcome).replace(/_/g, " ") : "—"}</td>
+                    <td data-label="Status">
                       <StatusBadge status={call.status} />
                     </td>
-                    <td className="ov-text-muted">{timeAgo(call.startedAt || call.createdAt)}</td>
+                    <td className="ov-text-muted" data-label="When">{timeAgo(call.startedAt || call.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>

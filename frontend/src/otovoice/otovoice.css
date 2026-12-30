@@ -1078,3 +1078,49 @@
   .ov-toast-stack { left: 16px; right: 16px; bottom: 16px; }
   .ov-modal-backdrop { padding: 16px; }
 }
+
+/* Tabs: on phones, wrap onto a second line instead of hiding tabs behind an invisible horizontal scroll. */
+@media (max-width: 767px) {
+  .otovoice-root .ov-tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; }
+  .otovoice-root .ov-tab { padding: 9px 10px; font-size: 13px; }
+}
+
+/* Tables marked ov-stack-sm become labelled cards on phones, so no column is hidden off-screen. */
+@media (max-width: 639px) {
+  .otovoice-root .ov-stack-sm { overflow-x: visible; }
+  .otovoice-root .ov-stack-sm .ov-table { min-width: 0; display: block; }
+  .otovoice-root .ov-stack-sm .ov-table thead { display: none; }
+  .otovoice-root .ov-stack-sm .ov-table tbody { display: block; }
+  .otovoice-root .ov-stack-sm .ov-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--ov-border-muted);
+  }
+  .otovoice-root .ov-stack-sm .ov-table tbody tr:last-child { border-bottom: none; }
+  .otovoice-root .ov-stack-sm .ov-table td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    text-align: left !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .otovoice-root .ov-stack-sm .ov-table td.ov-nowrap { white-space: normal; }
+  .otovoice-root .ov-stack-sm .ov-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--ov-text-muted);
+  }
+  .otovoice-root .ov-stack-sm .ov-table td.ov-stack-wide { grid-column: 1 / -1; }
+  .otovoice-root .ov-stack-sm .ov-table td.ov-stack-actions { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; }
+  .otovoice-root .ov-stack-sm .ov-table td.ov-stack-actions:empty { display: none; }
+}

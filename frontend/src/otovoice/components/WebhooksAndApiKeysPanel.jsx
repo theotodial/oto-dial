@@ -211,7 +211,7 @@ export default function WebhooksAndApiKeysPanel() {
         ) : deliveries.length === 0 ? (
           <p className="ov-text-muted" style={{ fontSize: 13 }}>No deliveries yet. Send a test to verify your endpoint.</p>
         ) : (
-          <div className="ov-table-wrap ov-scroll" style={{ maxHeight: 300 }}>
+          <div className="ov-table-wrap ov-scroll ov-stack-sm" style={{ maxHeight: 300 }}>
             <table className="ov-table">
               <thead>
                 <tr>
@@ -225,16 +225,16 @@ export default function WebhooksAndApiKeysPanel() {
               <tbody>
                 {deliveries.map((d) => (
                   <tr key={d.id} title={d.lastError || undefined}>
-                    <td className="ov-text-muted" style={{ whiteSpace: "nowrap" }}>{new Date(d.occurredAt).toLocaleString()}</td>
-                    <td className="ov-mono" style={{ fontSize: 12 }}>{d.event}</td>
-                    <td>
+                    <td className="ov-text-muted ov-stack-wide" data-label="Time" style={{ whiteSpace: "nowrap" }}>{new Date(d.occurredAt).toLocaleString()}</td>
+                    <td className="ov-mono" data-label="Event" style={{ fontSize: 12 }}>{d.event}</td>
+                    <td data-label="Status">
                       <span className={d.status === "delivered" ? "ov-badge-live" : "ov-badge-danger"}>
                         <span className="ov-dot" />
                         {d.status}
                       </span>
                     </td>
-                    <td className="ov-mono">{d.httpStatus ?? "—"}</td>
-                    <td className="ov-mono">{d.attempts}</td>
+                    <td className="ov-mono" data-label="HTTP">{d.httpStatus ?? "—"}</td>
+                    <td className="ov-mono" data-label="Tries">{d.attempts}</td>
                   </tr>
                 ))}
               </tbody>
@@ -281,7 +281,7 @@ export default function WebhooksAndApiKeysPanel() {
           ) : apiKeys.length === 0 ? (
             <EmptyState icon={Key} title="No API keys" text="Generate a key to trigger AI calls from your CRM or backend." />
           ) : (
-            <div className="ov-table-wrap">
+            <div className="ov-table-wrap ov-stack-sm">
               <table className="ov-table">
                 <thead>
                   <tr>
@@ -295,13 +295,13 @@ export default function WebhooksAndApiKeysPanel() {
                 <tbody>
                   {apiKeys.map((k) => (
                     <tr key={k.id}>
-                      <td style={{ fontWeight: 600 }}>{k.label}</td>
-                      <td className="ov-mono ov-text-muted" style={{ fontSize: 12 }}>{k.keyPrefix}…</td>
-                      <td>
+                      <td className="ov-stack-wide" data-label="Label" style={{ fontWeight: 600 }}>{k.label}</td>
+                      <td className="ov-mono ov-text-muted" data-label="Key" style={{ fontSize: 12 }}>{k.keyPrefix}…</td>
+                      <td data-label="Status">
                         <span className={k.active ? "ov-badge-live" : "ov-badge-neutral"}>{k.active ? "Active" : "Revoked"}</span>
                       </td>
-                      <td className="ov-text-muted">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : "Never"}</td>
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <td className="ov-text-muted" data-label="Last used">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString() : "Never"}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }} className="ov-stack-actions">
                         {k.active && (
                           <button type="button" className="ov-btn-ghost ov-btn-sm" onClick={() => handleRotateApiKey(k.id)} disabled={generateLoading} title="Rotate">
                             <RefreshCw />

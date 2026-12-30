@@ -572,7 +572,7 @@ export default function CampaignsPage() {
                 {filteredLeads.length === 0 ? (
                   <EmptyState icon={Users} title={leads.length ? "No leads match this filter" : "No leads yet"} text={leads.length ? "Try a different status." : "Import a CSV above to add leads."} />
                 ) : (
-                  <div className="ov-table-wrap ov-scroll" style={{ maxHeight: 520 }}>
+                  <div className="ov-table-wrap ov-scroll ov-stack-sm" style={{ maxHeight: 520 }}>
                     <table className="ov-table">
                       <thead>
                         <tr>
@@ -589,16 +589,16 @@ export default function CampaignsPage() {
                       <tbody>
                         {filteredLeads.map((l) => (
                           <tr key={idOf(l) || l.phone}>
-                            <td className="ov-mono" style={{ fontWeight: 600 }}>{l.phone}</td>
-                            <td>{[l.firstName, l.lastName].filter(Boolean).join(" ") || "—"}</td>
-                            <td>{l.company || "—"}</td>
-                            <td className="ov-text-muted">{l.timezone || "—"}</td>
-                            <td>
+                            <td className="ov-mono ov-stack-wide" data-label="Phone" style={{ fontWeight: 600 }}>{l.phone}</td>
+                            <td data-label="Name">{[l.firstName, l.lastName].filter(Boolean).join(" ") || "—"}</td>
+                            <td data-label="Company">{l.company || "—"}</td>
+                            <td className="ov-text-muted" data-label="Timezone">{l.timezone || "—"}</td>
+                            <td data-label="Status">
                               <StatusBadge status={l.status} />
                             </td>
-                            <td className="ov-mono">{l.attempts ?? 0}</td>
-                            <td style={{ textTransform: "capitalize" }}>{l.outcome || "—"}</td>
-                            <td style={{ textAlign: "right" }}>
+                            <td className="ov-mono" data-label="Attempts">{l.attempts ?? 0}</td>
+                            <td data-label="Outcome" style={{ textTransform: "capitalize" }}>{l.outcome || "—"}</td>
+                            <td style={{ textAlign: "right" }} className="ov-stack-actions">
                               {l.status !== "dnc" && (
                                 <button type="button" className="ov-btn-ghost ov-btn-sm" style={{ color: "var(--ov-danger-text)" }} onClick={() => handleMarkDnc(l.phone)}>
                                   <Ban /> DNC

@@ -24,21 +24,21 @@ export default function AbResultsCard({ days }) {
             {t.name} {t.enabled ? <span className="ov-badge ov-badge-live">running</span> : <span className="ov-badge">stopped</span>}
             {t.startedAt ? <span className="ov-text-muted" style={{ fontWeight: 400, fontSize: 12 }}> · since {new Date(t.startedAt).toLocaleDateString()}</span> : null}
           </div>
-          <div style={{ overflowX: "auto" }}>
+          <div className="ov-stack-sm" style={{ overflowX: "auto" }}>
             <table className="ov-table" style={{ width: "100%", fontSize: 13 }}>
               <thead><tr><th style={{ textAlign: "left" }}>Version</th><th>Share</th><th>Calls</th><th>Success</th><th>AI QA</th><th>Avg duration</th><th>Avg latency</th><th>Transfers</th><th>Cost</th></tr></thead>
               <tbody>
                 {t.variants.map((v) => (
                   <tr key={v.version}>
-                    <td><b>v{v.version}</b>{t.leader === v.version && v.calls > 0 ? <span className="ov-badge ov-badge-info" style={{ marginLeft: 6 }}>leading</span> : null}</td>
-                    <td style={{ textAlign: "center" }}>{num(v.weight, "%")}</td>
-                    <td style={{ textAlign: "center" }}>{v.calls}</td>
-                    <td style={{ textAlign: "center" }}>{pct(v.successRate)}</td>
-                    <td style={{ textAlign: "center" }}>{num(v.avgQaScore)}</td>
-                    <td style={{ textAlign: "center" }}>{num(v.avgDurationSec, " s")}</td>
-                    <td style={{ textAlign: "center" }}>{num(v.avgLatencyMs, " ms")}</td>
-                    <td style={{ textAlign: "center" }}>{pct(v.transferRate)}</td>
-                    <td style={{ textAlign: "center" }}>${Number(v.costUsd || 0).toFixed(2)}</td>
+                    <td className="ov-stack-wide" data-label="Version"><b>v{v.version}</b>{t.leader === v.version && v.calls > 0 ? <span className="ov-badge ov-badge-info" style={{ marginLeft: 6 }}>leading</span> : null}</td>
+                    <td data-label="Share" style={{ textAlign: "center" }}>{num(v.weight, "%")}</td>
+                    <td data-label="Calls" style={{ textAlign: "center" }}>{v.calls}</td>
+                    <td data-label="Success" style={{ textAlign: "center" }}>{pct(v.successRate)}</td>
+                    <td data-label="AI QA" style={{ textAlign: "center" }}>{num(v.avgQaScore)}</td>
+                    <td data-label="Avg duration" style={{ textAlign: "center" }}>{num(v.avgDurationSec, " s")}</td>
+                    <td data-label="Avg latency" style={{ textAlign: "center" }}>{num(v.avgLatencyMs, " ms")}</td>
+                    <td data-label="Transfers" style={{ textAlign: "center" }}>{pct(v.transferRate)}</td>
+                    <td data-label="Cost" style={{ textAlign: "center" }}>${Number(v.costUsd || 0).toFixed(2)}</td>
                   </tr>
                 ))}
               </tbody>

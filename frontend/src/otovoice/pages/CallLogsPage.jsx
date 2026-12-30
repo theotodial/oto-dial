@@ -174,7 +174,7 @@ export default function CallLogsPage() {
         ) : filtered.length === 0 ? (
           <EmptyState icon={Search} title="No matching calls" text="Try a different search or filter." />
         ) : (
-          <div className="ov-table-wrap">
+          <div className="ov-table-wrap ov-stack-sm">
             <table className="ov-table">
               <thead>
                 <tr>
@@ -195,7 +195,7 @@ export default function CallLogsPage() {
                   const secs = durationOf(c);
                   return (
                     <tr key={c._id} className="ov-row-click" onClick={() => openCall(c)}>
-                      <td>
+                      <td className="ov-stack-wide" data-label="Agent">
                         <div className="flex items-center gap-3">
                           <span className="ov-icon-tile" style={{ width: 32, height: 32 }}>
                             <Bot size={15} />
@@ -206,21 +206,21 @@ export default function CallLogsPage() {
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Type">
                         <span className={M.cls}>
                           <MIcon size={12} /> {M.label}
                         </span>
                       </td>
-                      <td className="ov-mono">
+                      <td className="ov-mono" data-label="Duration">
                         {fmtDur(secs)}
                         <div className="ov-text-muted" style={{ fontSize: 11 }}>{Math.ceil(secs / 60)} billed min</div>
                       </td>
-                      <td className="ov-mono">{lat ? <span style={{ color: lat < 900 ? "var(--ov-success-text)" : lat < 1600 ? "var(--ov-text)" : "var(--ov-warn-text)" }}>{Math.round(lat)} ms</span> : "—"}</td>
-                      <td>
+                      <td className="ov-mono" data-label="Latency">{lat ? <span style={{ color: lat < 900 ? "var(--ov-success-text)" : lat < 1600 ? "var(--ov-text)" : "var(--ov-warn-text)" }}>{Math.round(lat)} ms</span> : "—"}</td>
+                      <td data-label="Outcome">
                         <span className={OUTCOME_CLS[String(c.outcome).toLowerCase()] || "ov-badge-neutral"} style={{ textTransform: "capitalize" }}>{c.outcome ? String(c.outcome).replace(/_/g, " ") : "—"}</span>
                       </td>
-                      <td className="ov-mono">{costText(c)}</td>
-                      <td className="ov-text-muted" style={{ whiteSpace: "nowrap" }}>{c.startedAt ? new Date(c.startedAt).toLocaleString() : "—"}</td>
+                      <td className="ov-mono" data-label="Cost">{costText(c)}</td>
+                      <td className="ov-text-muted" data-label="When" style={{ whiteSpace: "nowrap" }}>{c.startedAt ? new Date(c.startedAt).toLocaleString() : "—"}</td>
                     </tr>
                   );
                 })}

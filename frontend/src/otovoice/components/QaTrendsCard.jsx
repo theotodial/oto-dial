@@ -104,20 +104,20 @@ export default function QaTrendsCard({ days }) {
             ) : <p className="ov-text-muted" style={{ fontSize: 13 }}>No daily points yet.</p>}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6" style={{ minWidth: 0 }}>
+          <div className="grid grid-cols-1 gap-6" style={{ minWidth: 0 }}>
             <div style={{ minWidth: 0 }}>
               <SectionTitle>By agent</SectionTitle>
-              <div className="ov-table-wrap">
+              <div className="ov-table-wrap ov-stack-sm">
                 <table className="ov-table">
                   <thead><tr><th>Agent</th><th style={{ textAlign: "right" }}>Calls</th><th style={{ textAlign: "right" }}>Avg</th><th style={{ textAlign: "right" }}>Last 7 days</th><th>Weakest check</th></tr></thead>
                   <tbody>
                     {(data.agents || []).map((a) => (
                       <tr key={a.agentId}>
-                        <td className="ov-nowrap" style={{ fontWeight: 600 }}>{a.name}</td>
-                        <td style={{ textAlign: "right" }}>{a.calls}</td>
-                        <td style={{ textAlign: "right" }}><span className={scoreCls(a.avgScore)}>{a.avgScore}</span></td>
-                        <td style={{ textAlign: "right" }} className="ov-nowrap">{num(a.last7Avg)}{a.change != null ? <span style={{ color: a.change >= 0 ? "var(--ov-success-text)" : "var(--ov-danger-text)", marginLeft: 6, fontSize: 12 }}>{a.change >= 0 ? "▲" : "▼"} {Math.abs(a.change)}</span> : null}</td>
-                        <td className="ov-cell-wrap">{a.weakest ? <>{a.weakest.criterion} <span className="ov-text-muted">({a.weakest.passRate}%)</span></> : <span className="ov-text-muted">—</span>}</td>
+                        <td className="ov-nowrap ov-stack-wide" data-label="Agent" style={{ fontWeight: 600 }}>{a.name}</td>
+                        <td style={{ textAlign: "right" }} data-label="Calls">{a.calls}</td>
+                        <td style={{ textAlign: "right" }} data-label="Avg"><span className={scoreCls(a.avgScore)}>{a.avgScore}</span></td>
+                        <td style={{ textAlign: "right" }} data-label="Last 7 days" className="ov-nowrap">{num(a.last7Avg)}{a.change != null ? <span style={{ color: a.change >= 0 ? "var(--ov-success-text)" : "var(--ov-danger-text)", marginLeft: 6, fontSize: 12 }}>{a.change >= 0 ? "▲" : "▼"} {Math.abs(a.change)}</span> : null}</td>
+                        <td className="ov-cell-wrap" data-label="Weakest check">{a.weakest ? <>{a.weakest.criterion} <span className="ov-text-muted">({a.weakest.passRate}%)</span></> : <span className="ov-text-muted">—</span>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -141,17 +141,17 @@ export default function QaTrendsCard({ days }) {
 
           <div style={{ minWidth: 0 }}>
             <SectionTitle>Lowest-scoring calls</SectionTitle>
-            <div className="ov-table-wrap">
+            <div className="ov-table-wrap ov-stack-sm">
               <table className="ov-table">
                 <thead><tr><th>Score</th><th>Agent</th><th>When</th><th>Missed checks</th><th /></tr></thead>
                 <tbody>
                   {(data.lowest || []).map((c) => (
                     <tr key={c.callId}>
-                      <td><span className={scoreCls(c.score)}>{c.score}</span></td>
-                      <td className="ov-nowrap" style={{ fontWeight: 600 }}>{c.agentName}</td>
-                      <td className="ov-nowrap ov-text-soft">{when(c.date)}</td>
-                      <td className="ov-cell-wrap">{c.failed?.length ? c.failed.join(" · ") : <span className="ov-text-muted">{c.summary || "No failed checks"}</span>}</td>
-                      <td style={{ textAlign: "right" }}><Link to={"/otovoice/calls?call=" + c.callId} className="ov-btn-ghost ov-btn-sm">Open</Link></td>
+                      <td data-label="Score"><span className={scoreCls(c.score)}>{c.score}</span></td>
+                      <td className="ov-nowrap" data-label="Agent" style={{ fontWeight: 600 }}>{c.agentName}</td>
+                      <td className="ov-nowrap ov-text-soft" data-label="When">{when(c.date)}</td>
+                      <td className="ov-cell-wrap ov-stack-wide" data-label="Missed checks">{c.failed?.length ? c.failed.join(" · ") : <span className="ov-text-muted">{c.summary || "No failed checks"}</span>}</td>
+                      <td style={{ textAlign: "right" }} className="ov-stack-actions"><Link to={"/otovoice/calls?call=" + c.callId} className="ov-btn-ghost ov-btn-sm">Open</Link></td>
                     </tr>
                   ))}
                 </tbody>

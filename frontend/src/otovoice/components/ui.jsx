@@ -256,7 +256,7 @@ export function StatusBadge({ status }) {
   return (
     <span className={`ov-badge-${kind}`}>
       <span className="ov-dot" />
-      {status || "unknown"}
+      {status ? String(status).replace(/_/g, " ") : "unknown"}
     </span>
   );
 }

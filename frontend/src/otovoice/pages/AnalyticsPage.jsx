@@ -92,12 +92,12 @@ export default function AnalyticsPage() {
       <AbResultsCard days={days} />
       <Card title="By agent">
         {!data?.agents?.length ? <p className="ov-text-muted" style={{ fontSize: 13 }}>No calls in this period.</p> : (
-          <div style={{ overflowX: "auto" }}>
+          <div className="ov-stack-sm" style={{ overflowX: "auto" }}>
             <table className="ov-table" style={{ width: "100%", fontSize: 13 }}>
               <thead><tr><th style={{ textAlign: "left" }}>Agent</th><th>Calls</th><th>Success</th><th>Avg duration</th><th>Avg latency</th><th>Cost</th></tr></thead>
               <tbody>
                 {data.agents.map((a) => (
-                  <tr key={a.agentId}><td>{a.name}</td><td style={{ textAlign: "center" }}>{a.calls}</td><td style={{ textAlign: "center" }}>{pct(a.successRate)}</td><td style={{ textAlign: "center" }}>{dur(a.avgDurationSec)}</td><td style={{ textAlign: "center" }}>{ms(a.avgLatencyMs)}</td><td style={{ textAlign: "center" }}>{usd(a.costUsd)}</td></tr>
+                  <tr key={a.agentId}><td className="ov-stack-wide" data-label="Agent">{a.name}</td><td data-label="Calls" style={{ textAlign: "center" }}>{a.calls}</td><td data-label="Success" style={{ textAlign: "center" }}>{pct(a.successRate)}</td><td data-label="Avg duration" style={{ textAlign: "center" }}>{dur(a.avgDurationSec)}</td><td data-label="Avg latency" style={{ textAlign: "center" }}>{ms(a.avgLatencyMs)}</td><td data-label="Cost" style={{ textAlign: "center" }}>{usd(a.costUsd)}</td></tr>
                 ))}
               </tbody>
             </table>

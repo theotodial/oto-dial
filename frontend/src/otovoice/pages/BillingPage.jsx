@@ -277,19 +277,19 @@ export default function BillingPage() {
         {loading ? <SkeletonRows rows={4} /> : (data?.ledger || []).length === 0 ? (
           <EmptyState icon={Receipt} title="No billing activity yet" text="Deposits, plan renewals and billed calls will appear here." />
         ) : (
-          <div className="ov-table-wrap">
+          <div className="ov-table-wrap ov-stack-sm">
             <table className="ov-table">
               <thead><tr><th>Date</th><th>Type</th><th>Details</th><th style={{ textAlign: "right" }}>Amount</th><th style={{ textAlign: "right" }}>Balance</th></tr></thead>
               <tbody>
                 {data.ledger.map((e) => (
                   <tr key={e.id}>
-                    <td>{new Date(e.createdAt).toLocaleString()}</td>
-                    <td><span className="ov-badge-neutral">{LEDGER_LABELS[e.type] || e.type}</span></td>
-                    <td className="ov-text-muted" style={{ fontSize: 13 }}>
+                    <td className="ov-stack-wide" data-label="Date">{new Date(e.createdAt).toLocaleString()}</td>
+                    <td data-label="Type"><span className="ov-badge-neutral">{LEDGER_LABELS[e.type] || e.type}</span></td>
+                    <td className="ov-text-muted ov-stack-wide" data-label="Details" style={{ fontSize: 13 }}>
                       {e.type === "call_usage" ? `${e.minutes} min ${e.tier || ""}${e.includedMinutesUsed ? ` · ${e.includedMinutesUsed} from plan` : ""}` : e.note}
                     </td>
-                    <td className="ov-mono" style={{ textAlign: "right", fontWeight: 600, color: e.amountUsd > 0 ? "var(--ov-success-text)" : undefined }}>{e.amountUsd ? (e.amountUsd > 0 ? "+" : "−") + money(Math.abs(e.amountUsd)) : "—"}</td>
-                    <td className="ov-mono" style={{ textAlign: "right" }}>{e.balanceAfterUsd == null ? "—" : money(e.balanceAfterUsd)}</td>
+                    <td className="ov-mono" data-label="Amount" style={{ textAlign: "right", fontWeight: 600, color: e.amountUsd > 0 ? "var(--ov-success-text)" : undefined }}>{e.amountUsd ? (e.amountUsd > 0 ? "+" : "−") + money(Math.abs(e.amountUsd)) : "—"}</td>
+                    <td className="ov-mono" data-label="Balance" style={{ textAlign: "right" }}>{e.balanceAfterUsd == null ? "—" : money(e.balanceAfterUsd)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -302,18 +302,18 @@ export default function BillingPage() {
         {loading ? <SkeletonRows rows={3} /> : (data?.usage || []).length === 0 ? (
           <EmptyState icon={Clock} title="No billed calls yet" text="Live phone calls appear here with rounded minutes and cost. Test calls are free." />
         ) : (
-          <div className="ov-table-wrap">
+          <div className="ov-table-wrap ov-stack-sm">
             <table className="ov-table">
               <thead><tr><th>Date</th><th>Call</th><th>Type</th><th>Voice</th><th>Billed</th><th style={{ textAlign: "right" }}>Amount</th></tr></thead>
               <tbody>
                 {data.usage.map((u) => (
                   <tr key={u.id}>
-                    <td>{new Date(u.createdAt).toLocaleString()}</td>
-                    <td className="ov-mono ov-text-muted">…{String(u.callId || "").slice(-8)}</td>
-                    <td><span className="ov-badge-neutral">{u.mode}</span></td>
-                    <td>{u.tier || "—"}</td>
-                    <td className="ov-mono">{u.billedMinutes} min{u.includedMinutesUsed ? ` (${u.includedMinutesUsed} plan)` : ""}</td>
-                    <td className="ov-mono" style={{ textAlign: "right", fontWeight: 600 }}>{money(u.costUsd)}</td>
+                    <td className="ov-stack-wide" data-label="Date">{new Date(u.createdAt).toLocaleString()}</td>
+                    <td className="ov-mono ov-text-muted" data-label="Call">…{String(u.callId || "").slice(-8)}</td>
+                    <td data-label="Type"><span className="ov-badge-neutral">{u.mode}</span></td>
+                    <td data-label="Voice">{u.tier || "—"}</td>
+                    <td className="ov-mono" data-label="Billed">{u.billedMinutes} min{u.includedMinutesUsed ? ` (${u.includedMinutesUsed} plan)` : ""}</td>
+                    <td className="ov-mono" data-label="Amount" style={{ textAlign: "right", fontWeight: 600 }}>{money(u.costUsd)}</td>
                   </tr>
                 ))}
               </tbody>
