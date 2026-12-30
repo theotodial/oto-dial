@@ -69,6 +69,8 @@ const OtoVoiceAgentSchema = new Schema(
     abTest: { type: Schema.Types.Mixed, default: null },
     // Website call widget: { enabled, publicKey, allowedDomains, buttonLabel, color, position, maxMinutes, callsPerIpPerHour, dailyCap, maxConcurrent }
     widget: { type: Schema.Types.Mixed, default: null },
+    // BYO SIP inbound address: { enabled, user (ov + 20 hex), callsPerHour }
+    sipUri: { type: Schema.Types.Mixed, default: null },
     versions: [
       {
         _id: false,
@@ -176,6 +178,10 @@ const OtoVoiceAgentSchema = new Schema(
   },
   { collection: "otovoice_agents", timestamps: true }
 );
+
+// Public lookups: website widget key and BYO SIP user.
+OtoVoiceAgentSchema.index({ "widget.publicKey": 1 }, { sparse: true });
+OtoVoiceAgentSchema.index({ "sipUri.user": 1 }, { sparse: true });
 
 export const OtoVoiceAgent = models.OtoVoiceAgent || model("OtoVoiceAgent", OtoVoiceAgentSchema);
 export default OtoVoiceAgent;

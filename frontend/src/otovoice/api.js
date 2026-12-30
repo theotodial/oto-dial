@@ -505,3 +505,19 @@ export async function pushCallToCrm(callId) {
   const { data } = await axiosInstance.post(`${BASE}/calls/${callId}/crm-push`);
   return asObject(data);
 }
+
+// --- BYO SIP inbound address
+export async function getSip(agentId) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${agentId}/sip`);
+  return asObject(data);
+}
+
+export async function saveSip(agentId, payload) {
+  const { data } = await axiosInstance.put(`${BASE}/agents/${agentId}/sip`, payload);
+  return asObject(data);
+}
+
+export async function rotateSip(agentId) {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/sip/rotate`);
+  return asObject(data);
+}

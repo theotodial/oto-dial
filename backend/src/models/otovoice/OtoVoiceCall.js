@@ -17,6 +17,7 @@ const OtoVoiceCallSchema = new Schema(
       answeredAt: { type: Date },
       hangupCause: { type: String, default: "" },
       amdResult: { type: String, default: "" },
+      channel: { type: String, default: "" }, // "sip" for BYO SIP inbound
     },
     extracted: { type: Schema.Types.Mixed, default: null },
     // CRM push result: { provider: "hubspot", status: synced | failed, contactId, contactCreated, engagementId, error, at }

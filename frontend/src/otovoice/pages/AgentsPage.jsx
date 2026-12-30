@@ -9,6 +9,7 @@ import SelfLearningCard from '../components/SelfLearningCard';
 import AgentLiveCallSettings, { AgentVersionsCard } from '../components/AgentLiveCallSettings';
 import AbTestCard from '../components/AbTestCard';
 import WidgetCard from '../components/WidgetCard';
+import SipCard from '../components/SipCard';
 import CustomToolsEditor from '../components/CustomToolsEditor';
 import ClinicKnowledgeEditor from '../components/ClinicKnowledgeEditor';
 import {
@@ -1012,6 +1013,7 @@ export default function AgentsPage() {
                     {selectedId && <AgentVersionsCard agentId={selectedId} onRestored={() => window.location.reload()} />}
                     {selectedId && <AbTestCard agentId={selectedId} />}
                     {selectedId && <WidgetCard agentId={selectedId} />}
+                    {selectedId && <SipCard agentId={selectedId} />}
                   </div>
                 )}
 

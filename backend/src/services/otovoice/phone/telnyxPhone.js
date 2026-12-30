@@ -24,6 +24,7 @@ import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction 
 import { engineToolSchemas, executeCustomTool } from "../tools/customTools.js";
 import { getCallerMemory } from "../memory/contacts.js";
 import OtoVoiceNumber from "../../../models/otovoice/OtoVoiceNumber.js";
+import { sipUserFromTo, sipCaller, allowSipCall } from "./sipUri.js";
 import { pickVariant } from "../abtest/abtest.js";
 import { MAX_HANDOFFS_PER_CALL, handoffEngineConfig, handoffPromptLine, handoffToolSpec, publicHandoff, resolveHandoffTarget, takeoverNote } from "../handoff/handoff.js";
 
@@ -595,16 +596,38 @@ export async function answerInboundCall(p, deps = {}) {
   if (!cfg.enabled || !ccid || String(p.connection_id || "") !== cfg.connectionId) return;
   const Call = deps.OtoVoiceCall || OtoVoiceCall;
   const reject = (cause) => telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/reject", { cause }, { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
-  const to = toE164(p.to);
-  const from = toE164(p.from) || String(p.from || "").slice(0, 32);
-  const num = await (deps.PhoneNumber || PhoneNumber).findOne({ phoneNumber: to, status: "active", isActive: { $ne: false } }).lean();
-  if (!num) return reject("CALL_REJECTED");
-  const userId = String(num.userId);
-  const integration = await (deps.OtoVoiceIntegration || OtoVoiceIntegration).findOne({ userId }).lean();
-  const route = (integration?.numberRoutes || []).find((r) => r.phoneNumber === to && r.enabled !== false && r.agentId && ["inbound", "both"].includes(r.direction || "both"));
-  if (!route) return reject("CALL_REJECTED");
-  const draft = await (deps.OtoVoiceAgent || OtoVoiceAgent).findOne({ _id: route.agentId, userId }).lean();
-  if (!draft) return reject("CALL_REJECTED");
+  // BYO SIP: a SIP URI on our AI app's subdomain routes straight to the agent that owns it. Checked BEFORE toE164,
+  // because the random SIP user contains digits that could otherwise look like a phone number.
+  const sipUser = sipUserFromTo(p.to, deps.env);
+  let to, from, userId, integration, draft, transferFrom = "";
+  if (sipUser) {
+    draft = await (deps.OtoVoiceAgent || OtoVoiceAgent).findOne({ "sipUri.user": sipUser, "sipUri.enabled": true }).lean();
+    if (!draft || draft.active === false) return reject("CALL_REJECTED");
+    if (!allowSipCall(String(draft._id), draft.sipUri?.callsPerHour || 30)) return reject("USER_BUSY");
+    userId = String(draft.userId);
+    to = "sip:" + sipUser;
+    from = sipCaller(p.from, toE164);
+    integration = await (deps.OtoVoiceIntegration || OtoVoiceIntegration).findOne({ userId }).lean();
+    // Transfers from a SIP call need a real caller ID: use one of the owner's active numbers when there is one.
+    try {
+      const q = (deps.PhoneNumber || PhoneNumber).findOne({ userId: draft.userId, status: "active", isActive: { $ne: false } });
+      const own = await (q?.select ? q.select("phoneNumber").lean() : q?.lean ? q.lean() : q);
+      transferFrom = own?.phoneNumber || "";
+    } catch {
+      transferFrom = "";
+    }
+  } else {
+    to = toE164(p.to);
+    from = toE164(p.from) || String(p.from || "").slice(0, 32);
+    const num = await (deps.PhoneNumber || PhoneNumber).findOne({ phoneNumber: to, status: "active", isActive: { $ne: false } }).lean();
+    if (!num) return reject("CALL_REJECTED");
+    userId = String(num.userId);
+    integration = await (deps.OtoVoiceIntegration || OtoVoiceIntegration).findOne({ userId }).lean();
+    const route = (integration?.numberRoutes || []).find((r) => r.phoneNumber === to && r.enabled !== false && r.agentId && ["inbound", "both"].includes(r.direction || "both"));
+    if (!route) return reject("CALL_REJECTED");
+    draft = await (deps.OtoVoiceAgent || OtoVoiceAgent).findOne({ _id: route.agentId, userId }).lean();
+    if (!draft) return reject("CALL_REJECTED");
+  }
   const agent = liveAgent(draft, { ab: true, rng: deps.rng });
   const wallet = await (deps.OtoVoiceWallet || OtoVoiceWallet).findOne({ userId }).lean();
   const free = isTestModeEnabled(wallet);
@@ -619,7 +642,7 @@ export async function answerInboundCall(p, deps = {}) {
     userId, agentId: agent._id, agentName: agent.name, agentVersion: Number(agent.publishedVersion || 0), ...(agent.abVariant ? { abVariant: agent.abVariant } : {}),
     mode: "phone_inbound", direction: "inbound", status: "ringing",
     testCall: free, toNumber: to, fromNumber: from, callerPhone: from, startedAt: new Date(),
-    carrier: { provider: "telnyx", callControlId: ccid },
+    carrier: { provider: "telnyx", callControlId: ccid, ...(sipUser ? { channel: "sip" } : {}) },
   });
   const callId = String(call._id);
   const token = crypto.randomBytes(32).toString("hex");
@@ -631,7 +654,7 @@ export async function answerInboundCall(p, deps = {}) {
     return reject("USER_BUSY");
   }
   prune();
-  const s = { sessionCfg, callerNumber: from, token, reportToken, callId, userId, agent, ourNumber: to, integration: liveData.integration || null, free, createdAt: Date.now(), callControlId: ccid, reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false, inbound: true };
+  const s = { sessionCfg, callerNumber: from, token, reportToken, callId, userId, agent, ourNumber: to, integration: liveData.integration || null, free, createdAt: Date.now(), callControlId: ccid, reported: false, hungUp: false, answeredAt: 0, endedAt: 0, report: null, settled: false, inbound: true, ...(sipUser ? { sip: true, transferFrom } : {}) };
   sessions.set(token, s);
   byCallControl.set(ccid, token);
   const ans = await telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/answer", {
@@ -726,7 +749,7 @@ export async function startWarmTransfer(s, { target, reason = "", summary = "" }
   const dial = await telnyx("POST", "/calls", {
     connection_id: cfg.connectionId,
     to: target,
-    from: s.ourNumber,
+    from: s.sip ? s.transferFrom : s.ourNumber,
     timeout_secs: timeoutSecs,
     time_limit_secs: cfg.maxSeconds,
     answering_machine_detection: "detect",
@@ -959,7 +982,7 @@ export async function handlePhoneAction(req, res, deps = {}) {
     }
     res.json({ ok: true, to: target });
     await delay(2500);
-    const r = await telnyx("POST", "/calls/" + cc + "/actions/transfer", { to: target, from: s.ourNumber || undefined, timeout_secs: 30 }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
+    const r = await telnyx("POST", "/calls/" + cc + "/actions/transfer", { to: target, from: (s.sip ? s.transferFrom : s.ourNumber) || undefined, timeout_secs: 30 }, { apiKey, fetchImpl: deps.fetchImpl }).catch(() => ({ ok: false }));
     if (r.ok) s.forcedOutcome = "transferred";
     s.transfer = { mode: "cold", to: target, status: r.ok ? "transferred" : "failed", reason, summary, at: new Date() };
     await Call.findByIdAndUpdate(s.callId, { endReason: r.ok ? "transferred" : "transfer_failed", transfer: publicTransfer(s.transfer), ...(r.ok ? { outcome: "transferred" } : {}) }).catch(() => {});
