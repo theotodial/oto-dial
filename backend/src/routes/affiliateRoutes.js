@@ -173,6 +173,12 @@ router.post("/users/:userId/checkout-unlimited", async (req, res) => {
     }
 
     const affiliatePlan = await ensureAffiliateUnlimitedPlan();
+    if (!affiliatePlan) {
+      return res.status(410).json({
+        success: false,
+        error: "The Affiliate Unlimited plan has been retired. Referred users can choose Basic or Super on their Billing page."
+      });
+    }
 
     let customerId = targetUser.stripeCustomerId;
     if (!customerId) {

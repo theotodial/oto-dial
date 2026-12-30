@@ -1,898 +1,481 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSubscription } from '../context/SubscriptionContext';
 import API from '../api';
-import { fetchProjectedBalance } from '../services/projectedCreditService';
 import { trackSubscription } from '../utils/analytics';
 import { trackBeginCheckout } from '../utils/analyticsClient';
-import PlanFeatureBullet from '../components/PlanFeatureBullet';
-import {
-  getPlanFeatureBullets,
-  isCatalogUnlimitedPlan,
-  isTrialPlan,
-  isComingSoonPlan,
-  planMarketingDescription,
-} from '../utils/planDisplay';
-import {
-  ADDONS_TEMPORARILY_UNAVAILABLE,
-  getPlanAvailability,
-  isPlanPurchasable,
-  UNAVAILABLE_CTA,
-} from '../utils/catalogAvailability';
-import CatalogUnavailableNotice from '../components/CatalogUnavailableNotice';
-import CreditTimeline from '../components/CreditTimeline';
-import { findPlanByBillingQuery } from '../utils/billingPlanLink';
+import DialerUsageCard from '../components/billing/DialerUsageCard';
+import useDialerUsage from '../components/billing/useDialerUsage';
 
-const CheckIcon = () => (
-  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+/**
+ * OTO DIAL billing: Basic + Super with transparent fair-use terms, the two add-ons
+ * ($3.99/mo extra US number, $12/mo extra team user + line on Super), prepaid wallet
+ * top-ups, current plan/usage and manage billing. Old add-ons and "coming soon" plans are gone.
+ */
+
+const PLAN_COPY = {
+  basic: {
+    name: 'Basic',
+    price: 19.99,
+    tagline: 'For a solo caller who dials every day.',
+    features: [
+      '1 user · 1 active call at a time',
+      '1 US local number included',
+      'Unlimited US/Canada calling — fair use 1,500 min/mo',
+      '150 outbound calls/day · 1 call per second',
+      'SMS from your wallet at $0.02/segment',
+      'Over the fair-use cap: $0.015/min from your wallet',
+    ],
+  },
+  super: {
+    name: 'Super',
+    price: 29.99,
+    tagline: 'For two callers sharing numbers, wallet and caps.',
+    features: [
+      '2 users · 2 active calls at a time',
+      '1 US local number included',
+      'Unlimited US/Canada calling — fair use 2,500 min/mo',
+      '300 outbound calls/day · 1 call per second per user',
+      '250 SMS segments/mo included, then $0.02/segment',
+      'Over the fair-use cap: $0.015/min from your wallet',
+      'Add team seats: $12/mo each',
+    ],
+  },
+};
+
+const TOPUPS = [10, 25, 50, 100];
+const usd = (n) => `$${Number(n || 0).toFixed(2)}`;
+
+const Check = () => (
+  <svg className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
   </svg>
 );
 
-function Billing() {
+function Section({ id, kicker, title, children, action }) {
+  return (
+    <section id={id} className="scroll-mt-20 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          {kicker && <p className="text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">{kicker}</p>}
+          <h2 className="mt-1 text-lg font-semibold text-gray-900 sm:text-xl dark:text-white">{title}</h2>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function resolvePlanKey(plan) {
+  const k = String(plan?.planKey || plan?.type || plan?.name || '').toLowerCase();
+  if (k.startsWith('super')) return 'super';
+  if (k.startsWith('basic')) return 'basic';
+  return null;
+}
+
+export default function Billing() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [balance, setBalance] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [processing, setProcessing] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user, isAuthenticated } = useAuth();
+  const { subscription, refreshSubscription } = useSubscription();
+  const { usage, refresh: refreshUsage } = useDialerUsage({ pollMs: isAuthenticated ? 30000 : 0 });
+  const [plans, setPlans] = useState([]);
+  const [extras, setExtras] = useState(null);
+  const [wallet, setWallet] = useState(null);
+  const [ledger, setLedger] = useState([]);
+  const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [plans, setPlans] = useState([]);
-  const [planCategory, setPlanCategory] = useState('bundle');
-  const [addonPlans, setAddonPlans] = useState([]);
-  const [buyingAddonId, setBuyingAddonId] = useState(null);
-  const [showPaymentIssueCta, setShowPaymentIssueCta] = useState(false);
-  const [projectedAvailableCredits, setProjectedAvailableCredits] = useState(null);
+  const mounted = useRef(true);
 
-  const isMountedRef = useRef(true);
-  const appliedPlanFromUrlRef = useRef(null);
-  const [searchParams] = useSearchParams();
-  const requestedPlanQuery = searchParams.get('plan');
-  const successParam = searchParams.get('success');
-  const { user, isAuthenticated } = useAuth();
-  const { subscription, usage, refreshSubscription } = useSubscription();
-  const refreshSubscriptionRef = useRef(refreshSubscription);
-  refreshSubscriptionRef.current = refreshSubscription;
-  const userIdRef = useRef(user?.id);
-  userIdRef.current = user?.id;
+  useEffect(() => () => { mounted.current = false; }, []);
 
-  const isCampaignPlan = (plan) => {
-    if (!plan) return false;
-    const normalizedType = String(plan.type || '').toLowerCase();
-    return Boolean(plan.smsCampaignPlan) || normalizedType === 'campaign' || normalizedType === 'sms_campaign';
-  };
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    fetchBalance();
-    fetchPlans();
-    fetchAddonPlans();
-  }, []);
-
-  useEffect(() => {
-    if (!successParam) return;
-
-    let cancelled = false;
-    let pollTimeoutId = null;
-    const isAddonCheckout = successParam === 'addon';
-    const maxAttempts = 15;
-    let attempts = 0;
-
-    setSuccess(
-      isAddonCheckout
-        ? 'Payment confirmed. Applying your add-on now...'
-        : 'Payment confirmed. Activating your subscription now...'
-    );
-
-    const pollSubscriptionStatus = async () => {
-      if (cancelled || !isMountedRef.current) return;
-      attempts += 1;
-
-      const subData = await refreshSubscriptionRef.current();
-      if (cancelled || !isMountedRef.current) return;
-
-      const hasActivePlan = Boolean(subData?.active);
-
-      if (hasActivePlan) {
-        setSuccess(
-          isAddonCheckout
-            ? 'Add-on purchase successful. Your account is updated.'
-            : 'Subscription activated successfully.'
-        );
-
-        if (!isAddonCheckout && userIdRef.current && subData?._id) {
-          try {
-            await trackSubscription(userIdRef.current, subData._id, {
-              transactionId: String(subData._id),
-              value: Number(subData?.price || subData?.plan?.price || 0),
-              currency: 'usd',
-              planId: subData?.planId || subData?.plan?._id,
-              planName: subData?.planName || subData?.plan?.name,
-            });
-          } catch (err) {
-            console.warn('Could not track subscription:', err);
-          }
-        }
-        return;
-      }
-
-      if (attempts < maxAttempts) {
-        pollTimeoutId = setTimeout(pollSubscriptionStatus, 2000);
-        return;
-      }
-
-      if (!isAddonCheckout) {
-        setError('Payment succeeded, but account activation is still processing. Please refresh in a few seconds.');
-        setShowPaymentIssueCta(true);
-      }
-    };
-
-    pollTimeoutId = setTimeout(pollSubscriptionStatus, 1500);
-
-    return () => {
-      cancelled = true;
-      if (pollTimeoutId) clearTimeout(pollTimeoutId);
-    };
-  }, [successParam]);
-
-  const fetchPlans = async () => {
-    if (!isMountedRef.current) return;
-    
+  const loadWallet = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
-      const response = await API.get('/api/subscription/plans');
-      if (!isMountedRef.current) return;
-
-      // If API is unavailable or unauthenticated, fall back to local plans
-      if (response.error || !response.data?.success || !Array.isArray(response.data?.plans)) {
-        throw new Error(response.error || 'Failed to load plans');
-      }
-
-      if (response.data?.success && response.data?.plans) {
-        // Transform plans for display
-        let transformedPlans = response.data.plans
-          .filter((plan) => !isTrialPlan(plan))
-          .map((plan) => {
-            const priceString = Number(plan.price || 0).toFixed(2);
-            const isUnlimited = isCatalogUnlimitedPlan(plan);
-
-            const comingSoon = isComingSoonPlan(plan);
-            const availability = getPlanAvailability(plan);
-            return {
-              _id: plan._id,
-              name: plan.name,
-              type: plan.type || null,
-              smsCampaignPlan: Boolean(plan.smsCampaignPlan),
-              price: priceString,
-              description: planMarketingDescription(plan),
-              features: getPlanFeatureBullets(plan),
-              popular: isUnlimited && !comingSoon,
-              comingSoon,
-              temporarilyUnavailable: availability.temporarilyUnavailable,
-              available: availability.available,
-            };
-          });
-
-        // Hide legacy high-priced plans (e.g. $119.99) from the selector
-        transformedPlans = transformedPlans.filter((p) => p.price !== "119.99");
-
-        // Sort so the unlimited plan is shown first when present
-        transformedPlans.sort((a, b) => {
-          if (a.popular && !b.popular) return -1;
-          if (!a.popular && b.popular) return 1;
-          return parseFloat(a.price) - parseFloat(b.price);
-        });
-
-        setPlans(transformedPlans);
-      }
-    } catch (err) {
-      console.error('Failed to fetch plans:', err);
-      // Fallback to default plans if API fails or user is not authenticated
-      setPlans([
-        {
-          _id: 'fallback-unlimited',
-          name: 'Unlimited Call',
-          type: 'bundle',
-          price: '39.99',
-          description: 'Unlimited outbound calling for power users',
-          features: getPlanFeatureBullets({
-            name: 'Unlimited Call',
-            type: 'unlimited',
-            displayUnlimited: true,
-            limits: {},
-          }),
-          popular: false,
-          comingSoon: true,
-          available: false,
-        },
-        {
-          _id: 'fallback-basic',
-          name: 'Basic Plan',
-          type: 'bundle',
-          price: '19.99',
-          description: 'Perfect for individuals and small teams',
-          features: getPlanFeatureBullets({
-            name: 'Basic Plan',
-            limits: { creditsTotal: 1500, minutesTotal: 1500, smsTotal: 100 },
-          }),
-          popular: false,
-          available: true,
-        },
-        {
-          _id: 'fallback-super',
-          name: 'Super Plan',
-          type: 'bundle',
-          price: '29.99',
-          description: 'For growing businesses and power users',
-          features: getPlanFeatureBullets({
-            name: 'Super Plan',
-            limits: { creditsTotal: 2500, minutesTotal: 2500, smsTotal: 200 },
-          }),
-          popular: false,
-          available: true,
-        },
-      ]);
-    }
-  };
-
-  const fetchAddonPlans = async () => {
-    if (!isMountedRef.current) return;
-
-    try {
-      const response = await API.get('/api/subscription/addons');
-
-      if (!isMountedRef.current) return;
-
-      if (response.error || !response.data?.success || !Array.isArray(response.data?.addons)) {
-        setAddonPlans([]);
-        return;
-      }
-
-      const transformed = response.data.addons.map((addon) => ({
-        _id: addon._id,
-        name: addon.name,
-        type: addon.type,
-        price: Number(addon.price).toFixed(2),
-        quantity: addon.quantity,
-        temporarilyUnavailable: Boolean(addon.temporarilyUnavailable ?? ADDONS_TEMPORARILY_UNAVAILABLE),
-      }));
-      setAddonPlans(transformed);
-    } catch (err) {
-      console.error('Failed to fetch add-ons:', err);
-      setAddonPlans([]);
-    }
-  };
-
-  const fetchBalance = async () => {
-    if (!isMountedRef.current) return;
-    
-    setError('');
-    try {
-      const response = await API.get('/api/wallet');
-      
-      if (!isMountedRef.current) return;
-      
-      if (response.error) {
-        setBalance(0);
-      } else {
-        const nextBalance = Number(response.data?.balance ?? 0);
-        setBalance(Number.isFinite(nextBalance) ? nextBalance : 0);
+      const res = await API.get('/api/dialer-plan/wallet');
+      if (res?.data?.success && mounted.current) {
+        setWallet(res.data.wallet);
+        setLedger(res.data.ledger || []);
       }
     } catch {
-      if (!isMountedRef.current) return;
-      setBalance(0);
-    }
-    
-    if (isMountedRef.current) {
-      setLoading(false);
-    }
-  };
-
-  const refreshProjectedCredits = useCallback(async () => {
-    if (!isMountedRef.current || !isAuthenticated) return;
-    try {
-      const res = await fetchProjectedBalance();
-      if (!isMountedRef.current) return;
-      if (res.ok && Number.isFinite(Number(res.data?.projectedAvailableCredits))) {
-        setProjectedAvailableCredits(Number(res.data.projectedAvailableCredits));
-      } else {
-        setProjectedAvailableCredits(null);
-      }
-    } catch {
-      if (isMountedRef.current) setProjectedAvailableCredits(null);
+      /* ignore */
     }
   }, [isAuthenticated]);
 
   useEffect(() => {
-    if (!requestedPlanQuery || !Array.isArray(plans) || plans.length === 0) return;
-    if (appliedPlanFromUrlRef.current === requestedPlanQuery) return;
+    (async () => {
+      try {
+        const res = await API.get('/api/subscription/plans');
+        if (res?.data?.success && mounted.current) {
+          setPlans((res.data.plans || []).filter((p) => resolvePlanKey(p)));
+          setExtras(res.data.extras || null);
+        }
+      } catch {
+        /* plans fall back to static copy */
+      }
+    })();
+    loadWallet();
+  }, [loadWallet]);
 
-    const match = findPlanByBillingQuery(plans, requestedPlanQuery);
-    if (!match?._id) return;
+  // Return from a plan checkout: poll until the subscription is active.
+  const successParam = searchParams.get('success');
+  useEffect(() => {
+    if (!successParam) return undefined;
+    let cancelled = false;
+    let attempts = 0;
+    let t = null;
+    setSuccess('Payment confirmed. Activating your plan now...');
+    const poll = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      const sub = await refreshSubscription?.();
+      if (cancelled) return;
+      if (sub?.active) {
+        setSuccess('Your plan is active. Welcome aboard!');
+        refreshUsage();
+        if (user?.id && sub?._id) {
+          trackSubscription(user.id, sub._id, {
+            transactionId: String(sub._id),
+            value: Number(sub?.price || sub?.plan?.price || 0),
+            currency: 'usd',
+            planId: sub?.planId || sub?.plan?._id,
+            planName: sub?.planName || sub?.plan?.name,
+          }).catch(() => {});
+        }
+        return;
+      }
+      if (attempts < 15) t = setTimeout(poll, 2000);
+      else setError('Payment succeeded, but activation is still processing. Please refresh in a few seconds or contact support.');
+    };
+    t = setTimeout(poll, 1500);
+    return () => {
+      cancelled = true;
+      if (t) clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [successParam]);
 
-    appliedPlanFromUrlRef.current = requestedPlanQuery;
-    setPlanCategory(isCampaignPlan(match) ? 'campaign' : 'bundle');
-    setSelectedPlan(String(match._id));
-  }, [requestedPlanQuery, plans]);
+  // Return from a wallet top-up checkout: confirm the session (idempotent on the server).
+  const topupParam = searchParams.get('wallet_topup');
+  const sessionId = searchParams.get('session_id');
+  useEffect(() => {
+    if (topupParam === 'cancel') {
+      setError('Top-up cancelled. Your card was not charged.');
+      return;
+    }
+    if (topupParam !== 'success' || !sessionId || !isAuthenticated) return;
+    let cancelled = false;
+    (async () => {
+      setSuccess('Payment received. Adding funds to your wallet...');
+      for (let i = 0; i < 6 && !cancelled; i += 1) {
+        try {
+          const res = await API.post('/api/dialer-plan/wallet/topup-confirm', { sessionId });
+          if (res?.data?.success) {
+            setSuccess(`Added ${usd(res.data.amountUsd)} to your wallet.`);
+            loadWallet();
+            refreshUsage();
+            const next = new URLSearchParams(searchParams);
+            next.delete('wallet_topup');
+            next.delete('session_id');
+            setSearchParams(next, { replace: true });
+            return;
+          }
+        } catch {
+          /* retry */
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      if (!cancelled) setSuccess('Payment received. Your wallet will update within a few minutes.');
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topupParam, sessionId, isAuthenticated]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      setProjectedAvailableCredits(null);
-      return;
+    if (location.hash === '#wallet') {
+      setTimeout(() => document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
     }
-    refreshProjectedCredits();
-    const id = setInterval(refreshProjectedCredits, 15000);
-    return () => clearInterval(id);
-  }, [isAuthenticated, subscription?.active, subscription?._id, refreshProjectedCredits]);
+  }, [location.hash]);
 
-  /**
-   * 🔴 ONLY LOGIC CHANGE IS HERE
-   * UI IS 100% UNTOUCHED
-   */
-  const handleSelectPlan = async (plan) => {
-    // Require authentication before starting checkout.
-    // If user is not logged in, send them to login and then back to billing.
-    if (!isAuthenticated) {
-      navigate('/login', {
-        state: {
-          from: {
-            pathname: '/billing',
-            search: location.search || '',
-          },
-        },
-      });
-      return;
-    }
-    // Skip if plan is not available for purchase
-    if (!isPlanPurchasable(plan)) {
-      return;
-    }
-
-    if (!isMountedRef.current) return;
-
-    // Use MongoDB planId (_id) instead of plan.id
-    const planId = plan._id || plan.id;
-    
-    if (!planId) {
-      setError('Invalid plan selected. Please try again.');
-      return;
-    }
-
-    setSelectedPlan(planId);
-    setProcessing(true);
-    setError('');
-    setSuccess('');
-
-    try {
-      trackBeginCheckout({
-        planId,
-        planName: plan.name,
-        value: Number(plan.price || 0),
-        currency: 'usd'
-      });
-
-      const response = await API.post('/api/stripe/checkout', {
-        planId: planId // Send MongoDB planId
-      });
-
-      if (!isMountedRef.current) return;
-
-      if (response.error) {
-        setError(response.error);
-        setProcessing(false);
-        setSelectedPlan(null);
-      } else if (response.data?.url) {
-        window.location.href = response.data.url; // Stripe redirect
-      } else {
-        setError('Unable to start checkout.');
-        setProcessing(false);
-        setSelectedPlan(null);
-      }
-    } catch (err) {
-      if (!isMountedRef.current) return;
-      const errorMsg = err?.response?.data?.error || err?.message || 'Failed to start checkout. Please try again.';
-      setError(errorMsg);
-      setProcessing(false);
-      setSelectedPlan(null);
-    }
+  const requireLogin = () => {
+    navigate('/login', { state: { from: { pathname: '/billing', search: location.search || '' } } });
   };
 
-  const handleBuyAddon = async (addon) => {
-    if (!addon || !addon._id) return;
-    if (addon.temporarilyUnavailable || ADDONS_TEMPORARILY_UNAVAILABLE) {
-      setError('Add-ons are not available at the moment. Please contact support.');
-      return;
-    }
-    if (!isAuthenticated) {
-      navigate('/login', {
-        state: {
-          from: {
-            pathname: '/billing',
-            search: location.search || '',
-          },
-        },
-      });
-      return;
-    }
-    const hasActive = Boolean(subscription?.active);
-    if (!hasActive) {
-      setError('You need an active subscription before purchasing add-ons.');
-      return;
-    }
+  const hasActivePlan = Boolean(subscription?.active);
+  const currentKey = usage?.fairUse ? usage.planKey : hasActivePlan ? resolvePlanKey({ name: subscription?.planName }) : null;
+  const isMember = Boolean(usage?.viewer?.teamMember);
 
-    if (!isMountedRef.current) return;
-
-    setBuyingAddonId(addon._id);
+  const choosePlan = async (key) => {
+    if (!isAuthenticated) return requireLogin();
+    const plan = plans.find((p) => resolvePlanKey(p) === key);
+    if (!plan?._id) {
+      setError('Plans are loading. Please try again in a moment.');
+      return;
+    }
+    setBusy(`plan:${key}`);
     setError('');
     setSuccess('');
-
     try {
-      const response = await API.post('/api/stripe/checkout/addon', {
-        addonId: addon._id,
-      });
-
-      if (!isMountedRef.current) return;
-
-      if (response.error) {
-        setError(response.error);
-        setBuyingAddonId(null);
-      } else if (response.data?.url) {
-        window.location.href = response.data.url;
-      } else {
-        setError('Unable to start add-on checkout.');
-        setBuyingAddonId(null);
+      trackBeginCheckout({ planId: plan._id, planName: plan.name, value: Number(plan.price || 0), currency: 'usd' });
+      const res = await API.post('/api/stripe/checkout', { planId: plan._id });
+      if (res?.data?.url) {
+        window.location.href = res.data.url;
+        return;
       }
+      setError(res?.error || 'Unable to start checkout.');
     } catch (err) {
-      if (!isMountedRef.current) return;
-      const errorMsg =
-        err?.response?.data?.error ||
-        err?.message ||
-        'Failed to start add-on checkout. Please try again.';
-      setError(errorMsg);
-      setBuyingAddonId(null);
+      setError(err?.response?.data?.error || 'Failed to start checkout. Please try again.');
     }
+    setBusy('');
   };
 
-  if (loading) {
-    return (
-      <div className="h-full flex items-center justify-center bg-gray-50 dark:bg-slate-900">
-        <div className="text-center">
-          <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-500 dark:text-gray-400">Loading billing...</p>
-        </div>
-      </div>
-    );
-  }
+  const topUp = async (amountUsd) => {
+    if (!isAuthenticated) return requireLogin();
+    setBusy(`topup:${amountUsd}`);
+    setError('');
+    try {
+      const res = await API.post('/api/dialer-plan/wallet/topup-session', { amountUsd });
+      if (res?.data?.url) {
+        window.location.href = res.data.url;
+        return;
+      }
+      setError(res?.error || res?.data?.error || 'Could not start checkout.');
+    } catch (err) {
+      setError(err?.response?.data?.error || 'Could not start checkout. Please try again.');
+    }
+    setBusy('');
+  };
 
-  const effectivePlans = (plans || []).filter((plan) =>
-    planCategory === 'campaign' ? isCampaignPlan(plan) : !isCampaignPlan(plan)
-  );
-  const defaultSelectedId =
-    selectedPlan ||
-    effectivePlans.find((p) => isPlanPurchasable(p))?._id ||
-    effectivePlans[0]?._id ||
-    null;
-  const activePlan =
-    effectivePlans.find((p) => p._id === defaultSelectedId) || effectivePlans[0] || null;
-  const activePlanPurchasable = isPlanPurchasable(activePlan);
+  const manageBilling = async () => {
+    setBusy('portal');
+    setError('');
+    try {
+      const res = await API.post('/api/dialer-plan/portal-session', {});
+      if (res?.data?.url) {
+        window.location.href = res.data.url;
+        return;
+      }
+      setError(res?.data?.error || res?.error || 'Billing portal is unavailable. Open Subscription details instead.');
+    } catch (err) {
+      setError(err?.response?.data?.error || 'Billing portal is unavailable right now.');
+    }
+    setBusy('');
+  };
 
-  const hasActiveSubscription = Boolean(subscription?.active);
+  const seatAvailable = extras?.extraSeat?.available !== false;
+  const renews = usage?.periodEnd ? new Date(usage.periodEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
 
   return (
-    <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-6 pb-8">
-        {/* Mobile header with inlined back button (merged into Billing DOM) */}
-        <div className="mb-4 flex items-center gap-2 lg:hidden">
+    <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-950">
+      <div className="mx-auto max-w-6xl space-y-6 px-4 pb-12 pt-6 sm:px-6 lg:px-8">
+        <header className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 text-gray-700 dark:text-gray-300 shadow-sm hover:bg-gray-50 dark:hover:bg-slate-700"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-700 shadow-sm hover:bg-gray-50 lg:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-gray-300"
             aria-label="Go back"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
           </button>
-          <div className="flex-1 min-w-0">
-            <p className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              Billing
-            </p>
-            <h1 className="text-base font-semibold text-gray-900 dark:text-white truncate">
-              Select your subscription
-            </h1>
-            {subscription && isAuthenticated && (() => {
-              const legacyAll = Boolean(
-                subscription.isUnlimited || subscription.displayUnlimited
-              );
-              const uMin =
-                subscription.unlimitedMinutesDisplay ?? legacyAll;
-              if (uMin || projectedAvailableCredits == null) return null;
-              return (
-                <p
-                  className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300"
-                  title="Includes active call reservations and realtime usage."
-                >
-                  Available credits:{' '}
-                  <span className="font-semibold">{Math.round(projectedAvailableCredits)}</span>
-                </p>
-              );
-            })()}
-          </div>
-        </div>
-
-        {/* Header - Desktop / larger screens */}
-        <div className="hidden lg:flex flex-col gap-3 mb-6">
           <div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 dark:text-white">
-              Select your subscription
-            </h1>
-            <p className="mt-2 text-sm sm:text-base text-gray-600 dark:text-gray-400 max-w-2xl">
-              Choose the plan that fits your team's calling volume. Your card is charged monthly and
-              managed securely by Stripe.
-            </p>
+            <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl dark:text-white">Billing</h1>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Two simple plans. Transparent fair use. No hidden fees.</p>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            {subscription && (
-              (() => {
-                const legacyAll = Boolean(
-                  subscription.isUnlimited || subscription.displayUnlimited
-                );
-                const uMin =
-                  subscription.unlimitedMinutesDisplay ?? legacyAll;
-                const creditPart = uMin
-                  ? "∞ Telecom Credits"
-                  : `${Math.round(Number(usage?.creditsRemaining ?? subscription?.creditsRemaining ?? 0)).toLocaleString()} Telecom Credits`;
-                return (
-              <div className="text-xs sm:text-sm text-gray-600 dark:text-gray-400">
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  Current plan: {subscription.planName}
-                </span>
-                <span className="block mt-0.5">
-                        {`${creditPart} remaining`}
-                </span>
-                {!uMin && projectedAvailableCredits != null && (
-                  <span
-                    className="block mt-1 text-emerald-700/90 dark:text-emerald-300/90"
-                    title="Includes active call reservations and realtime usage."
-                  >
-                    Available credits (realtime):{' '}
-                    <span className="font-semibold">{Math.round(projectedAvailableCredits)}</span>
-                  </span>
-                )}
-              </div>
-                );
-              })()
-            )}
-          </div>
-        </div>
+        </header>
 
-        {error && (
-          <div className="mb-4 max-w-3xl mx-auto px-4 py-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 rounded-xl text-sm">
-            {error}
-          </div>
-        )}
+        {success && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200">{success}</div>}
+        {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-200">{error}</div>}
 
-        {success && (
-          <div className="mb-4 max-w-3xl mx-auto px-4 py-3 bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 rounded-xl text-sm flex items-center">
-            <CheckIcon />
-            <span className="ml-2">{success}</span>
-          </div>
-        )}
-
-        {subscription?.active && isAuthenticated && (
-          <div className="mb-6 max-w-3xl mx-auto">
-            <CreditTimeline />
-          </div>
-        )}
-
-        {showPaymentIssueCta && !subscription?.active && (
-          <div className="mb-4 max-w-3xl mx-auto px-4 py-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-xl">
-            <p className="text-amber-800 dark:text-amber-200 font-medium mb-2">
-              Payment completed but subscription not active?
-            </p>
-            <p className="text-sm text-amber-700 dark:text-amber-300 mb-3">
-              If you were just charged but don&apos;t see your plan below, we can fix it. Contact
-              support and we&apos;ll activate your subscription.
-            </p>
-            <a
-              href="/support?subject=Subscription%20not%20activated"
-              className="inline-flex items-center px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-sm"
-            >
-              Report Subscription Issue
-            </a>
-          </div>
-        )}
-
-        {/* New billing layout */}
-        <div className="space-y-8">
-          {/* Plan selector (dropdown) */}
-          <section className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-4 sm:p-6 lg:p-7 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-              <div>
-                <h2 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">
-                  Choose your plan
-                </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Pick a plan category first, then choose a plan.
-                </p>
-              </div>
-              {activePlan && (
-                <div className="inline-flex items-center px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-200 text-xs sm:text-sm">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2" />
-                  Selected: {activePlan.name}
+        {usage?.fairUse && (
+          <Section
+            kicker="Current plan"
+            title={`${usage.planName} · ${usd(usage.price)}/mo`}
+            action={
+              !isMember && (
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => navigate('/subscription-details')} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-gray-200 dark:hover:bg-slate-800">
+                    Subscription details
+                  </button>
+                  <button type="button" onClick={manageBilling} disabled={busy === 'portal'} className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60 dark:bg-white dark:text-gray-900">
+                    {busy === 'portal' ? 'Opening…' : 'Manage billing'}
+                  </button>
                 </div>
-              )}
-            </div>
+              )
+            }
+          >
+            <p className="-mt-2 mb-4 text-sm text-gray-500 dark:text-gray-400">
+              {usage.limits?.maxUsers} user{usage.limits?.maxUsers === 1 ? '' : 's'} · {usage.limits?.maxConcurrentCalls} active call{usage.limits?.maxConcurrentCalls === 1 ? '' : 's'}
+              {usage.limits?.extraUserSeats > 0 ? ` (incl. ${usage.limits.extraUserSeats} extra seat${usage.limits.extraUserSeats === 1 ? '' : 's'})` : ''}
+              {renews ? ` · current period ends ${renews}` : ''}
+            </p>
+            <DialerUsageCard usage={usage} onTopUp={() => document.getElementById('wallet')?.scrollIntoView({ behavior: 'smooth' })} />
+          </Section>
+        )}
 
-            <div className="mb-5 inline-flex rounded-xl p-1 bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setPlanCategory('campaign')}
-                className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
-                  planCategory === 'campaign'
-                    ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-slate-700/60'
-                }`}
-              >
-                SMS Campaign Plans
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlanCategory('bundle')}
-                className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
-                  planCategory === 'bundle'
-                    ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/70 dark:hover:bg-slate-700/60'
-                }`}
-              >
-                Call + SMS Plans
-              </button>
-            </div>
-
-            {/* Dropdown selector + active plan summary */}
-            <div className="grid gap-6 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.7fr)] items-start">
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 tracking-wide mb-2">
-                    Plan
-                  </label>
-                  <div className="relative">
-                    <select
-                      className="w-full rounded-xl bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 text-gray-900 dark:text-slate-50 text-sm py-3 pl-3 pr-9 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 appearance-none"
-                      value={defaultSelectedId || ''}
-                      onChange={(e) => setSelectedPlan(e.target.value)}
-                    >
-                      {effectivePlans.map((plan) => (
-                        <option key={plan._id} value={plan._id}>
-                          {plan.name} — ${plan.price}/month
-                          {plan.temporarilyUnavailable ? ' (unavailable)' : plan.comingSoon ? ' (coming soon)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-gray-400 dark:text-slate-400">
-                      ▾
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => activePlan && handleSelectPlan(activePlan)}
-                  disabled={!activePlan || processing || !activePlanPurchasable}
-                  className="w-full inline-flex justify-center items-center px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-md transition-colors"
+        <section aria-labelledby="plans-title">
+          <div className="mb-3">
+            <h2 id="plans-title" className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-white">Plans</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Billed monthly. Cancel anytime.</p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {['basic', 'super'].map((key) => {
+              const p = PLAN_COPY[key];
+              const isCurrent = currentKey === key;
+              const featured = key === 'super';
+              return (
+                <div
+                  key={key}
+                  className={`relative flex flex-col rounded-2xl border bg-white p-6 shadow-sm dark:bg-slate-900 ${featured ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-gray-200 dark:border-slate-800'}`}
                 >
-                  {activePlan?.comingSoon
-                    ? 'Coming Soon'
-                    : activePlan?.temporarilyUnavailable
-                    ? UNAVAILABLE_CTA
-                    : processing
-                    ? 'Processing…'
-                    : 'Continue to secure checkout'}
-                </button>
-                {activePlan?.temporarilyUnavailable && <CatalogUnavailableNotice className="mt-3" />}
-              </div>
-
-              {activePlan && (
-                <div className="rounded-2xl border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900/60 p-4 sm:p-5">
-                  <div className="flex items-center justify-between gap-3 mb-2">
-                    <div>
-                      <p className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-                        {activePlan.name}
-                        {activePlan.popular && !activePlan.comingSoon && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-200">
-                            Unlimited calling
-                          </span>
-                        )}
-                        {activePlan.comingSoon && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-200">
-                            Coming Soon
-                          </span>
-                        )}
-                        {activePlan.temporarilyUnavailable && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-200">
-                            Not available at the moment
-                          </span>
-                        )}
-                      </p>
-                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
-                        {activePlan.description}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xl font-bold text-gray-900 dark:text-white">
-                        ${activePlan.price}
-                        <span className="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">
-                          /month
-                        </span>
-                      </div>
-                    </div>
+                  {featured && <span className="absolute -top-3 left-6 rounded-full bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">Most popular</span>}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xl font-semibold text-gray-900 dark:text-white">{p.name}</h3>
+                    {isCurrent && <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Current plan</span>}
                   </div>
-                  <ul className="mt-3 space-y-1.5 text-xs text-gray-700 dark:text-gray-300">
-                    {(activePlan.features || []).map((feature, idx) => (
-                      <PlanFeatureBullet key={idx} feature={feature} variant="billing" />
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{p.tagline}</p>
+                  <p className="mt-4">
+                    <span className="text-4xl font-bold tracking-tight text-gray-900 dark:text-white">{usd(p.price)}</span>
+                    <span className="text-sm text-gray-500 dark:text-gray-400">/mo</span>
+                  </p>
+                  <ul className="mt-5 flex-1 space-y-2.5">
+                    {p.features.map((f) => (
+                      <li key={f} className="flex gap-2 text-sm text-gray-700 dark:text-gray-300"><Check />{f}</li>
                     ))}
                   </ul>
+                  <div className="mt-6">
+                    {isCurrent ? (
+                      <div className="w-full rounded-xl border border-gray-200 py-3 text-center text-sm font-semibold text-gray-500 dark:border-slate-700 dark:text-gray-400">Your current plan</div>
+                    ) : hasActivePlan ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/support?subject=plan_change_${key}`)}
+                        className={`w-full rounded-xl py-3 text-sm font-semibold ${featured ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'border border-gray-300 text-gray-800 hover:bg-gray-50 dark:border-slate-600 dark:text-gray-100 dark:hover:bg-slate-800'}`}
+                      >
+                        {key === 'super' ? 'Upgrade to Super ($29.99/mo)' : 'Switch to Basic'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => choosePlan(key)}
+                        disabled={Boolean(busy)}
+                        className={`w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-60 ${featured ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-gray-900 text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900'}`}
+                      >
+                        {busy === `plan:${key}` ? 'Redirecting…' : `Choose ${p.name}`}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          </section>
+              );
+            })}
+          </div>
+        </section>
 
-          {/* Summary + add-ons */}
-          <section className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1.2fr)] items-start">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
-                Billing details
-              </h3>
-              {activePlan ? (
-                <div className="space-y-3 text-sm text-gray-700 dark:text-gray-300">
-                  <div className="flex items-center justify-between">
-                    <span>Plan</span>
-                    <span className="font-medium">{activePlan.name}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Price</span>
-                    <span className="font-medium">${activePlan.price}/month</span>
-                  </div>
-                  <div className="pt-2 border-t border-gray-200 dark:border-slate-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      By continuing, you authorize OTO Dial to charge this card every month until you
-                      cancel. You can cancel anytime from your billing settings. Card data is handled
-                      securely by Stripe.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  Choose a plan above to see billing details.
-                </p>
-              )}
+        <Section kicker="Add-ons" title="Grow when you need to">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="flex flex-col rounded-2xl border border-gray-200 p-5 dark:border-slate-700">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="font-semibold text-gray-900 dark:text-white">Extra US local number</h3>
+                <p className="text-sm font-semibold text-gray-900 dark:text-white">$3.99<span className="font-normal text-gray-500">/mo each</span></p>
+              </div>
+              <p className="mt-2 flex-1 text-sm text-gray-600 dark:text-gray-400">
+                Every plan includes 1 US local number. Additional numbers are billed monthly from your prepaid wallet.
+              </p>
               <button
                 type="button"
-                onClick={() => activePlan && handleSelectPlan(activePlan)}
-                disabled={!activePlan || processing || !activePlanPurchasable}
-                className="mt-5 w-full inline-flex justify-center items-center px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-md transition-colors"
+                onClick={() => (isAuthenticated ? navigate('/buy-number') : requireLogin())}
+                disabled={isMember}
+                className="mt-4 w-full rounded-xl border border-gray-300 py-2.5 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-slate-600 dark:text-gray-100 dark:hover:bg-slate-800"
               >
-                {activePlan?.comingSoon
-                  ? 'Coming Soon'
-                  : activePlan?.temporarilyUnavailable
-                  ? UNAVAILABLE_CTA
-                  : processing
-                  ? 'Processing…'
-                  : 'Continue to secure checkout'}
+                Add a number
               </button>
-              {activePlan?.temporarilyUnavailable && <CatalogUnavailableNotice className="mt-3" />}
             </div>
-
-            <div className="space-y-4">
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">
-                  Why teams choose OTO Dial
-                </h3>
-                <ul className="space-y-3 text-sm text-gray-700 dark:text-gray-300">
-                  <li className="flex gap-3">
-                    <span className="mt-1 h-5 w-5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-300 flex items-center justify-center text-xs font-bold">
-                      ✓
-                    </span>
-                    <span>
-                      <span className="font-medium">Predictable monthly pricing.</span> Telecom credits keep billing transparent for calls and SMS.
-                    </span>
-                  </li>
-                  <li className="flex gap-3">
-                    <span className="mt-1 h-5 w-5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 flex items-center justify-center text-xs font-bold">
-                      ✓
-                    </span>
-                    <span>
-                      <span className="font-medium">No lock-in.</span> Cancel anytime; your access
-                      remains active until the end of the billing period.
-                    </span>
-                  </li>
-                  <li className="flex gap-3">
-                    <span className="mt-1 h-5 w-5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-600 dark:text-sky-300 flex items-center justify-center text-xs font-bold">
-                      ✓
-                    </span>
-                    <span>
-                      <span className="font-medium">Bank‑grade security.</span> Card details are
-                      encrypted and handled by Stripe only.
-                    </span>
-                  </li>
-                </ul>
+            <div className="flex flex-col rounded-2xl border border-gray-200 p-5 dark:border-slate-700">
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="font-semibold text-gray-900 dark:text-white">Extra Team User + Concurrent Line</h3>
+                <p className="text-sm font-semibold text-gray-900 dark:text-white">$12<span className="font-normal text-gray-500">/mo</span></p>
               </div>
-
-              <div className="bg-emerald-50 dark:bg-emerald-900/20 rounded-2xl border border-emerald-100 dark:border-emerald-800 p-5 text-sm text-emerald-900 dark:text-emerald-100">
-                <p className="font-semibold mb-1">Need more telecom credits?</p>
-                <p className="text-xs opacity-80 mb-3">
-                  When you hit your monthly limits, you can top up with credit packs. Each add-on lasts 30
-                  days from purchase and is applied on top of your current subscription.
+              <p className="mt-2 flex-1 text-sm text-gray-600 dark:text-gray-400">
+                Super only: +1 user, +1 active call, +1,000 fair-use mins/mo, +150 calls/day. Billed with your Super subscription.
+              </p>
+              {currentKey === 'super' ? (
+                <button
+                  type="button"
+                  onClick={() => navigate('/team')}
+                  disabled={isMember || !seatAvailable}
+                  className="mt-4 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  Manage team seats
+                </button>
+              ) : (
+                <p className="mt-4 rounded-xl bg-gray-50 px-3 py-2.5 text-center text-sm text-gray-600 dark:bg-slate-800 dark:text-gray-300">
+                  {currentKey === 'basic' ? '1 user max — upgrade to Super to add team seats' : 'Available on the Super plan'}
                 </p>
-
-                {addonPlans.length > 0 && (
-                  <div className="space-y-2">
-                    {ADDONS_TEMPORARILY_UNAVAILABLE && (
-                      <CatalogUnavailableNotice className="text-[11px] mb-2" />
-                    )}
-                    {addonPlans.map((addon) => (
-                      <button
-                        key={addon._id}
-                        type="button"
-                        onClick={() => handleBuyAddon(addon)}
-                        disabled={
-                          buyingAddonId === addon._id ||
-                          (isAuthenticated && !hasActiveSubscription) ||
-                          addon.temporarilyUnavailable ||
-                          ADDONS_TEMPORARILY_UNAVAILABLE
-                        }
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-900 dark:text-emerald-50 text-xs font-medium disabled:opacity-60 disabled:cursor-not-allowed"
-                      >
-                        <span>
-                          {addon.type === 'credits'
-                            ? `${addon.quantity.toLocaleString()} extra telecom credits`
-                            : addon.type === 'minutes'
-                            ? `${addon.quantity.toLocaleString()} legacy minutes`
-                            : `${addon.quantity.toLocaleString()} extra SMS`}
-                          <span className="block text-[10px] text-emerald-800/80 dark:text-emerald-100/80">
-                            {addon.temporarilyUnavailable || ADDONS_TEMPORARILY_UNAVAILABLE
-                              ? 'Not available at the moment'
-                              : 'Expires 30 days after purchase'}
-                          </span>
-                        </span>
-                        <span className="ml-3 whitespace-nowrap">
-                          {buyingAddonId === addon._id ? 'Processing…' : `$${addon.price}`}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {addonPlans.length === 0 && (
-                  <p className="mt-1 text-[11px] opacity-80">
-                    Add-on packs will appear here when available.
-                  </p>
-                )}
-
-                {addonPlans.length > 0 && !isAuthenticated && (
-                  <p className="mt-2 text-[11px] opacity-80">
-                    Sign in to purchase add-ons.
-                  </p>
-                )}
-
-                {addonPlans.length > 0 && isAuthenticated && !hasActiveSubscription && (
-                  <p className="mt-2 text-[11px] opacity-80">
-                    Activate a subscription above to purchase telecom credit add-ons.
-                  </p>
-                )}
-              </div>
+              )}
             </div>
-          </section>
-        </div>
+          </div>
+        </Section>
+
+        <Section id="wallet" kicker="Prepaid wallet" title={wallet ? `Balance ${usd(wallet.balanceUsd)}` : 'Prepaid wallet'}>
+          <p className="-mt-2 mb-4 text-sm text-gray-600 dark:text-gray-400">
+            Your wallet pays for SMS beyond any included segments ($0.02/segment), extra numbers ($3.99/mo) and minutes beyond your fair-use cap ($0.015/min). It is never charged automatically from your card.
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {TOPUPS.map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => topUp(amt)}
+                disabled={Boolean(busy) || isMember}
+                className="rounded-xl border border-gray-200 bg-white py-4 text-center shadow-sm transition hover:border-emerald-500 hover:shadow disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800"
+              >
+                <span className="block text-lg font-semibold text-gray-900 dark:text-white">{busy === `topup:${amt}` ? '…' : `$${amt}`}</span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">Top up</span>
+              </button>
+            ))}
+          </div>
+          {isMember && <p className="mt-3 text-xs text-gray-500">Only the account owner can add funds.</p>}
+          {ledger.length > 0 && (
+            <div className="mt-5">
+              <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">Recent activity</h3>
+              <ul className="divide-y divide-gray-100 rounded-xl border border-gray-100 dark:divide-slate-800 dark:border-slate-800">
+                {ledger.slice(0, 8).map((row) => (
+                  <li key={row.id || row._id || row.idempotencyKey} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate text-gray-800 dark:text-gray-200">{row.description || row.type}</p>
+                      <p className="text-xs text-gray-500">{row.createdAt ? new Date(row.createdAt).toLocaleString() : ''}</p>
+                    </div>
+                    <span className={`font-semibold ${Number(row.amountUsd ?? row.amountMills) >= 0 ? 'text-emerald-600' : 'text-gray-900 dark:text-white'}`}>
+                      {Number(row.amountUsd ?? row.amountMills / 1000) >= 0 ? '+' : '−'}{usd(Math.abs(Number(row.amountUsd ?? row.amountMills / 1000)))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Section>
+
+        <Section kicker="Fair use" title="Transparent terms">
+          <dl className="grid gap-4 text-sm sm:grid-cols-2">
+            {[
+              ['What does “unlimited (fair use)” mean?', 'Calls to US and Canada numbers are included up to 1,500 min/mo on Basic and 2,500 min/mo on Super (+1,000 per extra seat). Minutes are rounded up per connected call and reset after each successful monthly payment.'],
+              ['What happens at the cap?', 'You can keep calling: extra minutes are billed from your prepaid wallet at $0.015/min. If your wallet is empty, new outbound calls pause until you top up. We email you at 80% and 100%.'],
+              ['Daily call limits', 'Basic: 150 outbound calls/day. Super: 300/day (+150 per extra seat). Limits reset at 00:00 UTC. Dialing is limited to 1 call per second per user.'],
+              ['SMS', 'Billed per segment as reported by the carrier: 160 characters (GSM-7) or 70 with emoji/Unicode; longer messages split into 153/67-character segments. Super includes 250 segments each cycle.'],
+              ['Short-call protection', 'If more than 15% of an account’s connected outbound calls in 7 days last 6 seconds or less (min. 50 calls), we review the account and may pause outbound calling to protect our numbers.'],
+              ['Concurrent calls', 'Basic: 1 active call. Super: 2 active calls (+1 per extra seat), shared by the account’s users.'],
+            ].map(([q, a]) => (
+              <div key={q} className="rounded-xl bg-gray-50 p-4 dark:bg-slate-800/60">
+                <dt className="font-semibold text-gray-900 dark:text-white">{q}</dt>
+                <dd className="mt-1 text-gray-600 dark:text-gray-400">{a}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
       </div>
     </div>
   );
 }
-
-export default Billing;

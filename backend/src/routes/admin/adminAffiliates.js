@@ -286,6 +286,12 @@ router.post("/affiliates/:id/users/:userId/assign-unlimited", requireAdmin, asyn
     }
 
     const plan = await ensureAffiliateUnlimitedPlan();
+    if (!plan) {
+      return res.status(410).json({
+        success: false,
+        error: "The Affiliate Unlimited plan has been retired. Assign Basic or Super instead."
+      });
+    }
 
     await Subscription.updateMany(
       { userId: user._id, status: { $in: ["active", "pending_activation"] } },

@@ -10,6 +10,7 @@ import {
 } from "./economicSerializationService.js";
 import { rateCallEvent, isRatingV1Enabled, CALL_BILLING_EVENT } from "./telecomRatingEngine.js";
 import { allowOutboundCreditDebugBypass } from "../utils/outboundCreditDebugBypass.js";
+import { isFairUseAccount } from "./dialerFairUseService.js";
 import { telecomStructuredLog } from "../utils/telecomStructuredLog.js";
 import {
   billingTraceEnter,
@@ -82,6 +83,10 @@ export async function reserveCreditsForOutboundCall(call, options = {}) {
     });
     return { ok: true, skipped: true, debugBypass: true };
   }
+  if (await isFairUseAccount(call.user)) {
+    billingTraceReturn("callCreditBillingService.reserveCreditsForOutboundCall", "fair_use_plan", { input: traceCall(call) });
+    return { ok: true, skipped: true, fairUse: true, hold: 0 };
+  }
   const result = await reserveCreditsForOutboundCallSerialized(call, options);
   if (!result || result.ok === false) {
     billingTraceReturn("callCreditBillingService.reserveCreditsForOutboundCall", result?.code || "reserve_failed", {
@@ -129,6 +134,9 @@ export async function chargeProviderAcceptedAttempt(call, context = {}) {
       input: traceCall(call),
     });
     return { ok: true, skipped: true };
+  }
+  if (await isFairUseAccount(call.user)) {
+    return { ok: true, skipped: true, fairUse: true };
   }
   if (allowOutboundCreditDebugBypass()) {
     console.warn(
@@ -259,6 +267,10 @@ export async function chargeCallLifecycleEvent(call, eventName, context = {}) {
     });
     return { ok: true, skipped: true, reason: "zero_rated" };
   }
+  if (await isFairUseAccount(call.user)) {
+    logLifecycleDecision(call, eventName, "skipped_fair_use_plan", context);
+    return { ok: true, skipped: true, fairUse: true, reason: "fair_use_plan" };
+  }
   if (allowOutboundCreditDebugBypass()) {
     console.warn(
       "[CALL DEBUG] CALL_DEBUG_ALLOW_OUTBOUND_WITHOUT_CREDITS — skipping chargeCallLifecycleEvent",
@@ -381,6 +393,9 @@ export async function billConnectedDurationIntervals(call) {
       billingView: traceCall(billingCall),
     });
     return { ok: true, skipped: true, reason: "not_answered" };
+  }
+  if (await isFairUseAccount(billingCall.user)) {
+    return { ok: true, skipped: true, fairUse: true, chargedNow: 0 };
   }
   if (allowOutboundCreditDebugBypass()) {
     billingTraceReturn("callCreditBillingService.billConnectedDurationIntervals", "debug_bypass", {

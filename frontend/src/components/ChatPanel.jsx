@@ -3,6 +3,7 @@ import API from '../api';
 import { notifySubscriptionChanged } from '../utils/subscriptionSync';
 import { threadMatchesPeerPhone } from '../utils/phoneThreadMatch';
 import { OTODIAL_SMS_OUTBOUND_EVENT } from '../constants/smsOutboundEvents';
+import { smsCounterLabel } from '../utils/smsSegments';
 
 const SendIcon = () => (
   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -288,6 +289,11 @@ function ChatPanel({ selectedChat }) {
             )}
           </button>
         </form>
+        {inputMessage.trim() && (
+          <p className="mt-1 pr-16 text-right text-[11px] text-gray-500" aria-live="polite">
+            {smsCounterLabel(inputMessage.trim())}
+          </p>
+        )}
       </div>
     </div>
   );

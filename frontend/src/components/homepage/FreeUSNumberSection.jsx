@@ -14,7 +14,7 @@ const HIGHLIGHTS = [
   {
     title: 'Online US Phone Number for Calling & SMS',
     description:
-      'Treat this like your portable business phone number: outbound calling powered by telecom credits plus two-way texting for sequences that need both channels.',
+      'Treat this like your portable business phone number: unlimited US/Canada outbound calling (fair use) plus two-way texting for sequences that need both channels.',
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path

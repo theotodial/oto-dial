@@ -35,6 +35,7 @@ const navItems = [
   { path: '/adminbobby/analytics/profitability-tools', label: 'Profit tools', role: 'analytics' },
   { path: '/adminbobby/analytics/billing-reconciliation', label: 'Billing Reconciliation', role: 'analytics' },
   { path: '/adminbobby/calls', label: 'Calls', role: 'calls' },
+  { path: '/adminbobby/dialer-guardrails', label: 'Dialer guardrails', role: 'calls' },
   { path: '/adminbobby/oto-agents', label: 'OTO Agents', role: 'dashboard', ai: true },
   { path: '/adminbobby/system-health', label: 'System Health', role: 'dashboard' },
   { path: '/adminbobby/launch-health', label: 'Launch health', role: 'dashboard' },

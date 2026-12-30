@@ -28,7 +28,7 @@ const STEPS = [
     number: '03',
     title: 'Start outbound calling & SMS',
     description:
-      'Dial US numbers, send SMS, and run your full sales day from the browser. Calls are billed in fair, usage-based telecom credits.',
+      'Dial US numbers, send SMS, and run your full sales day from the browser. US/Canada calling is unlimited under clear fair-use limits.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.95.68l1.5 4.5a1 1 0 01-.5 1.2L8 11a11 11 0 005 5l1.6-2.2a1 1 0 011.2-.5l4.5 1.5a1 1 0 01.7.95V19a2 2 0 01-2 2h-1C9.7 21 3 14.3 3 6V5z" />

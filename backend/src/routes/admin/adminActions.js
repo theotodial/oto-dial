@@ -663,21 +663,23 @@ router.post("/subscription/set-trial", requireAdmin, async (req, res) => {
       });
     }
 
-    // Find or create trial plan
-    let trialPlan = await Plan.findOne({ name: "Trial" });
-    if (!trialPlan) {
-      trialPlan = await Plan.create({
-        type: "trial",
-        name: "Trial",
-        planName: "Trial",
-        price: 0,
-        limits: {
-          minutesTotal: 100,
-          smsTotal: 50,
-          numbersTotal: 1
-        }
-      });
+    // Trials no longer have their own plan doc (OTO DIAL sells Basic and Super only): the trial
+    // subscription points at the Basic plan doc but keeps a "Trial" identity and trial limits.
+    const basicPlan = await Plan.findOne({ stripePriceId: "price_1SlbCBCxZc7GK7QKVTtMnI97" });
+    if (!basicPlan) {
+      return res.status(500).json({ success: false, error: "Basic plan not found" });
     }
+    const trialPlan = {
+      ...basicPlan.toObject(),
+      type: "trial",
+      name: "Trial",
+      planName: "Trial",
+      price: 0,
+      stripePriceId: null,
+      limits: { minutesTotal: 100, smsTotal: 50, numbersTotal: 1 },
+      monthlyMinutesLimit: null,
+      monthlySmsLimit: null,
+    };
 
     // Cancel existing subscriptions
     await Subscription.updateMany(
@@ -716,6 +718,10 @@ router.post("/subscription/set-trial", requireAdmin, async (req, res) => {
     });
 
     applyPlanSnapshotToSubscription(subscription, trialPlan);
+    subscription.planType = "trial";
+    subscription.planKey = "Trial";
+    subscription.planName = "Trial";
+    subscription.stripePriceId = null;
     await subscription.save();
 
     await applyUserEntitlementsForPlan(userId, trialPlan);

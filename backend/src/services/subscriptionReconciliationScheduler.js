@@ -40,6 +40,14 @@ async function runReconciliationCycle({
       reason: `scheduler:${trigger}`
     });
 
+    try {
+      const { reconcileFairUseCycles } = await import("./dialerFairUseService.js");
+      const fu = await reconcileFairUseCycles();
+      if (fu.resets) console.log(`🛡️ Fair-use cycle reconciliation: ${fu.resets} renewal reset(s)`);
+    } catch (fuErr) {
+      console.warn("⚠️ Fair-use cycle reconciliation failed:", fuErr?.message || fuErr);
+    }
+
     console.log(
       `🛡️ Subscription reconciliation (${trigger}) scanned=${result.scanned}, repaired=${result.repaired}, unresolved=${result.unresolved}, failuresCreated=${result.failuresCreated}`
     );

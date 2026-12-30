@@ -434,6 +434,14 @@ const callSchema = new mongoose.Schema(
       expiresAt: Date,
       deliveredAt: Date,
     },
+
+    // OTO DIAL fair-use metering (set once per call by meterCompletedCall).
+    fairUseMeteredAt: { type: Date, default: undefined },
+    fairUseMinutes: { type: Number, default: undefined },
+    fairUseSeconds: { type: Number, default: undefined },
+    fairUseOverageMinutes: { type: Number, default: undefined },
+    fairUseOverageChargedMills: { type: Number, default: undefined },
+    fairUseOverageShortfallMills: { type: Number, default: undefined },
   },
   {
     timestamps: true,

@@ -504,6 +504,12 @@ const userSchema = new mongoose.Schema(
         reasons: { type: [String], default: [] },
         evaluatedAt: { type: Date, default: null },
       },
+    },
+
+    // OTO DIAL guardrails: CPS slot, short-duration-call (SDC) stats, admin pause.
+    dialerGuard: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
     }
   },
   { timestamps: true }

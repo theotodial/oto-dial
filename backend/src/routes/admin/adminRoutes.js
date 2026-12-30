@@ -23,6 +23,7 @@ import adminCalls from "./adminCalls.js";
 import adminSms from "./adminSms.js";
 import adminSmsApproval from "./adminSmsApproval.js";
 import adminNumbers from "./adminNumbers.js";
+import adminDialerGuardrails from "./adminDialerGuardrails.js";
 import adminSupport from "./adminSupport.js";
 import adminAnalyticsTimeSeries from "./adminAnalyticsTimeSeries.js";
 import adminAnalyticsTimeSeriesEnhanced from "./adminAnalyticsTimeSeriesEnhanced.js";
@@ -83,6 +84,7 @@ router.use("/sms/approval", adminSmsApproval);
 router.use("/sms", adminSms);
 router.use("/numbers", adminNumbers);
 router.use("/support", adminSupport);
+router.use("/dialer-guardrails", adminDialerGuardrails);
 
 // Admin team management
 router.use("/team", adminTeam);

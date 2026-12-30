@@ -6,8 +6,8 @@ const FAQS = [
     a: 'It is a real US telephone number hosted in OTODIAL instead of a SIM card. Every paid OTODIAL plan currently includes one free US virtual number you use for outbound calling and SMS directly in the browser, with activation that favors individuals and remote teams—not hidden multi-country inventories.',
   },
   {
-    q: 'How does telecom credit billing work?',
-    a: 'OTODIAL metered plans use telecom credits instead of pretending every event equals one minute. Outbound attempts, answered talk time on inbound and outbound calls (in 6-second increments), and sent and received SMS (per segment) all draw from your credit balance. Credits flex with outcomes: quick hang-ups skim less usage than lengthy live conversations.',
+    q: 'How does fair-use billing work?',
+    a: 'Basic ($19.99/mo) includes 1,500 minutes and Super ($29.99/mo) 2,500 minutes of US/Canada calling each month, rounded up per connected call and reset after each monthly payment. Past the cap, calls continue at $0.015/min from your prepaid wallet; with an empty wallet, new outbound calls pause until you top up. Basic allows 150 outbound calls/day and Super 300/day.',
   },
   {
     q: 'Does OTODIAL require a VPN?',
@@ -19,23 +19,23 @@ const FAQS = [
   },
   {
     q: 'Is OTODIAL a Google Voice alternative?',
-    a: 'Many teams adopt OTODIAL as a Google Voice alternative for outbound work: browser-based dialing, telecom credits tuned for dialing volume, and an Unlimited outbound calling tier for heavy days—all with US virtual numbers explicitly included in OTODIAL’s US-only inventory stance.',
+    a: 'Many teams adopt OTODIAL as a Google Voice alternative for outbound work: browser-based dialing, unlimited US/Canada calling under clear fair-use limits, and a US virtual number included with every plan.',
   },
   {
     q: 'Is OTODIAL a TextNow alternative?',
-    a: 'If you leave TextNow for something built for dialing, OTODIAL is that TextNow alternative—a browser softphone workspace, campaign-friendly SMS allowances on qualifying plans (not on Unlimited Voice), transparent VoIP SaaS posture, zero ad clutter.',
+    a: 'If you leave TextNow for something built for dialing, OTODIAL is that TextNow alternative—a browser softphone workspace, SMS from your US number (250 segments/mo included on Super, $0.02/segment from the wallet otherwise), and zero ad clutter.',
   },
   {
     q: 'Can I use OTODIAL for cold calling?',
-    a: 'Yes. OTODIAL is purposely shaped as cold calling software: keypad-first flows, pacing-friendly usage signals, outbound attempt economics that tolerate volume, Unlimited outbound calling tiering for brute-force calling days, SMS follow-ups handled on-plan when applicable.',
+    a: 'Yes. OTODIAL is built as cold calling software: keypad-first flows, 150 (Basic) or 300 (Super) outbound calls per day, unlimited US/Canada minutes under fair use, and SMS follow-ups from the same number. Calls are paced at 1 per second per user.',
   },
   {
     q: 'Does every plan include a free US virtual number?',
-    a: 'Yes. Basic, Super, Unlimited Call—and the SMS-focused campaign tier—all include at least one US virtual number bundled into the advertised price. Inventory stays US-only until OTODIAL formally expands numbering regions publicly.',
+    a: 'Yes. Basic and Super each include one US local number in the monthly price. Extra numbers are $3.99/mo each, billed from your prepaid wallet. Inventory stays US-only until OTODIAL formally expands numbering regions publicly.',
   },
   {
     q: 'Can I send SMS using my US virtual number?',
-    a: 'Yes on plans that advertise SMS quotas. Messaging runs through the same US DID as dialing so conversations remain contextual. Unlimited Call emphasizes voice workloads and does not bundle SMS allowances—consult plan cards for allowances.',
+    a: 'Yes. Messages are billed per segment as reported by the carrier (160 characters, or 70 with emoji/Unicode). Super includes 250 segments each cycle; after that, and on Basic, texts are $0.02/segment from your prepaid wallet.',
   },
   {
     q: 'Does OTODIAL work in the browser?',
@@ -133,7 +133,7 @@ function FaqSection() {
             Answers revenue teams skim before subscribing
           </h2>
           <p className="text-base md:text-lg text-gray-600 dark:text-gray-400 leading-relaxed max-w-2xl mx-auto">
-            Plain-language clarity on telecom credits, free US virtual numbering, outbound calling allowances, comparisons
+            Plain-language clarity on fair-use plans, free US virtual numbering, outbound calling allowances, comparisons
             versus Google Voice and TextNow alternatives, plus how OTODIAL behaves internationally without inventing fake
             country inventory.
           </p>

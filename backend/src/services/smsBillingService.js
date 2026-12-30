@@ -378,7 +378,25 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
       // pt32u: inbound SMS is billed per segment like outbound (Telnyx charges for both),
       // but only for messages created after TELECOM_INBOUND_BILLING_START (no retroactive billing).
       const billInbound = inbound && isInboundBillingActiveFor(options.createdAt || new Date());
-      if (direction === "outbound" || billInbound) {
+      // Basic/Super (fair use): outbound segments were held before send (included/wallet) and are
+      // trued-up here to Telnyx's reported parts; inbound texts are not charged. No telecom credits.
+      let fairUseHandled = false;
+      try {
+        const fu = await import("./dialerFairUseService.js");
+        if (direction === "outbound" && options.finalizeReservationKey) {
+          const holdKey = `${String(uid)}:${String(options.finalizeReservationKey).trim().slice(0, 128)}`;
+          const hold = await fu.getSmsHold(holdKey);
+          if (hold) {
+            await fu.settleSmsHold(holdKey, { finalParts: options.carrierParts || actualParts, smsId: oid });
+            fairUseHandled = true;
+          }
+        } else if (inbound && (await fu.isFairUseAccount(uid))) {
+          fairUseHandled = true;
+        }
+      } catch (fuErr) {
+        console.warn("[smsBilling] fair-use settle failed", fuErr?.message || fuErr);
+      }
+      if (!fairUseHandled && (direction === "outbound" || billInbound)) {
         // v1 rating: per-segment credits (GSM-7 15/segment, Unicode 20/segment).
         // Legacy flat charge only applies when TELECOM_RATING_V1=false.
         const v1 = isRatingV1Enabled();

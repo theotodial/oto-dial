@@ -4,10 +4,20 @@
 import { getUserCreditSnapshot } from "./creditLedgerService.js";
 import { assertOutboundCreditExposureForNewCall } from "./economicExposureGuard.js";
 import { allowOutboundCreditDebugBypass } from "../utils/outboundCreditDebugBypass.js";
+import { isFairUseAccount, checkVoiceBalance } from "./dialerFairUseService.js";
 
 export async function assertUserHasOutboundDialCredits(userId, reservationMultiplierOpt) {
   if (allowOutboundCreditDebugBypass()) {
     return { ok: true, debugBypass: true };
+  }
+
+  // Basic/Super (fair use): minutes + prepaid wallet are the authority, not telecom credits.
+  if (await isFairUseAccount(userId)) {
+    const gate = await checkVoiceBalance(userId);
+    if (!gate.ok) {
+      return { ok: false, code: gate.code, error: gate.error, httpStatus: gate.httpStatus, fairUse: true };
+    }
+    return { ok: true, fairUse: true };
   }
 
   const snap = await getUserCreditSnapshot(userId);

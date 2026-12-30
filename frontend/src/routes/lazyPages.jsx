@@ -52,6 +52,7 @@ export const OtoAgents = lazy(() => import('../pages/admin/OtoAgents.jsx'));
 export const AdminSms = lazy(() => import('../pages/admin/AdminSms.jsx'));
 export const AdminSmsApproval = lazy(() => import('../pages/admin/AdminSmsApproval.jsx'));
 export const AdminSupport = lazy(() => import('../pages/admin/AdminSupport.jsx'));
+export const AdminDialerGuardrails = lazy(() => import('../pages/admin/AdminDialerGuardrails.jsx'));
 export const AdminSystemHealth = lazy(() => import('../pages/admin/AdminSystemHealth.jsx'));
 export const AdminLaunchHealth = lazy(() => import('../pages/admin/AdminLaunchHealth.jsx'));
 export const AdminLiveActivity = lazy(() => import('../pages/admin/AdminLiveActivity.jsx'));

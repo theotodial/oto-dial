@@ -9,6 +9,8 @@ import { ADDONS_TEMPORARILY_UNAVAILABLE } from '../utils/catalogAvailability';
 import CatalogUnavailableNotice from '../components/CatalogUnavailableNotice';
 import CallMediaMenuCard from '../components/CallMediaMenuCard';
 import AnalyticsDashboardCard from '../components/AnalyticsDashboardCard';
+import DialerUsageCard from '../components/billing/DialerUsageCard';
+import useDialerUsage from '../components/billing/useDialerUsage';
 import '../styles/dashboard.css';
 
 function CopyNotification({ show, onClose }) {
@@ -99,6 +101,10 @@ function Dashboard() {
   const [buyingAddonId, setBuyingAddonId] = useState(null);
   const [activationIssue, setActivationIssue] = useState(null);
   const [addonsDrawerOpen, setAddonsDrawerOpen] = useState(false);
+  // Old credit/SMS add-ons are retired from the UI (Basic/Super use fair use + prepaid wallet).
+  const showLegacyAddons = false;
+  const { usage: dialerUsage } = useDialerUsage();
+  const fairUse = Boolean(dialerUsage?.fairUse);
   const isMountedRef = useRef(true);
   const isSmsCampaignPlan = subscription?.smsCampaignPlan === true;
   const voiceEnabled = user?.features?.voiceEnabled !== false;
@@ -356,7 +362,27 @@ function Dashboard() {
           </div>
         )}
 
-        <div className={`mb-4 grid gap-4 ${voiceEnabled ? 'lg:grid-cols-[1.4fr_0.8fr]' : ''}`}>
+        <div className={`mb-4 grid gap-4 ${voiceEnabled ? (fairUse ? 'lg:grid-cols-[1.8fr_0.8fr]' : 'lg:grid-cols-[1.4fr_0.8fr]') : ''}`}>
+          {fairUse ? (
+            <div className="oto-panel oto-plan oto-in oto-in-2 p-5 sm:p-6">
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <p className="oto-kicker">Current plan</p>
+                  <p className="oto-title mt-2 text-2xl font-semibold">
+                    {dialerUsage.planName}{' '}
+                    <span className="oto-muted text-base font-medium">${Number(dialerUsage.price || 0).toFixed(2)}/mo</span>
+                  </p>
+                  <p className="oto-muted mt-1 text-xs">
+                    {dialerUsage.limits?.maxUsers} user{dialerUsage.limits?.maxUsers === 1 ? '' : 's'} · {dialerUsage.limits?.maxConcurrentCalls} active call{dialerUsage.limits?.maxConcurrentCalls === 1 ? '' : 's'} · 1 call/sec per user
+                  </p>
+                </div>
+                <button type="button" onClick={() => navigate('/billing')} className="oto-chip">
+                  Billing
+                </button>
+              </div>
+              <DialerUsageCard usage={dialerUsage} compact />
+            </div>
+          ) : (
           <button
             type="button"
             onClick={() => navigate('/subscription-details')}
@@ -408,6 +434,7 @@ function Dashboard() {
               </span>
             )}
           </button>
+          )}
 
           {voiceEnabled && <CallMediaMenuCard />}
         </div>
@@ -433,7 +460,7 @@ function Dashboard() {
           </div>
         )}
 
-        {packageDetails.planName !== 'No Plan' && !isSmsCampaignPlan && addonPlans.length > 0 && (
+        {showLegacyAddons && packageDetails.planName !== 'No Plan' && !isSmsCampaignPlan && addonPlans.length > 0 && (
           <div className="mb-4">
             {addonsDrawerOpen && (
               <div className="fixed inset-0 z-[60] flex justify-end" role="dialog" aria-modal="true" aria-labelledby="addons-drawer-title">
@@ -645,14 +672,16 @@ function Dashboard() {
             </div>
             <div className="oto-metric">
               <p className="oto-muted text-xs font-medium">
-                {isSmsCampaignPlan ? 'SMS remaining' : 'Remaining credits'}
+                {fairUse ? 'Prepaid wallet' : isSmsCampaignPlan ? 'SMS remaining' : 'Remaining credits'}
               </p>
               <strong className="!mt-2 !text-[22px]">
-                {isSmsCampaignPlan ? smsDisplay : creditDisplay}
+                {fairUse
+                  ? `$${Number(dialerUsage.wallet?.balanceUsd || 0).toFixed(2)}`
+                  : isSmsCampaignPlan ? smsDisplay : creditDisplay}
               </strong>
             </div>
           </div>
-          {packageDetails.planName !== 'No Plan' && !isSmsCampaignPlan && addonPlans.length > 0 && (
+          {showLegacyAddons && packageDetails.planName !== 'No Plan' && !isSmsCampaignPlan && addonPlans.length > 0 && (
             <button
               type="button"
               onClick={() => setAddonsDrawerOpen(true)}

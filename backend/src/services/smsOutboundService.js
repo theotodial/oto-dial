@@ -32,6 +32,7 @@ import { CREDIT_RULES } from "../config/creditConfig.js";
 import { getLatestSubscriptionCreditSnapshot } from "./creditLedgerService.js";
 import { calculateSmsCost } from "./smsBillingService.js";
 import { rateSms, isRatingV1Enabled } from "./telecomRatingEngine.js";
+import { isFairUseAccount } from "./dialerFairUseService.js";
 
 /** Telnyx accepted send (carrier delivery tracked separately via webhooks). */
 function isOutboundSendCompleteForIdempotency(row) {
@@ -263,6 +264,7 @@ export async function processOutboundQueueJob(job) {
       direction: "outbound",
       source: "outbound_send",
       finalizeReservationKey: reservationKey,
+      carrierParts: Number(sent?.parts) > 0 ? Number(sent.parts) : null,
     });
   } catch (deductErr) {
     await releaseSmsReservation(userId, reservationKey);
@@ -388,8 +390,11 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
     }
 
     const unlimitedPlan = isUnlimitedSubscription(unlimitedGate.subscription || subscription);
+    // Basic/Super (fair use): SMS is paid from Super's included segments, then the prepaid wallet.
+    // That balance is enforced atomically by reserveSmsCredits -> holdSmsSegments, not by credits.
+    const fairUseSms = await isFairUseAccount(userId);
 
-    if (!unlimitedPlan && !(Number(subscription.smsLimit) > 0)) {
+    if (!fairUseSms && !unlimitedPlan && !(Number(subscription.smsLimit) > 0)) {
       return {
         ok: false,
         error: "SMS is not included in your current plan.",
@@ -402,7 +407,7 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
 
     // Legacy SMS-allowance gate only applies when v1 rating is disabled. Under v1, telecom
     // credits are the single authority for SMS spend (no separate SMS balance).
-    if (!v1Rating && !unlimitedPlan && subscription.smsRemaining <= 0) {
+    if (!fairUseSms && !v1Rating && !unlimitedPlan && subscription.smsRemaining <= 0) {
       return {
         ok: false,
         error:
@@ -427,8 +432,8 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
       (await getLatestSubscriptionCreditSnapshot(userId)) ||
       (await getUserCreditSnapshot(userId));
     if (
-      !creditSnapshot ||
-      Number(creditSnapshot.remainingCredits || 0) < requiredSmsCredits
+      !fairUseSms &&
+      (!creditSnapshot || Number(creditSnapshot.remainingCredits || 0) < requiredSmsCredits)
     ) {
       return {
         ok: false,

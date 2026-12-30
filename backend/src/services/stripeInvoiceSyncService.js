@@ -30,7 +30,7 @@ async function upsertStripeInvoiceDocument(invoice, sourceEventType = "admin_syn
 
   const metadata = mergeInvoiceMetadata(invoice);
   const customerId = invoice.customer || metadata.customerId || null;
-  const subscriptionId = invoice.subscription || null;
+  const subscriptionId = invoice.subscription || invoice.parent?.subscription_details?.subscription || null;
   const purchaseType = metadata.purchaseType || (metadata.addonId ? "addon" : (subscriptionId ? "subscription" : "unknown"));
 
   let user = null;
@@ -55,7 +55,7 @@ async function upsertStripeInvoiceDocument(invoice, sourceEventType = "admin_syn
       purchaseType: ["subscription", "addon", "unknown"].includes(purchaseType)
         ? purchaseType
         : "unknown",
-      status: invoice.paid ? "paid" : (invoice.status || "unknown"),
+      status: invoice.paid || invoice.status === "paid" ? "paid" : (invoice.status || "unknown"),
       amountPaid: Number((invoice.amount_paid || 0) / 100),
       currency: (invoice.currency || "usd").toLowerCase(),
       invoicePdf: invoice.invoice_pdf || null,
@@ -63,7 +63,11 @@ async function upsertStripeInvoiceDocument(invoice, sourceEventType = "admin_syn
       clientIp: metadata.clientIp || metadata.ipAddress || null,
       eventType: sourceEventType,
       rawMetadata: metadata,
-      issuedAt: toDateFromUnix(invoice.created, null)
+      issuedAt: toDateFromUnix(invoice.created, null),
+      billingReason: invoice.billing_reason || null,
+      linePriceIds: (Array.isArray(invoice?.lines?.data) ? invoice.lines.data : [])
+        .map((l) => l?.price?.id || l?.pricing?.price_details?.price || null)
+        .filter(Boolean)
     },
     { upsert: true, new: true }
   );

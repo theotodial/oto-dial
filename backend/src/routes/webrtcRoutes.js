@@ -472,7 +472,9 @@ router.get("/token", async (req, res) => {
           error: "Calling is not included in your current plan.",
         });
       }
-      if (!unlimitedPlan) {
+      // Basic/Super (fair use) are gated by minutes/wallet in POST /api/calls, not telecom credits.
+      const { isFairUseAccount } = await import("../services/dialerFairUseService.js");
+      if (!unlimitedPlan && !(await isFairUseAccount(req.userId))) {
         const remaining = Number(req.subscription.remainingCredits ?? 0);
         const reserved = Number(req.subscription.reservedCredits ?? 0);
         const available = Math.max(0, remaining - reserved);

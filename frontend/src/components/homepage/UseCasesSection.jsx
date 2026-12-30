@@ -3,7 +3,7 @@ const USE_CASES = [
     eyebrow: 'Cold calling',
     title: 'High-volume outbound dialing from a US virtual number',
     description:
-      'Run cold calling sessions from a real US number, with telecom credit billing that doesn’t punish you for unanswered attempts.',
+      'Run cold calling sessions from a real US number, with flat-rate fair-use plans that don’t charge you for unanswered attempts.',
   },
   {
     eyebrow: 'Sales prospecting',

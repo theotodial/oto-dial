@@ -3,6 +3,7 @@ import API from '../../api';
 import { notifySubscriptionChanged } from '../../utils/subscriptionSync';
 import { threadMatchesPeerPhone } from '../../utils/phoneThreadMatch';
 import { OTODIAL_SMS_OUTBOUND_EVENT } from '../../constants/smsOutboundEvents';
+import { smsCounterLabel } from '../../utils/smsSegments';
 
 function formatDate(date) {
   if (!date) return '';
@@ -260,6 +261,11 @@ export default function UnifiedChat({ mode = 'campaign', threadPhone, pollKey = 
             </svg>
           </button>
         </form>
+        {inputMessage.trim() && (
+          <p className="mt-1 pr-14 text-right text-[11px] text-slate-500 dark:text-slate-400" aria-live="polite" data-testid="sms-segment-counter">
+            {smsCounterLabel(inputMessage.trim())}
+          </p>
+        )}
       </div>
     </div>
   );

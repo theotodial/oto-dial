@@ -55,99 +55,18 @@ export function parseOAuthState(rawState = "") {
   }
 }
 
+/**
+ * The Affiliate Unlimited plan is retired (OTO DIAL sells Basic and Super only). Returns the
+ * existing doc if it is somehow still present, otherwise null; it is never re-created.
+ */
 export async function ensureAffiliateUnlimitedPlan() {
-  let plan = await Plan.findOne({
+  return Plan.findOne({
     $or: [
       { type: AFFILIATE_UNLIMITED_PLAN_TYPE },
       { stripePriceId: AFFILIATE_UNLIMITED_STRIPE_PRICE_ID },
       { name: new RegExp(`^${AFFILIATE_UNLIMITED_PLAN_NAME}$`, "i") }
     ]
   });
-
-  if (!plan) {
-    plan = await Plan.create({
-      type: AFFILIATE_UNLIMITED_PLAN_TYPE,
-      name: AFFILIATE_UNLIMITED_PLAN_NAME,
-      planName: AFFILIATE_UNLIMITED_PLAN_NAME,
-      price: 119.99,
-      currency: "USD",
-      stripeProductId: "prod_Tj3I37A5KEUqJG",
-      stripePriceId: AFFILIATE_UNLIMITED_STRIPE_PRICE_ID,
-      limits: {
-        minutesTotal: AFFILIATE_UNLIMITED_LIMITS.monthlyMinutesLimit,
-        smsTotal: AFFILIATE_UNLIMITED_LIMITS.monthlySmsLimit,
-        numbersTotal: AFFILIATE_UNLIMITED_LIMITS.dedicatedNumbers
-      },
-      monthlySmsLimit: AFFILIATE_UNLIMITED_LIMITS.monthlySmsLimit,
-      monthlyMinutesLimit: AFFILIATE_UNLIMITED_LIMITS.monthlyMinutesLimit,
-      dailySmsLimit: AFFILIATE_UNLIMITED_LIMITS.dailySmsLimit,
-      dailyMinutesLimit: AFFILIATE_UNLIMITED_LIMITS.dailyMinutesLimit,
-      dedicatedNumbers: AFFILIATE_UNLIMITED_LIMITS.dedicatedNumbers,
-      displayUnlimited: true,
-      active: true
-    });
-    return plan;
-  }
-
-  let dirty = false;
-
-  if (plan.type !== AFFILIATE_UNLIMITED_PLAN_TYPE) {
-    plan.type = AFFILIATE_UNLIMITED_PLAN_TYPE;
-    dirty = true;
-  }
-  if (plan.planName !== AFFILIATE_UNLIMITED_PLAN_NAME) {
-    plan.planName = AFFILIATE_UNLIMITED_PLAN_NAME;
-    dirty = true;
-  }
-  if (plan.stripePriceId !== AFFILIATE_UNLIMITED_STRIPE_PRICE_ID) {
-    plan.stripePriceId = AFFILIATE_UNLIMITED_STRIPE_PRICE_ID;
-    dirty = true;
-  }
-  if (!plan.displayUnlimited) {
-    plan.displayUnlimited = true;
-    dirty = true;
-  }
-  if (!plan.monthlySmsLimit) {
-    plan.monthlySmsLimit = AFFILIATE_UNLIMITED_LIMITS.monthlySmsLimit;
-    dirty = true;
-  }
-  if (!plan.monthlyMinutesLimit) {
-    plan.monthlyMinutesLimit = AFFILIATE_UNLIMITED_LIMITS.monthlyMinutesLimit;
-    dirty = true;
-  }
-  if (!plan.dailySmsLimit) {
-    plan.dailySmsLimit = AFFILIATE_UNLIMITED_LIMITS.dailySmsLimit;
-    dirty = true;
-  }
-  if (!plan.dailyMinutesLimit) {
-    plan.dailyMinutesLimit = AFFILIATE_UNLIMITED_LIMITS.dailyMinutesLimit;
-    dirty = true;
-  }
-
-  const desiredLimits = {
-    minutesTotal: plan.monthlyMinutesLimit,
-    smsTotal: plan.monthlySmsLimit,
-    numbersTotal: AFFILIATE_UNLIMITED_LIMITS.dedicatedNumbers
-  };
-  if (
-    Number(plan.limits?.minutesTotal || 0) !== desiredLimits.minutesTotal ||
-    Number(plan.limits?.smsTotal || 0) !== desiredLimits.smsTotal ||
-    Number(plan.limits?.numbersTotal || 0) !== desiredLimits.numbersTotal
-  ) {
-    plan.limits = desiredLimits;
-    dirty = true;
-  }
-
-  if (!plan.active) {
-    plan.active = true;
-    dirty = true;
-  }
-
-  if (dirty) {
-    await plan.save();
-  }
-
-  return plan;
 }
 
 export function buildAffiliateReferralLink(req, affiliateCode) {

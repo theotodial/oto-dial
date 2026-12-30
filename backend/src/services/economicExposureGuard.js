@@ -59,6 +59,10 @@ export async function computeOutboundReservationHold(userId, reservationMultipli
  * Full guard before creating a new outbound call document (read-only check).
  */
 export async function assertOutboundCreditExposureForNewCall(userId, reservationMultiplierOpt) {
+  const { isFairUseAccount } = await import("./dialerFairUseService.js");
+  if (await isFairUseAccount(userId)) {
+    return { ok: true, code: null, hold: 0, projection: null, projectedAfterNewReserve: null, additionalReservation: 0, fairUse: true };
+  }
   const { hold } = await computeOutboundReservationHold(userId, reservationMultiplierOpt);
   if (allowOutboundCreditDebugBypass()) {
     console.warn("[CALL DEBUG] CALL_DEBUG_ALLOW_OUTBOUND_WITHOUT_CREDITS — skipping projected-credit exposure guard", {

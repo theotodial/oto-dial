@@ -329,7 +329,7 @@ async function syncStripeInvoiceToMongo(invoice, eventType = null) {
 
   const metadata = mergeInvoiceMetadata(invoice);
   const customerId = invoice.customer || metadata.customerId || null;
-  const subscriptionId = invoice.subscription || null;
+  const subscriptionId = invoice.subscription || invoice.parent?.subscription_details?.subscription || null;
   const purchaseType = metadata.purchaseType || (metadata.addonId ? "addon" : (subscriptionId ? "subscription" : "unknown"));
 
   let user = null;
@@ -340,7 +340,7 @@ async function syncStripeInvoiceToMongo(invoice, eventType = null) {
     user = await User.findOne({ stripeCustomerId: customerId });
   }
 
-  const invoiceStatus = invoice.paid
+  const invoiceStatus = invoice.paid || invoice.status === "paid"
     ? "paid"
     : ["open", "void", "uncollectible", "draft"].includes(invoice.status)
       ? invoice.status
@@ -368,7 +368,11 @@ async function syncStripeInvoiceToMongo(invoice, eventType = null) {
       clientIp: extractClientIp(metadata),
       eventType: eventType || null,
       rawMetadata: metadata,
-      issuedAt: toDateFromUnix(invoice.created, null)
+      issuedAt: toDateFromUnix(invoice.created, null),
+      billingReason: invoice.billing_reason || null,
+      linePriceIds: (Array.isArray(invoice?.lines?.data) ? invoice.lines.data : [])
+        .map((l) => l?.price?.id || l?.pricing?.price_details?.price || null)
+        .filter(Boolean)
     },
     { upsert: true, new: true }
   );
@@ -828,7 +832,7 @@ async function syncSubscriptionFromStripeObject(stripeSubscription, stripe, sour
 async function ensureSubscriptionActivationFromInvoice(invoice, stripe, sourceEventType, sourceEventId = null) {
   const metadata = mergeInvoiceMetadata(invoice);
   const customerId = invoice.customer;
-  const stripeSubscriptionId = invoice.subscription;
+  const stripeSubscriptionId = invoice.subscription || invoice.parent?.subscription_details?.subscription || null;
 
   if (!customerId) {
     await recordActivationFailure({
@@ -951,6 +955,32 @@ async function ensureSubscriptionActivationFromInvoice(invoice, stripe, sourceEv
     console.log(
       `✅ SUBSCRIPTION ACTIVATED: User ${user.email} (${user._id}) → Subscription ${activatedSubscription._id}`
     );
+
+    // OTO DIAL fair use: a PAID Basic/Super renewal resets monthly minutes (and Super's 250 SMS
+    // segments). Idempotent per invoice; seat prorations, failed payments and OTO Voice never reset.
+    try {
+      const fairUse = await import("./dialerFairUseService.js");
+      const paid = invoice.paid === true || invoice.status === "paid";
+      if (
+        fairUse.isDialerRenewalInvoice(
+          {
+            paid,
+            billingReason: invoice.billing_reason,
+            subscriptionId: fairUse.invoiceSubscriptionId(invoice),
+            linePriceIds: fairUse.invoiceLinePriceIds(invoice),
+          },
+          activatedSubscription
+        )
+      ) {
+        await fairUse.resetFairUseCycleForPaidInvoice(activatedSubscription._id, {
+          invoiceId: invoice.id,
+          issuedAt: toDateFromUnix(invoice.created, new Date()),
+          source: sourceEventType || "invoice",
+        });
+      }
+    } catch (fairUseErr) {
+      console.warn("⚠️ fair-use cycle reset failed:", fairUseErr?.message || fairUseErr);
+    }
 
     return {
       success: true,

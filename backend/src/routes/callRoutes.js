@@ -41,6 +41,7 @@ import {
 } from "../services/callCreditBillingService.js";
 import { isRatingV1Enabled, CALL_BILLING_EVENT } from "../services/telecomRatingEngine.js";
 import { assertUserHasOutboundDialCredits } from "../services/telecomCreditGuard.js";
+import { checkOutboundCallAllowed, getFairUseContext, meterCompletedCall } from "../services/dialerFairUseService.js";
 import { finalizeTelecomCallAccounting } from "../services/telecomCallAccountingService.js";
 import { applyOutboundProfitThrottle, getUserProfitGuardrails } from "../services/profitGuardrailService.js";
 import {
@@ -445,7 +446,10 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
     }
 
     const existing = await findRecentActiveCallForUser(req.userId);
-    if (existing) {
+    // Fair-use plans (Basic/Super): Super allows several simultaneous calls, enforced below.
+    const fairUseCtx = direction === "outbound" ? await getFairUseContext(req.userId, { fresh: true }).catch(() => null) : null;
+    const multiLine = Boolean(fairUseCtx && fairUseCtx.limits.maxConcurrentCalls > 1);
+    if (existing && !multiLine) {
       console.warn("[CALL FLOW] BLOCK duplicate POST /api/calls — call already in progress", {
         userId: String(req.userId),
         existingId: String(existing._id),
@@ -484,6 +488,26 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
         }
     }
 
+    // Fair-use guardrails: pause flag, $0 wallet over the monthly cap, concurrency, 1 CPS per user,
+    // daily outbound cap (reserved atomically). No-op for plans on the telecom-credit engine.
+    if (direction === "outbound" && fairUseCtx) {
+      const fairUseGate = await checkOutboundCallAllowed({
+        accountUserId: req.userId,
+        actorUserId: req.actorUserId || req.userId,
+      });
+      if (!fairUseGate.ok) {
+        await persistFailedCallAttempt(req, { phoneNumber, fromNumber, toNumber }, fairUseGate.code);
+        return res.status(fairUseGate.httpStatus || 429).json({
+          success: false,
+          error: fairUseGate.error,
+          code: fairUseGate.code,
+          ...(fairUseGate.topUpUrl ? { topUpUrl: fairUseGate.topUpUrl } : {}),
+          ...(fairUseGate.upgradeUrl ? { upgradeUrl: fairUseGate.upgradeUrl } : {}),
+          ...(fairUseGate.retryAfterMs ? { retryAfterMs: fairUseGate.retryAfterMs } : {}),
+        });
+      }
+    }
+
     // All outbound directions hit this guard (not only WebRTC-shaped bodies); profit multiplier
     // is null only if the outbound preflight block above did not run — currently unreachable for outbound.
     if (direction === "outbound") {
@@ -504,12 +528,12 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
           { phoneNumber, fromNumber, toNumber },
           creditGate.code || "INSUFFICIENT_CREDITS"
         );
-        return res.status(403).json({
+        return res.status(creditGate.httpStatus || 403).json({
           success: false,
-          error:
-            creditGate.code === "INSUFFICIENT_PROJECTED_CREDITS"
+          error: creditGate.error ||
+            (creditGate.code === "INSUFFICIENT_PROJECTED_CREDITS"
               ? "Insufficient credits given active calls and reservations (projected balance)."
-              : "Insufficient telecom credits to place outbound call.",
+              : "Insufficient telecom credits to place outbound call."),
           code: creditGate.code || "INSUFFICIENT_CREDITS",
         });
       }
@@ -1175,6 +1199,10 @@ router.patch("/:id", async (req, res) => {
           if (hadAnswered && billable > 0) {
             await tryDeductVoiceUsageForCall(call, billable);
           }
+          // Fair-use minutes (idempotent per call; the background sweep catches any miss).
+          setTimeout(() => {
+            meterCompletedCall(call._id).catch((e) => console.warn("[FAIR USE] meter failed", e?.message || e));
+          }, 1500);
 
           if (hadAnswered && billable > 0 && call.user) {
             try {

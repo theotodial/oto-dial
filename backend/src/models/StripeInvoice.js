@@ -87,6 +87,16 @@ const stripeInvoiceSchema = new mongoose.Schema(
     issuedAt: {
       type: Date,
       default: null
+    },
+    // Stripe billing_reason (subscription_cycle = renewal) and line price ids: used to reset the
+    // OTO DIAL fair-use cycle only on paid Basic/Super renewals (not seat prorations or OTO Voice).
+    billingReason: {
+      type: String,
+      default: null
+    },
+    linePriceIds: {
+      type: [String],
+      default: undefined
     }
   },
   { timestamps: true }

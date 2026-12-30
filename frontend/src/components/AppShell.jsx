@@ -59,6 +59,7 @@ import {
   AdminSms,
   AdminSmsApproval,
   AdminSupport,
+  AdminDialerGuardrails,
   AdminSystemHealth,
   AdminLaunchHealth,
   AdminLiveActivity,
@@ -290,6 +291,7 @@ export default function AppShell() {
         <Route path="/adminbobby/sms-approval" element={<AdminProtectedRoute><AdminLayout><AdminSmsApproval /></AdminLayout></AdminProtectedRoute>} />
         <Route path="/adminbobby/numbers" element={<AdminProtectedRoute><AdminLayout><AdminNumbers /></AdminLayout></AdminProtectedRoute>} />
         <Route path="/adminbobby/support" element={<AdminProtectedRoute><AdminLayout><AdminSupport /></AdminLayout></AdminProtectedRoute>} />
+        <Route path="/adminbobby/dialer-guardrails" element={<AdminProtectedRoute><AdminLayout><AdminDialerGuardrails /></AdminLayout></AdminProtectedRoute>} />
         <Route path="/adminbobby/team" element={<AdminProtectedRoute><AdminLayout><AdminTeam /></AdminLayout></AdminProtectedRoute>} />
         <Route path="/adminbobby/blog" element={<AdminProtectedRoute><AdminLayout><AdminBlog /></AdminLayout></AdminProtectedRoute>} />
         <Route path="/adminbobby/blog/:id" element={<AdminProtectedRoute><AdminLayout><AdminBlog /></AdminLayout></AdminProtectedRoute>} />

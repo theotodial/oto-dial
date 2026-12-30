@@ -6,6 +6,15 @@ import {
   isTemporarilyUnavailablePlan,
 } from "../config/catalogAvailability.js";
 import { isComingSoonPlan } from "../config/planCatalogPolicy.js";
+import {
+  DIALER_EXTRA_SEAT,
+  DIALER_RATES,
+  WALLET_TOPUP_AMOUNTS_USD,
+  computeEffectiveLimits,
+  getExtraSeatPriceId,
+  millsToUsd,
+  resolveDialerPlanKey,
+} from "../config/dialerPlans.js";
 
 /**
  * Public catalog routes (no auth) — mounted before protected /api/subscription
@@ -20,9 +29,27 @@ router.get("/plans", async (req, res) => {
     })
       .sort({ price: 1 })
       .select("-__v");
+    // OTO DIAL sells Basic and Super only.
+    const dialerPlans = plans.filter((plan) => resolveDialerPlanKey(plan));
     res.json({
       success: true,
-      plans: plans.map((plan) => ({
+      extras: {
+        extraNumberUsdPerMonth: millsToUsd(DIALER_RATES.extraNumberMillsPerMonth),
+        voiceOverageUsdPerMinute: millsToUsd(DIALER_RATES.voiceOverageMillsPerMinute),
+        smsUsdPerSegment: millsToUsd(DIALER_RATES.smsMillsPerSegment),
+        walletTopupsUsd: WALLET_TOPUP_AMOUNTS_USD,
+        extraSeat: {
+          name: "Extra Team User + Concurrent Line",
+          usdPerMonth: DIALER_EXTRA_SEAT.priceUsd,
+          users: DIALER_EXTRA_SEAT.usersPerSeat,
+          concurrentCalls: DIALER_EXTRA_SEAT.concurrentPerSeat,
+          minutes: DIALER_EXTRA_SEAT.minutesPerSeat,
+          dailyCalls: DIALER_EXTRA_SEAT.dailyCallsPerSeat,
+          plans: ["super"],
+          available: Boolean(getExtraSeatPriceId()),
+        },
+      },
+      plans: dialerPlans.map((plan) => ({
         _id: plan._id,
         name: plan.name,
         planName: plan.planName || null,
@@ -39,6 +66,8 @@ router.get("/plans", async (req, res) => {
         smsCampaignPlan: Boolean(plan.smsCampaignPlan),
         comingSoon: isComingSoonPlan(plan),
         temporarilyUnavailable: isTemporarilyUnavailablePlan(plan),
+        planKey: resolveDialerPlanKey(plan),
+        fairUse: computeEffectiveLimits(resolveDialerPlanKey(plan), 0),
       })),
     });
   } catch (err) {

@@ -2,7 +2,7 @@ const AUDIENCES = [
   {
     title: 'Cold Callers',
     description:
-      'Run high-volume outbound dials from your browser. Affordable telecom credits and fast call setup keep you in flow all day.',
+      'Run high-volume outbound dials from your browser. Unlimited US/Canada calling (fair use) and fast call setup keep you in flow all day.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 3L4 14h7l-1 7 9-11h-7l1-7z" />
@@ -12,7 +12,7 @@ const AUDIENCES = [
   {
     title: 'Remote Sales Teams',
     description:
-      'Give reps a coherent cloud calling stack anywhere they work—consistent US DID identity, centralized browser dialer training, telecom credit dashboards everyone can interpret.',
+      'Give reps a coherent cloud calling stack anywhere they work—consistent US DID identity, centralized browser dialer training, usage dashboards everyone can interpret.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-2a4 4 0 100-8 4 4 0 000 8zm6 0a3 3 0 100-6 3 3 0 000 6zM5 12a3 3 0 100-6 3 3 0 000 6z" />
@@ -32,7 +32,7 @@ const AUDIENCES = [
   {
     title: 'Sales Agencies',
     description:
-      'Equip every agent with a browser-based softphone, a free US virtual number, and predictable telecom credit billing across the team.',
+      'Equip every agent with a browser-based softphone, a free US virtual number, and predictable flat-rate plans with shared team seats.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10l9-7 9 7v10a2 2 0 01-2 2h-3v-7H8v7H5a2 2 0 01-2-2V10z" />

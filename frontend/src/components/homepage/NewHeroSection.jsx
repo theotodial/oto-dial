@@ -11,7 +11,7 @@ const TRUST_BADGES = [
   { label: 'Browser Based', icon: 'globe' },
   { label: 'US Virtual Number', icon: 'flag' },
   { label: 'Cloud Dialer', icon: 'cloud' },
-  { label: 'Telecom Credits', icon: 'spark' },
+  { label: 'Unlimited US/Canada (fair use)', icon: 'spark' },
   { label: 'No Hardware', icon: 'shield' },
   { label: 'Instant Setup', icon: 'bolt' },
 ];
@@ -122,7 +122,7 @@ function NewHeroSection() {
             </div>
 
             <p className="text-lg md:text-xl text-gray-600 dark:text-gray-300 leading-relaxed max-w-2xl mx-auto lg:mx-0">
-              OTODIAL is a browser-based outbound calling SaaS powered by telecom credits—built for freelancers, remote
+              OTODIAL is a browser-based outbound calling SaaS with unlimited US/Canada calling (fair use)—built for freelancers, remote
               teams, and sales callers. Make web based calling with no SIM card required: a cloud dialer inside your
               browser, a VoIP dialer that feels like desk hardware, and a{' '}
               <PrefetchLink

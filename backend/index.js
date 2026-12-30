@@ -165,6 +165,9 @@ import appBootstrapRoutes from "./src/routes/appBootstrap.js";
 import campaignRoutes from "./src/routes/campaignRoutes.js";
 import debugRoutes from "./src/routes/debugRoutes.js";
 import walletRoutes from "./src/routes/walletRoutes.js";
+import dialerPlanRoutes from "./src/routes/dialerPlanRoutes.js";
+import { startDialerFairUseWorker } from "./src/services/dialerFairUseWorker.js";
+import { ensureDialerWalletIndexes } from "./src/services/dialerWalletService.js";
 import NotFoundLog from "./src/models/NotFoundLog.js";
 
 import telnyxVoiceWebhook from "./src/routes/webhooks/telnyxVoice.js";
@@ -554,6 +557,7 @@ app.use("/api/subscription", subscriptionCatalogRoutes);
 app.use("/api/subscription", authenticateUser, subscriptionRoutes);
 app.use("/api/stripe", authenticateUser, stripeCheckoutRoutes);
 app.use("/api/wallet", authenticateUser, walletRoutes);
+app.use("/api/dialer-plan", authenticateUser, dialerPlanRoutes); // OTO DIAL fair use + prepaid wallet
 app.use("/api/dialer", authenticateUser, loadSubscription, requireVoiceEnabled, dialerRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, numberRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, telnyxNumbersRoutes);
@@ -893,6 +897,13 @@ async function startServer() {
       startSubscriptionReconciliationScheduler();
     } catch (reconciliationErr) {
       console.error("⚠️ Subscription reconciliation scheduler failed to start:", reconciliationErr.message);
+    }
+
+    try {
+      await ensureDialerWalletIndexes();
+      startDialerFairUseWorker();
+    } catch (fairUseErr) {
+      console.error("⚠️ Dialer fair-use worker failed to start:", fairUseErr.message);
     }
 
     try {

@@ -221,6 +221,20 @@ const subscriptionSchema = new mongoose.Schema(
     smsCampaignPlan: {
       type: Boolean,
       default: false
+    },
+
+    // OTO DIAL fair-use state (minutes this cycle, daily outbound calls, included SMS segments left,
+    // processed renewal invoices). Written only with atomic operators by dialerFairUseService.
+    fairUse: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
+    },
+
+    // Super only: paid "Extra Team User + Concurrent Line" seats ($12/mo each).
+    extraUserSeats: {
+      type: Number,
+      default: 0,
+      min: 0
     }
   },
   {

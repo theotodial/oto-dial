@@ -102,6 +102,22 @@ export async function reserveSmsCredits(userId, smsParts, idempotencyKey) {
       return { reservation: existing, alreadyFinalized: true };
     }
 
+    // Basic/Super (fair use): take segments up front (Super included first, then wallet $0.02/seg).
+    // Refunded by releaseSmsReservation on failure; trued-up to Telnyx parts after send.
+    let fairUseHold = null;
+    try {
+      const { holdSmsSegments } = await import("./dialerFairUseService.js");
+      fairUseHold = await holdSmsSegments({ userId: uid, key: `${String(uid)}:${key}`, parts });
+    } catch (holdErr) {
+      if (holdErr?.code === "SMS_BALANCE_EXHAUSTED") {
+        throw new SmsGuardError("INSUFFICIENT_SMS_CREDITS", holdErr.message);
+      }
+      if (holdErr?.code === "SMS_HOLD_BUSY") {
+        throw new SmsGuardError("RATE_LIMIT_EXCEEDED", "This message is already being sent.");
+      }
+      throw holdErr;
+    }
+
     const subscription = await Subscription.findOne({ userId: uid }).sort({ createdAt: -1 }).lean();
     const unlimited =
       subscription &&
@@ -111,7 +127,7 @@ export async function reserveSmsCredits(userId, smsParts, idempotencyKey) {
 
     // v1 rating: telecom credits are the single authority for SMS spend. The legacy SMS-segment
     // quota no longer gates sends; the reservation row is still created for idempotency/release.
-    if (!unlimited && !isRatingV1Enabled()) {
+    if (!unlimited && !fairUseHold?.fairUse && !isRatingV1Enabled()) {
       const canonical = await getCanonicalUsage(uid, subscription);
       const smsRemaining = Math.max(0, Number(canonical?.smsRemaining ?? 0));
       const totalHeld = await sumReservedPartsForUser(uid);
@@ -192,6 +208,12 @@ export async function releaseSmsReservation(userId, idempotencyKey) {
 
   if (updated) {
     console.warn("[smsGuard] reservation released", { userId: String(uid), idempotencyKey: key });
+  }
+  try {
+    const { releaseSmsHold } = await import("./dialerFairUseService.js");
+    await releaseSmsHold(`${String(uid)}:${key}`);
+  } catch (err) {
+    console.warn("[smsGuard] fair-use hold release failed", err?.message || err);
   }
 }
 

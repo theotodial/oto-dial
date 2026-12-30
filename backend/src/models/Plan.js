@@ -129,6 +129,12 @@ const planSchema = new mongoose.Schema(
     active: {
       type: Boolean,
       default: true
+    },
+
+    // OTO DIAL fair-use terms (config/dialerPlans.js is the source of truth; mirrored for display).
+    fairUse: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
     }
   },
   { timestamps: true }
