@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { CalendarDays, Mail, MessageSquareText, Webhook, Brain, Mic, Volume2, Save, Eye, EyeOff, PlugZap, Cpu, ShieldAlert, ExternalLink, KeyRound, Loader2, Sparkles, Code2, FileSpreadsheet } from "lucide-react";
 import WebhooksAndApiKeysPanel from "../components/WebhooksAndApiKeysPanel";
+import HubspotCard from "../components/HubspotCard";
 import { getIntegrations, updateIntegrations, getGoogleCalendarAuthUrl } from "../api";
 import { PageHero, Card, SkeletonRows, Field, Switch, Tabs, useToasts, errMsg } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
@@ -349,6 +350,8 @@ export default function ConnectorsPage() {
                 </Field>
               </div>
             </Card>
+
+            <HubspotCard />
 
             <Card title="CRM webhook" subtitle="Legacy per-call webhook endpoint" icon={Webhook} className="ov-card-hover" actions={<ConnStatus status={sc.webhook?.status} hasSecret={sc.webhook?.hasSecret} />}>
               <div className="flex flex-col gap-3">

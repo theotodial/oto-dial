@@ -50,6 +50,7 @@ import otovoiceCustomToolsRoutes from './otovoiceCustomToolsRoutes.js';
 import otovoiceNumbersRoutes from './otovoiceNumbersRoutes.js';
 import otovoiceAbTestRoutes from './otovoiceAbTestRoutes.js';
 import otovoiceWidgetRoutes from './otovoiceWidgetRoutes.js';
+import otovoiceCrmRoutes from './otovoiceCrmRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
 import { normalizeHandoffTargets, ownedHandoffTargets } from '../services/otovoice/handoff/handoff.js';
 const stateSecret = () => {
@@ -1019,5 +1020,6 @@ router.use(otovoiceCustomToolsRoutes);
 router.use(otovoiceNumbersRoutes);
 router.use(otovoiceAbTestRoutes);
 router.use(otovoiceWidgetRoutes);
+router.use(otovoiceCrmRoutes);
 
 export default router;

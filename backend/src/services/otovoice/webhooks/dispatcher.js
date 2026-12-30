@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { OtoVoiceWebhookDelivery, OtoVoiceIntegration } from "../../../models/otovoice/index.js";
 import { decryptSecret } from "../utils/crypto.js";
 import { assertPublicUrl, checkUrlShape } from "../utils/safeUrl.js";
+import { pushCallToHubspot } from "../connectors/hubspot.js";
 
 export function signWebhookPayload(payloadString, secret, timestamp) {
   const hex = crypto
@@ -197,7 +198,10 @@ export async function dispatchCallWebhook({
   fetchImpl = fetch,
   DeliveryModel = OtoVoiceWebhookDelivery,
   IntegrationModel = OtoVoiceIntegration,
+  crmPush = pushCallToHubspot,
 } = {}) {
+  // CRM push runs on its own (no webhook needed); it never throws and never delays the webhook.
+  if (crmPush) Promise.resolve().then(() => crmPush({ userId, call, agent, IntegrationModel })).catch(() => {});
   const target = await resolveWebhookTarget({ userId, agent, IntegrationModel });
   if (!target) return null;
 

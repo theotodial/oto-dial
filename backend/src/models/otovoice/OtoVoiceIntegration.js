@@ -28,6 +28,16 @@ const OtoVoiceIntegrationSchema = new Schema(
         url: { type: String, default: "" },
         encryptedSecret: { type: String, default: "" },
       },
+      // HubSpot CRM: post-call contact + Call engagement push (private app token, encrypted).
+      hubspot: {
+        status: { type: String, default: "not_configured" },
+        encryptedToken: { type: String, default: "" },
+        tokenHint: { type: String, default: "" },
+        pushCalls: { type: Boolean, default: true },
+        connectedAt: { type: Date, default: null },
+        lastSyncAt: { type: Date, default: null },
+        lastError: { type: String, default: "" },
+      },
       googleSheets: {
         status: { type: String, default: "not_configured" },
         spreadsheetId: { type: String, default: "" },

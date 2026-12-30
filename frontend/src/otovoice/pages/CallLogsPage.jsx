@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { PhoneCall, PhoneIncoming, Globe, PhoneOutgoing, MonitorSpeaker, Search, Bot, Mail, Code2, Loader2, Sparkles, AudioLines, MessageSquareText, ListChecks, Clock, DollarSign, Play, RefreshCw, Wrench, LayoutGrid } from "lucide-react";
-import { listCalls, analyzeCall } from "../api";
+import { listCalls, analyzeCall, pushCallToCrm } from "../api";
 import CallQaRubricCard from "../components/CallQaRubricCard";
 import CallLatencyBreakdownCard from "../components/CallLatencyBreakdownCard";
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, Modal, Tabs, StatusBadge, useToasts, errMsg } from "../components/ui";
@@ -346,7 +346,7 @@ export default function CallLogsPage() {
 
               {detailTab === "data" && (
                 <>
-                  {(selected.voicemail?.detected || selected.transfer || selected.compliance || selected.handoffs?.length > 0) && (
+                  {(selected.voicemail?.detected || selected.transfer || selected.compliance || selected.handoffs?.length > 0 || selected.crmSync) && (
                     <div>
                       <SectionTitle icon={Code2}>Call events</SectionTitle>
                       <div className="flex flex-col gap-2" style={{ fontSize: 13 }}>
@@ -367,6 +367,22 @@ export default function CallLogsPage() {
                             {selected.compliance.recordingNotice ? " · recording notice given" : ""}
                             {selected.compliance.piiRedacted ? " · sensitive numbers redacted" : ""}
                             {selected.retentionPurgedAt ? " · transcript erased by retention policy" : selected.compliance.retentionDays ? ` · transcript kept ${selected.compliance.retentionDays} days` : ""}
+                          </div>
+                        )}
+                        {selected.crmSync && (
+                          <div className="ov-card-alt flex items-center justify-between gap-2" style={{ padding: 12 }}>
+                            <div>
+                              <b>HubSpot</b>{" · "}
+                              {selected.crmSync.status === "synced"
+                                ? `call logged${selected.crmSync.contactId ? (selected.crmSync.contactCreated ? " on a new contact" : " on the existing contact") : " (no phone or email to match a contact)"}`
+                                : `not sent: ${selected.crmSync.error || "error"}`}
+                            </div>
+                            {selected.crmSync.status !== "synced" && (
+                              <button type="button" className="ov-btn-ghost" onClick={async () => {
+                                try { const d = await pushCallToCrm(selected._id); setSelected((x) => ({ ...x, crmSync: d.crmSync })); }
+                                catch (e) { toast(errMsg(e, "Could not send to HubSpot"), "error"); }
+                              }}>Retry</button>
+                            )}
                           </div>
                         )}
                         {(selected.handoffs || []).map((h, i) => (

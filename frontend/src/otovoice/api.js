@@ -479,3 +479,29 @@ export async function rotateWidgetKey(agentId) {
   const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/widget/rotate`);
   return asObject(data);
 }
+
+// --- HubSpot CRM
+export async function getHubspot() {
+  const { data } = await axiosInstance.get(`${BASE}/integrations/hubspot`);
+  return asObject(data);
+}
+
+export async function saveHubspot(payload) {
+  const { data } = await axiosInstance.put(`${BASE}/integrations/hubspot`, payload);
+  return asObject(data);
+}
+
+export async function disconnectHubspot() {
+  const { data } = await axiosInstance.delete(`${BASE}/integrations/hubspot`);
+  return asObject(data);
+}
+
+export async function testHubspot() {
+  const { data } = await axiosInstance.post(`${BASE}/integrations/hubspot/test`);
+  return asObject(data);
+}
+
+export async function pushCallToCrm(callId) {
+  const { data } = await axiosInstance.post(`${BASE}/calls/${callId}/crm-push`);
+  return asObject(data);
+}

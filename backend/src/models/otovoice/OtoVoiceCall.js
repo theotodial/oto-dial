@@ -19,6 +19,8 @@ const OtoVoiceCallSchema = new Schema(
       amdResult: { type: String, default: "" },
     },
     extracted: { type: Schema.Types.Mixed, default: null },
+    // CRM push result: { provider: "hubspot", status: synced | failed, contactId, contactCreated, engagementId, error, at }
+    crmSync: { type: Schema.Types.Mixed, default: null },
     // Voicemail drop: { detected, action, result, beep, via (recording | agent_voice | carrier_tts), left, at }
     voicemail: { type: Schema.Types.Mixed, default: null },
     // Transfers: { mode (cold | warm), to, status (dialing | briefing | bridged | no_answer | failed), reason, summary, at, bridgedAt }
