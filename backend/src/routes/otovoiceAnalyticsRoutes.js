@@ -1,6 +1,7 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import { OtoVoiceCall, OtoVoiceAgent } from '../models/otovoice/index.js';
+import { summarizeQa } from '../services/otovoice/qa/qaTrends.js';
 
 const router = express.Router();
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -79,6 +80,26 @@ router.get('/analytics', asyncHandler(async (req, res) => {
   const names = new Map(agents.map((a) => [String(a._id), a.name]));
   const out = summarizeCalls(calls, { days });
   out.agents = out.agents.map((a) => ({ ...a, name: names.get(a.agentId) || a.name }));
+  res.json(out);
+}));
+
+// QA trends: scores over time, per agent, per criterion, lowest-scoring calls. real=1 leaves out Test Lab and test calls.
+router.get('/analytics/qa', asyncHandler(async (req, res) => {
+  const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
+  const userId = new mongoose.Types.ObjectId(String(req.userId));
+  const q = { userId, createdAt: { $gte: new Date(Date.now() - days * 86400000) }, 'qaResult.score': { $type: 'number' } };
+  if (req.query.agentId && mongoose.isValidObjectId(String(req.query.agentId))) q.agentId = new mongoose.Types.ObjectId(String(req.query.agentId));
+  if (String(req.query.real || '') === '1') { q.mode = { $ne: 'webrtc_test' }; q.testCall = { $ne: true }; }
+  const calls = await OtoVoiceCall.find(q)
+    .select('agentId agentName mode outcome summary startedAt createdAt qaResult.score qaResult.goalAchieved qaResult.checklist.criterion qaResult.checklist.passed')
+    .sort({ createdAt: -1 })
+    .limit(5000)
+    .lean();
+  const agents = await OtoVoiceAgent.find({ userId }).select('_id name').lean();
+  const names = new Map(agents.map((a) => [String(a._id), a.name]));
+  const out = summarizeQa(calls, { days });
+  out.agents = out.agents.map((a) => ({ ...a, name: names.get(a.agentId) || a.name }));
+  out.lowest = out.lowest.map((c) => ({ ...c, agentName: names.get(c.agentId) || c.agentName }));
   res.json(out);
 }));
 

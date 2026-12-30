@@ -521,3 +521,9 @@ export async function rotateSip(agentId) {
   const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/sip/rotate`);
   return asObject(data);
 }
+
+// --- QA trends
+export async function getQaTrends({ days = 30, real = false, agentId = "" } = {}) {
+  const { data } = await axiosInstance.get(`${BASE}/analytics/qa`, { params: { days, ...(real ? { real: 1 } : {}), ...(agentId ? { agentId } : {}) } });
+  return asObject(data);
+}

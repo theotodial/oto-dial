@@ -4,6 +4,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGri
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, errMsg, HERO_ART } from "../components/ui";
 import { getAnalytics } from "../api";
 import AbResultsCard from "../components/AbResultsCard";
+import QaTrendsCard from "../components/QaTrendsCard";
 
 const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(v * 100)}%`);
 const ms = (v) => (v ? `${v} ms` : "—");
@@ -87,6 +88,7 @@ export default function AnalyticsPage() {
         <Breakdown title="Outcomes" data={data?.outcomes} />
         <Breakdown title="How phone calls ended" data={data?.endReasons} />
       </div>
+      <QaTrendsCard days={days} />
       <AbResultsCard days={days} />
       <Card title="By agent">
         {!data?.agents?.length ? <p className="ov-text-muted" style={{ fontSize: 13 }}>No calls in this period.</p> : (

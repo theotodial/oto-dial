@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { PhoneCall, PhoneIncoming, Globe, PhoneOutgoing, MonitorSpeaker, Search, Bot, Mail, Code2, Loader2, Sparkles, AudioLines, MessageSquareText, ListChecks, Clock, DollarSign, Play, RefreshCw, Wrench, LayoutGrid } from "lucide-react";
-import { listCalls, analyzeCall, pushCallToCrm } from "../api";
+import { listCalls, analyzeCall, pushCallToCrm, getCall } from "../api";
 import CallQaRubricCard from "../components/CallQaRubricCard";
 import CallLatencyBreakdownCard from "../components/CallLatencyBreakdownCard";
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, Modal, Tabs, StatusBadge, useToasts, errMsg } from "../components/ui";
@@ -70,6 +70,11 @@ export default function CallLogsPage() {
 
   useEffect(() => {
     load();
+    // Deep link from Analytics (QA trends): /otovoice/calls?call=<id>
+    const id = new URLSearchParams(window.location.search).get("call");
+    if (id && /^[a-f0-9]{24}$/i.test(id)) {
+      getCall(id).then((c) => { if (c?._id) { setSelected(c); setDetailTab("overview"); } }).catch(() => {});
+    }
   }, []);
 
   const handleAnalyze = async (id) => {
