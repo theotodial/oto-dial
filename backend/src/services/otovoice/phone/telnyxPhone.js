@@ -385,7 +385,7 @@ export async function startPhoneCall({
     }
     session.callControlId = fsd.uuid;
     byCallControl.set(session.callControlId, token);
-    await Call.findByIdAndUpdate(callId, { status: "ringing", "carrier.fsUuid": fsd.uuid });
+    await Call.findByIdAndUpdate(callId, { status: "ringing", "carrier.callControlId": fsd.uuid });
     console.log("[OtoVoice Phone] dialing (freeswitch) callId=" + callId + " agent=" + agent._id + " test=" + free + " tts=" + sessionCfg.ttsProvider);
     return { ok: true, status: 200, callId, toNumber: to, fromNumber: from, agentName: agent.name, testCall: free, transport };
   }
@@ -723,7 +723,7 @@ export async function answerInboundCall(p, deps = {}) {
     userId, agentId: agent._id, agentName: agent.name, agentVersion: Number(agent.publishedVersion || 0), ...(agent.abVariant ? { abVariant: agent.abVariant } : {}),
     mode: "phone_inbound", direction: "inbound", status: "ringing",
     testCall: free, toNumber: to, fromNumber: from, callerPhone: from, startedAt: new Date(),
-    carrier: viaFs ? { provider: "freeswitch", fsUuid: ccid } : { provider: "telnyx", callControlId: ccid, ...(sipUser ? { channel: "sip" } : {}) },
+    carrier: viaFs ? { provider: "freeswitch", callControlId: ccid } : { provider: "telnyx", callControlId: ccid, ...(sipUser ? { channel: "sip" } : {}) },
   });
   const callId = String(call._id);
   const token = crypto.randomBytes(32).toString("hex");

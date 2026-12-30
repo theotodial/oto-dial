@@ -447,7 +447,8 @@ async function handleEslEvent(ev) {
   const name = ev["Event-Name"];
   if (name === "CUSTOM" && ev["Event-Subclass"] === "otovoice::inbound") {
     const uuid = String(ev["Unique-ID"] || "");
-    if (!isUuid(uuid) || !hooks.onInbound) return;
+    // Only the process running the FreeSWITCH transport answers AI inbound calls (the DID file is empty otherwise).
+    if (!isUuid(uuid) || !hooks.onInbound || phoneTransport() !== "freeswitch") return;
     const to = String(hv(ev, "ov_did") || "");
     const from = String(ev["Caller-Caller-ID-Number"] || hv(ev, "caller_id_number") || "");
     await hooks.onInbound({ carrier: "freeswitch", call_control_id: uuid, to, from, direction: "incoming" });
