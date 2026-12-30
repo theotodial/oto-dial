@@ -115,6 +115,7 @@ from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.turns.user_stop.turn_analyzer_user_turn_stop_strategy import TurnAnalyzerUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.turns.user_mute.mute_until_first_bot_complete_user_mute_strategy import MuteUntilFirstBotCompleteUserMuteStrategy
 
 class BoundedSmartTurnStop(TurnAnalyzerUserTurnStopStrategy):
     """Smart Turn with a hard ceiling. When the model calls a pause "mid-thought" Pipecat waits for its
@@ -703,6 +704,11 @@ def count_sent_audio(transport, counters: dict):
         return ok
 
     client.write_audio_frame = _counted
+
+
+def protected_greeting_strategies(cfg: dict) -> list:
+    """Non-interruptible first turn when compliance needs the greeting heard in full."""
+    return [MuteUntilFirstBotCompleteUserMuteStrategy()] if cfg.get("protectGreeting") else []
 
 
 KEYPAD_KEYS = set("0123456789*#")
@@ -1324,6 +1330,8 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(vad_analyzer=vad, user_turn_strategies=UserTurnStrategies(stop=[turn_stop]), user_turn_stop_timeout=1.2,
+            # Protected speech (recording notice / required disclosure in the greeting): caller can't interrupt turn 1.
+            user_mute_strategies=protected_greeting_strategies(cfg),
             # Browsers stop sending mic packets in silence, so Silero never sees the quiet it needs and the
             # 1 s idle fallback ended every turn (measured vadLag ~1000 ms in real Chrome). End it fast instead.
             audio_idle_timeout=AUDIO_IDLE_SECS),

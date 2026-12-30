@@ -13,3 +13,10 @@ test("keypad PIN: only with identity verification; prompt tells the agent to use
   const plain = applyComplianceToSession({ greeting: "Hi.", systemPrompt: "base" }, { compliance: { verifyIdentity: true } });
   assert.doesNotMatch(plain.systemPrompt, /keypad/);
 });
+
+test("protected speech: recording notice or greeting disclosure makes the first turn non-interruptible", () => {
+  assert.equal(applyComplianceToSession({ greeting: "Hi." }, { compliance: { recordingNotice: true } }).protectGreeting, true);
+  assert.equal(applyComplianceToSession({ greeting: "Hi." }, { compliance: { disclosure: "This is a debt collector." } }).protectGreeting, true);
+  assert.equal(applyComplianceToSession({ greeting: "Hi." }, { compliance: { disclosure: "x", verifyIdentity: true, disclosureTiming: "after_verification" } }).protectGreeting, undefined);
+  assert.equal(applyComplianceToSession({ greeting: "Hi." }, { compliance: {} }).protectGreeting, undefined);
+});

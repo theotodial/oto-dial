@@ -61,6 +61,9 @@ export function applyComplianceToSession(cfg, agent) {
   }
   if (c.redactPii) lines.push("Never ask for a full card number, CVV, full Social Security number or bank account number on this call. If the caller starts reading one, stop them politely and offer a secure way to pay or verify.");
   cfg.greeting = greeting.trim();
+  // Protected speech: a recording notice or a greeting disclosure must be heard in full, so the caller can't
+  // talk over the first turn (the engine mutes caller input until the agent finishes its greeting).
+  if (c.recordingNotice || (c.disclosure && (c.disclosureTiming === "greeting" || !c.verifyIdentity))) cfg.protectGreeting = true;
   if (lines.length) cfg.systemPrompt = String(cfg.systemPrompt || "") + "\n\nCOMPLIANCE (must follow):\n- " + lines.join("\n- ");
   return cfg;
 }

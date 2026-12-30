@@ -58,3 +58,10 @@ def test_star_clears_and_idle_flushes():
         await k.key("#")  # empty entry: nothing sent
         assert len(pushed) == 1
     asyncio.run(run())
+
+
+def test_protected_greeting_strategy():
+    from pipecat.turns.user_mute.mute_until_first_bot_complete_user_mute_strategy import MuteUntilFirstBotCompleteUserMuteStrategy
+    assert engine.protected_greeting_strategies({}) == []
+    s = engine.protected_greeting_strategies({"protectGreeting": True})
+    assert len(s) == 1 and isinstance(s[0], MuteUntilFirstBotCompleteUserMuteStrategy)
