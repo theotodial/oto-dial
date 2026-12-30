@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getMyNumbers } from '../services/numberService';
+import API from '../api';
 
 function MyNumbers() {
   const navigate = useNavigate();
@@ -47,6 +48,41 @@ function MyNumbers() {
     // Store the selected number for chat page
     localStorage.setItem('selectedNumber', number.number || number.id);
     navigate('/chat');
+  };
+
+  const isTollFree = (num) => {
+    const type = String(num.numberType || '');
+    const digits = String(num.phoneNumber || num.number || '').replace(/\D/g, '');
+    const npa = digits.length === 11 ? digits.slice(1, 4) : digits.slice(0, 3);
+    return type === 'toll_free' || ['800', '833', '844', '855', '866', '877', '888'].includes(npa);
+  };
+
+  const submitVerification = async (num) => {
+    const businessName = window.prompt('Business name for toll-free verification');
+    if (!businessName) return;
+    const corporateWebsite = window.prompt('Business website (https://...)', 'https://');
+    const businessAddr1 = window.prompt('Street address');
+    const businessCity = window.prompt('City');
+    const businessState = window.prompt('State');
+    const businessZip = window.prompt('ZIP');
+    const businessContactPhone = window.prompt('Contact phone');
+    const businessContactEmail = window.prompt('Contact email');
+    const res = await API.post(`/api/numbers/${num.id || num._id}/toll-free-verification`, {
+      businessName,
+      corporateWebsite,
+      businessAddr1,
+      businessCity,
+      businessState,
+      businessZip,
+      businessContactPhone,
+      businessContactEmail,
+    });
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    const refreshed = await getMyNumbers();
+    if (Array.isArray(refreshed)) setNumbers(refreshed);
   };
 
   if (loading) {
@@ -197,6 +233,23 @@ function MyNumbers() {
                     }}>
                       {num.status || 'Active'}
                     </span>
+                    {isTollFree(num) && String(num.smsVerificationStatus || 'unverified') !== 'verified' && (
+                      <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: '#92400e' }}>
+                        Verification Pending — submit business details to unlock live SMS
+                        <button
+                          type="button"
+                          onClick={() => submitVerification(num)}
+                          style={{ display: 'block', marginTop: '0.35rem', padding: '0.3rem 0.6rem', border: '1px solid #d97706', borderRadius: '4px', background: '#fffbeb', cursor: 'pointer' }}
+                        >
+                          Submit business details
+                        </button>
+                      </div>
+                    )}
+                    {num.lastSmsCarrierError && (
+                      <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', color: '#b91c1c' }}>
+                        Carrier: {num.lastSmsCarrierError}
+                      </div>
+                    )}
                   </td>
                   <td style={{
                     padding: '1rem',

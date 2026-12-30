@@ -75,6 +75,7 @@ export async function processInboundSms(payload) {
         direction: "inbound",
         source: "webhook",
         createdAt: sms.createdAt || new Date(),
+        telnyxMessageId: telnyxId || sms.telnyxMessageId || null,
       });
     } catch (billErr) {
       console.warn("[smsInboundProcessor] applySmsDeduction:", billErr?.message || billErr);

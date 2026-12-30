@@ -457,6 +457,12 @@ async function createOrUpdatePendingSubscription({
   applyPlanSnapshotToSubscription(subscription, plan);
 
   await subscription.save();
+  try {
+    const { syncTelnyxMessagingForUser } = await import("./dialerSmsCapabilityService.js");
+    await syncTelnyxMessagingForUser(user._id || subscription.userId);
+  } catch (smsErr) {
+    console.warn("⚠️ dialer SMS capability sync failed:", smsErr?.message || smsErr);
+  }
   return subscription;
 }
 
@@ -796,6 +802,12 @@ async function syncSubscriptionFromStripeObject(stripeSubscription, stripe, sour
   applyPlanSnapshotToSubscription(subscription, plan);
 
   await subscription.save();
+  try {
+    const { syncTelnyxMessagingForUser } = await import("./dialerSmsCapabilityService.js");
+    await syncTelnyxMessagingForUser(subscription.userId);
+  } catch (smsErr) {
+    console.warn("⚠️ dialer SMS capability sync failed:", smsErr?.message || smsErr);
+  }
 
   if (status === "active") {
     await activateSubscriptionAtomic({
@@ -1279,6 +1291,13 @@ export async function processSubscriptionDeleted(event, stripe) {
         },
       });
     }
+  }
+
+  try {
+    const { syncTelnyxMessagingProfile } = await import("./dialerSmsCapabilityService.js");
+    await syncTelnyxMessagingProfile(user._id);
+  } catch (smsErr) {
+    console.warn("⚠️ dialer SMS capability sync after cancel failed:", smsErr?.message || smsErr);
   }
 
   return { success: true };

@@ -126,7 +126,14 @@ export async function resolveInboundDeliveryDestination({
   // pt32u zero-balance rule: inbound is billed, so only ring the browser when the owner can
   // cover at least one 6-second bucket. Otherwise the call is recorded as missed (not dropped
   // mid-call). Fails open when the balance is unknown.
-  const creditGate = (deps?.evaluateCreditGate || evaluateInboundCallCreditGate)(sub);
+  let creditGate = (deps?.evaluateCreditGate || evaluateInboundCallCreditGate)(sub);
+  try {
+    const { checkInboundVoiceAllowed } = await import("./dialerFairUseService.js");
+    const fairUseGate = await checkInboundVoiceAllowed(userId);
+    if (fairUseGate.fairUse) creditGate = fairUseGate.ok ? { ok: true, reason: "fair_use" } : { ok: false, reason: fairUseGate.code || "fair_use_wallet_empty" };
+  } catch (fuErr) {
+    console.warn("[INBOUND BILLING] fair-use inbound gate failed", fuErr?.message || fuErr);
+  }
   if (!creditGate.ok) {
     console.warn("[INBOUND BILLING] not delivering: insufficient credits", {
       userId,

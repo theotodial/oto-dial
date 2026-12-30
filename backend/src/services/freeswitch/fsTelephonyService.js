@@ -506,7 +506,14 @@ async function onInboundRing(ev) {
     const mod = await import("../inboundBillingPolicy.js").catch(() => null);
     if (mod?.evaluateInboundCallCreditGate) {
       const sub = await loadUserSubscription(uid).catch(() => null);
-      const gate = mod.evaluateInboundCallCreditGate(sub);
+      let gate = mod.evaluateInboundCallCreditGate(sub);
+      try {
+        const { checkInboundVoiceAllowed } = await import("../dialerFairUseService.js");
+        const fairUseGate = await checkInboundVoiceAllowed(uid);
+        if (fairUseGate.fairUse) gate = fairUseGate.ok ? { ok: true } : { ok: false, reason: fairUseGate.code };
+      } catch {
+        /* keep credit gate */
+      }
       if (!gate.ok) {
         warn("inbound not delivered: insufficient credits", { userId: uid, did, ...gate });
         await Call.updateOne(
@@ -519,6 +526,22 @@ async function onInboundRing(ev) {
     }
   } catch (e) {
     warn("inbound credit gate error (fail-open)", { error: e?.message });
+  }
+  try {
+    const { getFairUseContext, countActiveOutboundCalls } = await import("../dialerFairUseService.js");
+    const ctx = await getFairUseContext(uid, { fresh: true });
+    if (ctx) {
+      const active = await countActiveOutboundCalls(uid);
+      // This inbound row is already counted; allow up to the plan limit, reject the next one.
+      if (active > ctx.limits.maxConcurrentCalls) {
+        warn("inbound not delivered: concurrent call limit", { userId: uid, did, active, limit: ctx.limits.maxConcurrentCalls });
+        await Call.updateOne({ _id: doc._id }, { $set: { failReason: "inbound-delivery:concurrency_limit", status: "busy", callEndedAt: new Date() } });
+        await fsApi(`uuid_kill ${uuid} USER_BUSY`).catch(() => {});
+        return;
+      }
+    }
+  } catch (e) {
+    warn("inbound concurrency gate error (fail-open)", { error: e?.message });
   }
   // Wake the owner's phone app (FCM). Fire-and-forget; no-op without FCM config / devices.
   pushCallEvent(uid, { type: "incoming_call", uuid, caller: from || "", did });

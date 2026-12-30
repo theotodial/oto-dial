@@ -32,11 +32,10 @@ const PLAN_COPY = {
     price: 29.99,
     tagline: 'For two callers sharing numbers and wallet.',
     features: [
-      '2 users · 2 active calls at a time',
-      '1 US local number included',
+      '1 US local number · 2 users / 2 concurrent lines',
       'Unlimited US/Canada calling',
       '1 call per second per user',
-      '250 SMS segments/mo included, then $0.02/segment',
+      '250 SMS segments/mo (inbound + outbound), then $0.02/segment',
       'Add team seats: $12/mo each',
     ],
   },
@@ -422,7 +421,7 @@ export default function Billing() {
 
         <Section id="wallet" kicker="Prepaid wallet" title={wallet ? `Balance ${usd(wallet.balanceUsd)}` : 'Prepaid wallet'}>
           <p className="-mt-2 mb-4 text-sm text-gray-600 dark:text-gray-400">
-            Your wallet pays for SMS beyond any included segments ($0.02/segment), and extra numbers ($3.99/mo). It is never charged automatically from your card.
+            Your wallet pays for Super SMS beyond the 250 included segments ($0.02/segment, inbound and outbound), extra numbers ($3.99/mo) and minutes beyond fair use. Basic does not include SMS. The wallet is never charged automatically from your card.
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {TOPUPS.map((amt) => (

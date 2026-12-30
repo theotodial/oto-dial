@@ -11,6 +11,14 @@ import {
   isCustomPackageActive,
 } from "./customPackageService.js";
 import { getLatestSubscriptionCreditSnapshot } from "./creditLedgerService.js";
+import { isDialerFairUseEnabled, resolveDialerPlanKey } from "../config/dialerPlans.js";
+
+function dialerSmsEnabled(subscription, unlimited, smsLimit, creditsLimit) {
+  const planKey = isDialerFairUseEnabled() ? resolveDialerPlanKey(subscription) : null;
+  if (planKey === "basic") return false;
+  if (planKey === "super") return true;
+  return unlimited || smsLimit > 0 || creditsLimit > 0;
+}
 
 export function buildEffectiveUsage({ subscription, customPackage, activityUsage = null }) {
   if (subscription) {
@@ -73,7 +81,7 @@ export function buildEffectiveUsage({ subscription, customPackage, activityUsage
       smsLimit,
       minutesLimit,
       creditsLimit,
-      isSmsEnabled: unlimited || smsLimit > 0 || creditsLimit > 0,
+      isSmsEnabled: dialerSmsEnabled(subscription, unlimited, smsLimit, creditsLimit),
       // v1 telecom-credit plans: calling is enabled by a credit grant (or legacy minutes) and the
       // plan's voice policy. creditsLimit>0 covers the new credit plans; minutesLimit kept for legacy.
       isCallEnabled: !voiceOff && (unlimited || creditsLimit > 0 || minutesLimit > 0),
@@ -373,7 +381,7 @@ export async function loadUserSubscription(userId) {
     voiceCallsEnabled: subForUsage.voiceCallsEnabled !== false,
     smsCampaignPlan: Boolean(subForUsage.smsCampaignPlan),
     isCallEnabled: !voiceOff && (unlimited || creditsLimit > 0 || minutesLimit > 0),
-    isSmsEnabled: unlimited || smsLimit > 0 || creditsLimit > 0,
+    isSmsEnabled: dialerSmsEnabled(subscription, unlimited, smsLimit, creditsLimit),
     isManuallyEnabled,
     source: "subscription",
     numbers: numbers.map((n) => ({

@@ -38,7 +38,7 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
     <div>
       {guard?.paused && (
         <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-200">
-          Outbound calling is paused on this account for a compliance review. Please contact support.
+          {guard.pausedReason || 'Outbound calling is paused on this account.'} Daily limits reset at 00:00 UTC.
         </div>
       )}
       <div className={`grid gap-3 ${compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'}`}>
@@ -48,7 +48,7 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
         <Tile label="Today's Calls" footer={`${calls.active}/${calls.maxConcurrent} line${calls.maxConcurrent === 1 ? '' : 's'} in use`}>
           <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{fmt(calls.today)}</p>
         </Tile>
-        <Tile label="SMS Credits" footer={sms.included > 0 ? 'Resets each billing cycle, then $0.02/segment from wallet' : 'SMS is not included on your plan'}>
+        <Tile label="SMS Credits" footer={sms.included > 0 ? 'Inbound + outbound. Resets each billing cycle, then $0.02/segment from wallet' : 'SMS is not included on Basic'}>
           {sms.included > 0 ? (
             <>
               <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
@@ -62,7 +62,7 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
             </p>
           )}
         </Tile>
-        <Tile label="Prepaid Wallet" footer="For SMS & extra numbers">
+        <Tile label="Prepaid Wallet" footer="For Super SMS, extra numbers & overages">
           <div className="mt-1 flex items-center justify-between gap-2">
             <p className={`text-xl font-semibold ${walletEmpty ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 dark:text-white'}`}>{usd(wallet?.balanceUsd)}</p>
             {!usage?.viewer?.teamMember && (

@@ -315,6 +315,13 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
       phoneNumber = destE164;
       toNumber = destE164;
 
+      const { evaluateNanpDestination } = await import("../utils/nanpDestinationPolicy.js");
+      const nanp = evaluateNanpDestination(destE164);
+      if (!nanp.ok) {
+        await persistFailedCallAttempt(req, { phoneNumber: destE164, fromNumber, toNumber: destE164 }, nanp.code);
+        return res.status(403).json({ success: false, error: nanp.error, code: nanp.code });
+      }
+
       const policyCheck = await enforceTelecomPolicy({
         userId: req.userId,
         channel: "call",
@@ -624,7 +631,7 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
         return res.status(429).json({
           success: false,
           code: "CONCURRENCY_LIMIT",
-          error: `Your ${fairUseGate.limits.planName} plan allows ${n} active call${n === 1 ? "" : "s"} at a time. Finish a call first.`,
+          error: `Concurrent call limit reached (${slot.active}/${n}) — upgrade or add an extra line`,
           upgradeUrl: "/billing",
         });
       }

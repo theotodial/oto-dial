@@ -169,7 +169,7 @@ export default function Team() {
           <Card className="text-center">
             <p className="text-base font-semibold text-gray-900 dark:text-white">1 user max — upgrade to Super to add team seats</p>
             <p className="mx-auto mt-2 max-w-lg text-sm text-gray-600 dark:text-gray-400">
-              Super includes 2 users, 2 concurrent calls, unlimited calling and 250 SMS segments a month. Add more users any time with an Extra Team User + Concurrent Line ($12/mo).
+              Super includes 1 US local number · 2 users / 2 concurrent lines, unlimited calling and 250 SMS segments a month. Add more users any time with an Extra Team User + Concurrent Line ($12/mo).
             </p>
             <button type="button" onClick={() => navigate('/billing#plans')} className="mt-4 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
               {team?.planKey === 'basic' ? 'Upgrade to Super ($29.99/mo)' : 'Choose a plan'}

@@ -37,6 +37,25 @@ const phoneNumberSchema = new mongoose.Schema(
       default: null
     },
 
+    numberType: {
+      type: String,
+      enum: ["local", "toll_free", "unknown"],
+      default: "unknown"
+    },
+
+    smsVerificationStatus: {
+      type: String,
+      enum: ["verified", "pending", "unverified", "rejected"],
+      default: "unverified",
+      index: true
+    },
+
+    smsVerificationReason: { type: String, default: null },
+    tollFreeVerificationId: { type: String, default: null },
+    reservedInternal: { type: Boolean, default: false },
+    lastSmsCarrierError: { type: String, default: null },
+    lastSmsCarrierErrorAt: { type: Date, default: null },
+
     // Set when the number is released (admin release, or reconcile found it gone from Telnyx)
     releasedAt: { type: Date, default: null },
     releasedReason: { type: String, default: null },

@@ -904,6 +904,8 @@ async function startServer() {
     try {
       await ensureDialerWalletIndexes();
       startDialerFairUseWorker();
+      const { ensureReservedTollFreeIsolation } = await import("./src/services/dialerSmsCapabilityService.js");
+      await ensureReservedTollFreeIsolation();
     } catch (fairUseErr) {
       console.error("⚠️ Dialer fair-use worker failed to start:", fairUseErr.message);
     }

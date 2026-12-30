@@ -109,7 +109,7 @@ export async function reserveSmsCredits(userId, smsParts, idempotencyKey) {
       const { holdSmsSegments } = await import("./dialerFairUseService.js");
       fairUseHold = await holdSmsSegments({ userId: uid, key: `${String(uid)}:${key}`, parts });
     } catch (holdErr) {
-      if (holdErr?.code === "SMS_NOT_IN_PLAN") {
+      if (holdErr?.code === "SMS_NOT_IN_PLAN" || holdErr?.code === "SMS_NOT_INCLUDED") {
         throw new SmsGuardError("SMS_NOT_IN_PLAN", holdErr.message);
       }
       if (holdErr?.code === "SMS_BALANCE_EXHAUSTED") {

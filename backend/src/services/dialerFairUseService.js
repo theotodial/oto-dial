@@ -3,9 +3,9 @@
  *
  * State lives on the active Subscription document under `fairUse` (written with single-document
  * atomic updates only), the prepaid wallet lives in dialer_wallets (see dialerWalletService):
- *  - fairUse.monthlyMinutesUsed      fair-use minutes this billing cycle (ceil per connected call)
+ *  - fairUse.monthlyMinutesUsed      fair-use minutes this billing cycle (ceil per connected call, both directions)
  *  - fairUse.dailyOutboundCalls      outbound calls placed today (UTC), reserved atomically at dial time
- *  - fairUse.includedSmsSegmentsRemaining  Super's 250 included segments, reset each paid cycle
+ *  - fairUse.includedSmsSegmentsRemaining  Super's 250 included segments (inbound + outbound), reset each paid cycle
  *  - fairUse.resetInvoiceIds         paid invoices that already reset the cycle (idempotency)
  * Subscriptions on any other plan keep the existing telecom-credit engine untouched.
  * Kill switch: DIALER_FAIR_USE_ENABLED=false reverts Basic/Super to the credit engine instantly.
@@ -29,6 +29,7 @@ import { creditWallet, debitWallet, getWalletBalanceMills } from "./dialerWallet
 
 export const ACTIVE_OUTBOUND_STATUSES = ["queued", "initiated", "dialing", "ringing", "early-media", "answered", "in-progress"];
 const TERMINAL_STATUSES = ["completed", "failed", "rejected", "canceled", "busy", "no-answer", "missed"];
+const UNANSWERED_STATUSES = ["failed", "rejected", "canceled", "busy", "no-answer", "missed"];
 const ACTIVE_CALL_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 const CACHE_TTL_MS = 3000;
 const ctxCache = new Map();
@@ -61,13 +62,23 @@ export function billableMinutesForSeconds(seconds) {
 
 export function connectedSecondsOf(call = {}) {
   if (!call.callAnsweredAt && !call.callBridgedAt) return 0;
-  const candidates = [call.billedSeconds, call.finalDurationSeconds, call.durationSeconds, call.answeredDuration, call.usageCountedSeconds]
+  const candidates = [call.billedSeconds, call.answeredDuration, call.finalDurationSeconds, call.usageCountedSeconds, call.durationSeconds]
     .map((v) => Number(v))
     .filter((v) => Number.isFinite(v) && v > 0);
   if (candidates.length) return Math.floor(candidates[0]);
-  const a = call.callAnsweredAt ? new Date(call.callAnsweredAt).getTime() : 0;
+  const a = new Date(call.callAnsweredAt || call.callBridgedAt).getTime();
   const e = call.callEndedAt ? new Date(call.callEndedAt).getTime() : 0;
   return a && e && e > a ? Math.floor((e - a) / 1000) : 0;
+}
+
+export function ringingSecondsOf(call = {}) {
+  const stored = Number(call.ringingDuration);
+  if (Number.isFinite(stored) && stored > 0) return Math.floor(stored);
+  const start = call.callRingingAt || call.callInitiatedAt || call.createdAt;
+  const end = call.callAnsweredAt || call.callEndedAt;
+  if (!start || !end) return 0;
+  const ms = new Date(end).getTime() - new Date(start).getTime();
+  return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
 }
 
 /** Monthly windows anchored at periodStart, for subscriptions without Stripe (admin/manual). */
@@ -132,7 +143,13 @@ async function computeInitialState(sub, planKey, now = new Date()) {
   if (limits.includedSmsSegments > 0) {
     const [smsAgg] = await SMS.collection
       .aggregate([
-        { $match: { user: uid, direction: "outbound", createdAt: { $gte: windowStart }, status: { $nin: ["failed", "rejected"] } } },
+        {
+          $match: {
+            user: uid,
+            createdAt: { $gte: windowStart },
+            $or: [{ direction: "inbound" }, { direction: "outbound", status: { $nin: ["failed", "rejected"] } }],
+          },
+        },
         { $group: { _id: null, parts: { $sum: { $ifNull: ["$smsCostInfo.smsParts", 1] } } } },
       ])
       .toArray();
@@ -251,14 +268,10 @@ async function getAccountGuard(uid) {
   return u?.dialerGuard || {};
 }
 
-/** Voice balance gate (also used by conference legs): paused accounts and over-cap with $0 wallet. */
-export async function checkVoiceBalance(userId, ctxIn = null) {
+/** Over-cap wallet gate shared by outbound and inbound voice. */
+export async function checkFairUseVoiceBudget(userId, ctxIn = null) {
   const ctx = ctxIn || (await getFairUseContext(userId, { fresh: true }));
   if (!ctx) return { ok: true, fairUse: false };
-  const guard = await getAccountGuard(ctx.userId);
-  if (guard.pausedAt) {
-    return block(403, "DIALER_PAUSED", "Outbound calling is paused on this account for a compliance review. Please contact support.");
-  }
   const used = Number(ctx.fairUse.monthlyMinutesUsed || 0);
   const cap = ctx.limits.monthlyFairUseMinutes;
   if (used >= cap) {
@@ -272,6 +285,78 @@ export async function checkVoiceBalance(userId, ctxIn = null) {
     }
   }
   return { ok: true, fairUse: true, used, cap };
+}
+
+/** Voice balance gate (also used by conference legs): paused accounts and over-cap with $0 wallet. */
+export async function checkVoiceBalance(userId, ctxIn = null) {
+  const ctx = ctxIn || (await getFairUseContext(userId, { fresh: true }));
+  if (!ctx) return { ok: true, fairUse: false };
+  const guard = await getAccountGuard(ctx.userId);
+  if (guard.pausedAt) {
+    const reason = String(guard.pausedReason || "Outbound calling is paused on this account.").trim();
+    return block(403, "DIALER_PAUSED", `${reason} Daily limits reset at 00:00 UTC.`);
+  }
+  return checkFairUseVoiceBudget(userId, ctx);
+}
+
+/** Inbound voice: Telnyx bills connected inbound minutes. Over-cap + empty wallet does not ring. */
+export async function checkInboundVoiceAllowed(userId) {
+  return checkFairUseVoiceBudget(userId);
+}
+
+async function countTodayOutboundStats(userId, now = new Date()) {
+  const uid = oid(userId);
+  const today = utcDayStart(now);
+  const [unanswered, connected, ringingAgg] = await Promise.all([
+    Call.collection.countDocuments({
+      user: uid,
+      direction: "outbound",
+      createdAt: { $gte: today },
+      status: { $in: UNANSWERED_STATUSES },
+    }),
+    Call.collection.countDocuments({
+      user: uid,
+      direction: "outbound",
+      createdAt: { $gte: today },
+      callAnsweredAt: { $ne: null },
+    }),
+    Call.collection
+      .aggregate([
+        {
+          $match: {
+            user: uid,
+            direction: "outbound",
+            createdAt: { $gte: today },
+            callAnsweredAt: null,
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            secs: {
+              $sum: {
+                $ifNull: [
+                  "$ringingDuration",
+                  {
+                    $cond: [
+                      { $and: [{ $ne: ["$callEndedAt", null] }, { $ne: ["$callRingingAt", null] }] },
+                      { $divide: [{ $subtract: ["$callEndedAt", "$callRingingAt"] }, 1000] },
+                      0,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ])
+      .toArray(),
+  ]);
+  return {
+    unanswered,
+    connected,
+    ringingSeconds: Math.max(0, Math.floor(Number(ringingAgg?.[0]?.secs || 0))),
+  };
 }
 
 /** Active calls on the account (inbound + outbound), used for the concurrent-call limit. */
@@ -335,18 +420,45 @@ export async function checkOutboundCallAllowed({ accountUserId, actorUserId = nu
   const balance = await checkVoiceBalance(accountUserId, ctx);
   if (!balance.ok) return balance;
 
+  const todayStats = await countTodayOutboundStats(ctx.userId, now);
+  if (todayStats.unanswered >= ctx.limits.dailyUnansweredCallCap) {
+    return block(
+      429,
+      "DAILY_UNANSWERED_CAP",
+      `You've reached today's limit of ${ctx.limits.dailyUnansweredCallCap} unanswered outbound calls on the ${ctx.limits.planName} plan. It resets at 00:00 UTC.`,
+      { unanswered: todayStats.unanswered, limit: ctx.limits.dailyUnansweredCallCap }
+    );
+  }
+  if (todayStats.ringingSeconds >= ctx.limits.dailyRingingSecondsCap) {
+    return block(
+      429,
+      "DAILY_RINGING_CAP",
+      `You've reached today's ringing limit on the ${ctx.limits.planName} plan. Outbound calling resumes at 00:00 UTC.`,
+      { ringingSeconds: todayStats.ringingSeconds, limit: ctx.limits.dailyRingingSecondsCap }
+    );
+  }
+  const attemptsToday = ctx.fairUse.dailyKey === utcDayKey(now) ? Number(ctx.fairUse.dailyOutboundCalls || 0) : 0;
+  if (attemptsToday >= ctx.limits.coldCallMinAttempts) {
+    const connectRate = attemptsToday > 0 ? todayStats.connected / attemptsToday : 1;
+    if (connectRate < ctx.limits.coldCallMaxConnectRate) {
+      return block(
+        429,
+        "COLD_CALL_BLOCK",
+        `Outbound calling is paused for today because too few calls connected. It resets at 00:00 UTC.`,
+        { attempts: attemptsToday, connected: todayStats.connected, connectRate }
+      );
+    }
+  }
+
   const active = await countActiveOutboundCalls(ctx.userId);
   if (active >= ctx.limits.maxConcurrentCalls) {
     const n = ctx.limits.maxConcurrentCalls;
-    const upgrade =
-      ctx.planKey === "basic"
-        ? " Upgrade to Super ($29.99/mo) for 2 simultaneous calls."
-        : " Add an Extra User + Concurrent Line ($12/mo) for another simultaneous call.";
-    return block(429, "CONCURRENCY_LIMIT", `Your ${ctx.limits.planName} plan allows ${n} active call${n === 1 ? "" : "s"} at a time. Finish a call first.${upgrade}`, {
-      active,
-      limit: n,
-      upgradeUrl: "/billing",
-    });
+    return block(
+      429,
+      "CONCURRENCY_LIMIT",
+      `Concurrent call limit reached (${active}/${n}) — upgrade or add an extra line`,
+      { active, limit: n, upgradeUrl: "/billing" }
+    );
   }
 
   const cpsOk = await acquireCpsSlot(actorUserId || ctx.userId, ctx.limits.cpsPerUser, now);
@@ -432,7 +544,7 @@ export async function meterCompletedCall(callOrId) {
     { $set: { fairUseMeteredAt: new Date(), fairUseMinutes: minutes, fairUseSeconds: seconds, fairUseSubscriptionId: ctx.subscriptionId } }
   );
   if (!lock.modifiedCount) return { ok: true, duplicate: true };
-  if (minutes <= 0) return { ok: true, minutes: 0 };
+  if (minutes <= 0) return { ok: true, minutes: 0, ringingSeconds: ringingSecondsOf(call) };
 
   const after = await Subscription.collection.findOneAndUpdate(
     { _id: ctx.subscriptionId },
@@ -572,10 +684,7 @@ export async function holdSmsSegments({ userId, key, parts, encoding = null }) {
       await returnIncludedSegments(ctx.subscriptionId, fromIncluded, ctx.planKey, ctx.subscription.extraUserSeats);
       await DialerSmsHold.collection.deleteOne({ key: holdKey, status: "pending" });
       invalidateFairUseCache(ctx.userId);
-      const msg =
-        ctx.limits.includedSmsSegments > 0
-          ? `You've used your ${ctx.limits.includedSmsSegments} included SMS segments and your prepaid wallet can't cover this message (${n} segment${n === 1 ? "" : "s"} at $0.02). Top up your wallet to keep texting.`
-          : `Texts on the Basic plan are billed from your prepaid wallet at $0.02 per segment. Your wallet can't cover this message (${n} segment${n === 1 ? "" : "s"}). Top up to send.`;
+      const msg = `You've used your ${ctx.limits.includedSmsSegments} included SMS segments and your prepaid wallet can't cover this message (${n} segment${n === 1 ? "" : "s"} at $0.02). Top up your wallet to keep texting.`;
       throw Object.assign(new Error(msg), { code: "SMS_BALANCE_EXHAUSTED", topUpUrl: "/billing#wallet" });
     }
     walletMills = debit.appliedMills;
@@ -586,6 +695,9 @@ export async function holdSmsSegments({ userId, key, parts, encoding = null }) {
     { returnDocument: "after" }
   );
   invalidateFairUseCache(ctx.userId);
+  import("./dialerSmsCapabilityService.js")
+    .then((m) => m.syncTelnyxMessagingForUser(ctx.userId))
+    .catch(() => {});
   return { fairUse: true, hold };
 }
 
@@ -669,6 +781,25 @@ export async function getSmsHold(key) {
   return DialerSmsHold.collection.findOne({ key: String(key) });
 }
 
+/** Charge an inbound Super SMS against the 250-segment quota, then the wallet. Basic is refused. */
+export async function chargeInboundSmsSegments({ userId, telnyxId, parts, encoding = null, smsId = null }) {
+  const ctx = await getFairUseContext(userId, { fresh: true });
+  if (!ctx) return { fairUse: false, allowed: true };
+  const id = String(telnyxId || smsId || "").trim();
+  if (!id) return { fairUse: true, allowed: false, code: "SMS_ID_MISSING" };
+  const key = `inbound:${String(ctx.userId)}:${id}`;
+  try {
+    const held = await holdSmsSegments({ userId: ctx.userId, key, parts, encoding });
+    await settleSmsHold(key, { finalParts: parts, smsId });
+    return { fairUse: true, allowed: true, hold: held.hold, key };
+  } catch (err) {
+    if (err?.code === "SMS_NOT_INCLUDED" || err?.code === "SMS_NOT_IN_PLAN" || err?.code === "SMS_BALANCE_EXHAUSTED") {
+      return { fairUse: true, allowed: false, code: err.code, error: err.message };
+    }
+    throw err;
+  }
+}
+
 /* ------------------------------------------------------------- Cycle resets ------------------------------------------------------------- */
 
 export function invoiceSubscriptionId(invoice = {}) {
@@ -718,7 +849,12 @@ export async function resetFairUseCycleForPaidInvoice(subscriptionOrId, { invoic
     }
   );
   invalidateFairUseCache(sub.userId);
-  if (res.modifiedCount) console.log("[FAIR USE] cycle reset", { subscriptionId: String(subId), invoiceId, source });
+  if (res.modifiedCount) {
+    console.log("[FAIR USE] cycle reset", { subscriptionId: String(subId), invoiceId, source });
+    import("./dialerSmsCapabilityService.js")
+      .then((m) => m.syncTelnyxMessagingForUser(sub.userId))
+      .catch((err) => console.warn("[DIALER SMS] post-reset sync failed", err?.message || err));
+  }
   return { ok: true, reset: Boolean(res.modifiedCount) };
 }
 
@@ -789,20 +925,27 @@ export async function getUsageSnapshot(userId) {
     calls: {
       today: f.dailyKey === today ? Number(f.dailyOutboundCalls || 0) : 0,
       dailyCap: l.dailyOutboundCallCap,
+      unansweredCap: l.dailyUnansweredCallCap,
+      ringingSecondsCap: l.dailyRingingSecondsCap,
       active: activeCalls,
       maxConcurrent: l.maxConcurrentCalls,
       resetsAt: new Date(utcDayStart().getTime() + 86400000).toISOString(),
     },
     sms: {
+      enabled: l.includedSmsSegments > 0,
       included: l.includedSmsSegments,
       remaining: l.includedSmsSegments > 0 ? Math.max(0, Number(f.includedSmsSegmentsRemaining ?? l.includedSmsSegments)) : 0,
       usdPerSegment: l.rates.smsUsdPerSegment,
+      directions: l.includedSmsSegments > 0 ? "inbound+outbound" : "none",
     },
     wallet,
     guard: {
       paused: Boolean(guard.pausedAt),
+      pausedReason: guard.pausedReason || null,
+      pausedAt: guard.pausedAt || null,
       sdcFlagged: guard.sdc?.status === "flagged",
       sdcRatio: guard.sdc?.ratio ?? null,
+      resetAtUtc: "00:00 UTC",
     },
   };
 }
@@ -816,6 +959,9 @@ export default {
   checkVoiceBalance,
   meterCompletedCall,
   holdSmsSegments,
+  chargeInboundSmsSegments,
+  checkInboundVoiceAllowed,
+  checkFairUseVoiceBudget,
   releaseSmsHold,
   settleSmsHold,
   resetFairUseCycleForPaidInvoice,

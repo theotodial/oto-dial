@@ -75,6 +75,12 @@ export async function applyTopupSession(session, { expectedUserId = null } = {})
     } catch {
       /* ignore */
     }
+    try {
+      const { syncTelnyxMessagingForUser } = await import("./dialerSmsCapabilityService.js");
+      await syncTelnyxMessagingForUser(meta.userId);
+    } catch (smsErr) {
+      console.warn("[DIALER SMS] post-topup messaging sync failed", smsErr?.message || smsErr);
+    }
   }
   return { ok: r.ok, duplicate: r.duplicate, amountUsd: amount, balanceAfterMills: r.balanceAfterMills };
 }

@@ -2030,6 +2030,14 @@ router.post(
       } catch (attachErr) {
         provisioningWarnings.push(`Messaging attach pending: ${extractTelnyxErrorMessage(attachErr)}`);
       }
+      try {
+        const { markNumberTypeAndVerification } = await import("../services/smsVerificationService.js");
+        await markNumberTypeAndVerification(phoneNumberDoc, { numberType: phoneNumberDoc.numberType });
+        const { syncTelnyxMessagingProfile } = await import("../services/dialerSmsCapabilityService.js");
+        await syncTelnyxMessagingProfile(user._id);
+      } catch (smsSyncErr) {
+        provisioningWarnings.push(`SMS capability sync pending: ${smsSyncErr?.message || smsSyncErr}`);
+      }
 
       // CONFIGURE VOICE - Set connection ID for incoming calls
       const connectionId = getInboundVoiceConnectionId();

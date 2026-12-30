@@ -11,6 +11,7 @@ import mongoose from "mongoose";
 
 process.env.DIALER_NOTIFY_EMAILS = "false";
 process.env.DIALER_FAIR_USE_WORKER = "false";
+process.env.DIALER_SMS_SKIP_TELNYX = "true";
 
 let MMS = null;
 try {
@@ -250,7 +251,42 @@ test("metering: under cap no wallet; overage $0.015/min; idempotent; $0 wallet b
   assert.equal((await S.fu.checkOutboundCallAllowed({ accountUserId: userId, actorUserId: userId })).ok, true);
 });
 
-test("SMS: Super uses 250 included first then wallet; Basic wallet only; GSM vs Unicode; $0 blocks", { skip }, async () => {
+test("hard block: unanswered and ringing caps stop cold-call drain", { skip }, async () => {
+  const { userId } = await makeAccount({ plan: "basic" });
+  const now = new Date();
+  for (let i = 0; i < 50; i += 1) {
+    await M.Call.collection.insertOne({
+      user: userId,
+      direction: "outbound",
+      status: "no-answer",
+      ringingDuration: 20,
+      callRingingAt: now,
+      callEndedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  const unanswered = await S.fu.checkOutboundCallAllowed({ accountUserId: userId, actorUserId: userId });
+  assert.equal(unanswered.code, "DAILY_UNANSWERED_CAP");
+
+  const ring = await makeAccount({ plan: "basic" });
+  await M.Call.collection.insertOne({
+    user: ring.userId,
+    direction: "outbound",
+    status: "no-answer",
+    ringingDuration: 1200,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const ringing = await S.fu.checkOutboundCallAllowed({ accountUserId: ring.userId, actorUserId: ring.userId });
+  assert.equal(ringing.code, "DAILY_RINGING_CAP");
+
+  const cold = await makeAccount({ plan: "basic", fairUse: { dailyKey: S.fu.utcDayKey(), dailyOutboundCalls: 40 } });
+  const blocked = await S.fu.checkOutboundCallAllowed({ accountUserId: cold.userId, actorUserId: cold.userId });
+  assert.equal(blocked.code, "COLD_CALL_BLOCK");
+});
+
+test("SMS: Super uses 250 included first then wallet; Basic has no SMS; GSM vs Unicode; $0 blocks", { skip }, async () => {
   const { calculateSmsParts } = await import("../src/services/smsBillingService.js");
   const sup = await makeAccount({ plan: "super", fairUse: { includedSmsSegmentsRemaining: 2 } });
   const gsm = calculateSmsParts("a".repeat(150)); // 1
@@ -272,6 +308,13 @@ test("SMS: Super uses 250 included first then wallet; Basic wallet only; GSM vs 
   await S.fu.releaseSmsHold("s1");
   assert.equal((await freshSub(sup.subId)).fairUse.includedSmsSegmentsRemaining, 1);
 
+  const inboundAcc = await makeAccount({ plan: "super", fairUse: { includedSmsSegmentsRemaining: 1 } });
+  const inbound = await S.fu.chargeInboundSmsSegments({ userId: inboundAcc.userId, telnyxId: "in-1", parts: 1 });
+  assert.equal(inbound.allowed, true);
+  assert.equal((await freshSub(inboundAcc.subId)).fairUse.includedSmsSegmentsRemaining, 0, "inbound uses the same 250 quota");
+  const inboundBlocked = await S.fu.chargeInboundSmsSegments({ userId: inboundAcc.userId, telnyxId: "in-2", parts: 1 });
+  assert.equal(inboundBlocked.allowed, false);
+
   const bas = await makeAccount({ plan: "basic" });
   // Basic has no SMS: blocked even with wallet funds.
   await assert.rejects(S.fu.holdSmsSegments({ userId: bas.userId, key: "b1", parts: 1 }), (e) => e.code === "SMS_NOT_IN_PLAN");
@@ -279,6 +322,8 @@ test("SMS: Super uses 250 included first then wallet; Basic wallet only; GSM vs 
   S.fu.invalidateFairUseCache(bas.userId);
   await assert.rejects(S.fu.holdSmsSegments({ userId: bas.userId, key: "b2", parts: uni }), (e) => e.code === "SMS_NOT_IN_PLAN");
   assert.equal(await balance(bas.userId), 100, "blocked Basic send does not touch the wallet");
+  const basicInbound = await S.fu.chargeInboundSmsSegments({ userId: bas.userId, telnyxId: "in-basic", parts: 1 });
+  assert.equal(basicInbound.allowed, false);
 });
 
 test("cycle reset: paid renewal resets once; failed payment and old invoices never reset; reconciliation covers missed webhook", { skip }, async () => {

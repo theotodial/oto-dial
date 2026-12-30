@@ -379,7 +379,8 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
       // but only for messages created after TELECOM_INBOUND_BILLING_START (no retroactive billing).
       const billInbound = inbound && isInboundBillingActiveFor(options.createdAt || new Date());
       // Basic/Super (fair use): outbound segments were held before send (included/wallet) and are
-      // trued-up here to Telnyx's reported parts; inbound texts are not charged. No telecom credits.
+      // trued-up here to Telnyx's reported parts. Super inbound is charged the same way
+      // (Telnyx bills both directions). Basic has no SMS. No telecom credits.
       let fairUseHandled = false;
       try {
         const fu = await import("./dialerFairUseService.js");
@@ -391,6 +392,22 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
             fairUseHandled = true;
           }
         } else if (inbound && (await fu.isFairUseAccount(uid))) {
+          const inboundKey = `inbound:${String(uid)}:${String(options.telnyxMessageId || oid)}`;
+          const existingHold = await fu.getSmsHold(inboundKey);
+          if (!existingHold) {
+            const charged = await fu.chargeInboundSmsSegments({
+              userId: uid,
+              telnyxId: options.telnyxMessageId || String(oid),
+              parts: actualParts,
+              encoding,
+              smsId: oid,
+            });
+            if (!charged.allowed) {
+              console.warn("[smsBilling] fair-use inbound SMS refused after store", charged);
+            }
+          } else if (existingHold.status === "held") {
+            await fu.settleSmsHold(inboundKey, { finalParts: options.carrierParts || actualParts, smsId: oid });
+          }
           fairUseHandled = true;
         }
       } catch (fuErr) {

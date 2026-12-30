@@ -23,11 +23,11 @@ const FAQS = [
   },
   {
     q: 'Is OTODIAL a TextNow alternative?',
-    a: 'If you leave TextNow for something built for dialing, OTODIAL is that TextNow alternative—a browser softphone workspace, SMS from your US number (250 segments/mo included on Super, $0.02/segment from the wallet otherwise), and zero ad clutter.',
+    a: 'If you leave TextNow for something built for dialing, OTODIAL is that TextNow alternative—a browser softphone workspace, SMS on Super (250 segments/mo inbound and outbound, then $0.02/segment from the wallet), and zero ad clutter. Basic is calling-only.',
   },
   {
     q: 'Can I use OTODIAL for cold calling?',
-    a: 'Yes. OTODIAL is built as cold calling software: keypad-first flows, unlimited US/Canada calling, and SMS follow-ups from the same number. Calls are paced at 1 per second per user.',
+    a: 'Yes. OTODIAL is built as cold calling software: keypad-first flows, unlimited US/Canada calling, and SMS follow-ups on Super. Calls are paced at 1 per second per user.',
   },
   {
     q: 'Does every plan include a free US virtual number?',
@@ -35,7 +35,7 @@ const FAQS = [
   },
   {
     q: 'Can I send SMS using my US virtual number?',
-    a: 'Yes. Messages are billed per segment as reported by the carrier (160 characters, or 70 with emoji/Unicode). Super includes 250 segments each cycle, counting sent and received texts; after that, texts are $0.02/segment from your prepaid wallet. SMS is not included on Basic.',
+    a: 'On Super, yes. Messages are billed per segment as reported by the carrier (160 characters, or 70 with emoji/Unicode), inbound and outbound. Super includes 250 segments each cycle; after that, texts are $0.02/segment from your prepaid wallet. SMS is not included on Basic.',
   },
   {
     q: 'Does OTODIAL work in the browser?',

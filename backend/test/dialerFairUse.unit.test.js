@@ -37,6 +37,9 @@ test("Basic caps: 1 user / 1 line / 1,500 min / 150 calls / 0 SMS, no seats", ()
     [b.maxUsers, b.maxConcurrentCalls, b.monthlyFairUseMinutes, b.dailyOutboundCallCap, b.cpsPerUser, b.includedNumbers, b.includedSmsSegments],
     [1, 1, 1500, 150, 1, 1, 0]
   );
+  assert.equal(b.smsEnabled, false);
+  assert.equal(b.dailyUnansweredCallCap, 50);
+  assert.equal(b.dailyRingingSecondsCap, 1200);
   const withSeats = computeEffectiveLimits("basic", 3);
   assert.equal(withSeats.maxUsers, 1, "Basic ignores extra seats");
   assert.equal(withSeats.extraUserSeats, 0);
@@ -46,6 +49,8 @@ test("Super caps: 0 seats = 2/2/2,500/300; 1 seat = 3/3/3,500/450", () => {
   const s0 = computeEffectiveLimits("super", 0);
   assert.deepEqual([s0.maxUsers, s0.maxConcurrentCalls, s0.monthlyFairUseMinutes, s0.dailyOutboundCallCap], [2, 2, 2500, 300]);
   assert.equal(s0.includedSmsSegments, 250);
+  assert.equal(s0.smsEnabled, true);
+  assert.equal(s0.dailyUnansweredCallCap, 100);
   assert.equal(s0.includedNumbers, 1);
   const s1 = computeEffectiveLimits("super", 1);
   assert.deepEqual([s1.maxUsers, s1.maxConcurrentCalls, s1.monthlyFairUseMinutes, s1.dailyOutboundCallCap], [3, 3, 3500, 450]);

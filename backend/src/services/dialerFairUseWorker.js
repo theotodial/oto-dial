@@ -16,6 +16,36 @@ import { runExtraNumberBilling } from "./dialerNumberBillingService.js";
 
 const TERMINAL = ["completed", "failed", "rejected", "canceled", "busy", "no-answer", "missed"];
 
+const ACTIVE = ["queued", "initiated", "dialing", "ringing", "early-media", "answered", "in-progress"];
+
+/** Dropped/crashed calls must not permanently occupy a concurrent line. */
+export async function releaseStaleActiveCalls() {
+  const now = new Date();
+  const ringingCut = new Date(now.getTime() - 20 * 60 * 1000);
+  const liveCut = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+  const r1 = await Call.collection.updateMany(
+    { status: { $in: ACTIVE }, callEndedAt: { $ne: null } },
+    { $set: { status: "completed", updatedAt: now } }
+  );
+  const r2 = await Call.collection.updateMany(
+    {
+      status: { $in: ["queued", "initiated", "dialing", "ringing", "early-media"] },
+      callEndedAt: null,
+      updatedAt: { $lt: ringingCut },
+    },
+    { $set: { status: "failed", failReason: "stale_unanswered_cleanup", callEndedAt: now, updatedAt: now } }
+  );
+  const r3 = await Call.collection.updateMany(
+    {
+      status: { $in: ["answered", "in-progress"] },
+      callEndedAt: null,
+      updatedAt: { $lt: liveCut },
+    },
+    { $set: { status: "completed", failReason: "stale_live_cleanup", callEndedAt: now, updatedAt: now } }
+  );
+  return { ended: r1.modifiedCount, ringing: r2.modifiedCount, live: r3.modifiedCount };
+}
+
 export async function runMeteringSweep({ limit = 200 } = {}) {
   const subs = await Subscription.collection
     .find({ status: "active", "fairUse.initializedAt": { $exists: true } }, { projection: { userId: 1, planType: 1, planKey: 1, planName: 1, stripePriceId: 1, fairUse: 1 } })
@@ -55,6 +85,7 @@ export function startDialerFairUseWorker() {
       console.warn(`[FAIR USE] ${name} failed`, err?.message || err);
     }
   };
+  const t0 = setInterval(safe("stale call cleanup", releaseStaleActiveCalls), 20000);
   const t1 = setInterval(safe("metering sweep", runMeteringSweep), 20000);
   const t2 = setInterval(safe("cycle reconciliation", reconcileFairUseCycles), 10 * 60000);
   const t3 = setInterval(safe("sdc sweep", runSdcSweep), 30 * 60000);
@@ -68,21 +99,21 @@ export function startDialerFairUseWorker() {
     }),
     30 * 60000
   );
-  // Messaging profile sync: Basic / cancelled numbers are detached on Telnyx so inbound SMS is not accepted or billed.
+  // Messaging profile sync: assign Super when funded; detach Basic, paused, past-due, cancelled, or exhausted numbers.
   const runMsgSync = safe("messaging profile sync", async () => {
-    const { syncMessagingProfiles } = await import("./dialerMessagingProfileService.js");
-    return syncMessagingProfiles();
+    const { reconcileDialerSmsCapability } = await import("./dialerSmsCapabilityService.js");
+    return reconcileDialerSmsCapability();
   });
   const t7 = setInterval(runMsgSync, 5 * 60000);
   setTimeout(runMsgSync, 20000).unref?.();
   // Max call duration (anti-bleed): hang up any outbound call still active after DIALER_MAX_CALL_MINUTES (default 120).
   const t8 = setInterval(safe("max duration sweep", runMaxDurationSweep), 60000);
-  [t1, t2, t3, t4, t5, t6, t7, t8].forEach((t) => t.unref?.());
+  [t0, t1, t2, t3, t4, t5, t6, t7, t8].forEach((t) => t.unref?.());
   setTimeout(safe("cycle reconciliation", reconcileFairUseCycles), 60000).unref?.();
-  console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m)");
+  console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m, SMS capability 15m)");
 }
 
-export default { startDialerFairUseWorker, runMeteringSweep };
+export default { startDialerFairUseWorker, runMeteringSweep, releaseStaleActiveCalls, runMaxDurationSweep };
 
 export async function runMaxDurationSweep({ now = new Date() } = {}) {
   const maxMin = Math.max(5, Number(process.env.DIALER_MAX_CALL_MINUTES || 120));

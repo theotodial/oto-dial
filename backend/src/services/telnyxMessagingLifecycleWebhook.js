@@ -51,7 +51,7 @@ export async function handleTelnyxMessagingLifecycle(req) {
     telnyxMessageId: String(messageId),
     direction: "outbound",
   })
-    .select("_id user to status telnyxMessageId")
+    .select("_id user to from status telnyxMessageId")
     .lean();
 
   if (!doc) {
@@ -129,6 +129,12 @@ export async function handleTelnyxMessagingLifecycle(req) {
         status: "failed",
         telnyxMessageId: messageId,
       });
+      try {
+        const { recordLocalSmsCarrierError } = await import("./smsVerificationService.js");
+        await recordLocalSmsCarrierError(userId, doc.from, code, reason);
+      } catch {
+        /* dashboard error is best-effort */
+      }
       if (userId) {
         try {
           emitSmsOutboundLifecycle(userId, "failed", {

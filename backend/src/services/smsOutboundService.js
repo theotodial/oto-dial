@@ -140,15 +140,36 @@ export async function processOutboundQueueJob(job) {
   const from = smsDoc.from;
   console.log("[FROM NUMBER]", from);
 
-  const phone = await PhoneNumber.findOne({ userId, status: "active" });
+  const fromCandidates = [from, String(from || "").replace(/\D/g, ""), `+${String(from || "").replace(/\D/g, "")}`].filter(Boolean);
+  const phone = await PhoneNumber.findOne({ userId, status: "active", phoneNumber: { $in: fromCandidates } })
+    || (await PhoneNumber.findOne({ userId, status: "active" }));
+  let fairUseSms = false;
+  try {
+    fairUseSms = await isFairUseAccount(userId);
+  } catch {
+    fairUseSms = false;
+  }
   const envProfileId = String(process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
   let messagingProfileId = String(phone?.messagingProfileId || "").trim();
-  if (!messagingProfileId) {
+  if (!messagingProfileId && !fairUseSms) {
     const userDoc = await User.findById(userId).select("messagingProfileId").lean();
     messagingProfileId = String(userDoc?.messagingProfileId || "").trim();
   }
-  if (!messagingProfileId && envProfileId) {
+  if (!messagingProfileId && envProfileId && !fairUseSms) {
     messagingProfileId = envProfileId;
+  }
+  if (fairUseSms) {
+    try {
+      const { outboundSmsBlockedByVerification } = await import("./smsVerificationService.js");
+      const verifyGate = outboundSmsBlockedByVerification(phone);
+      if (verifyGate.blocked) {
+        await SMS.updateOne({ _id: smsDoc._id }, { $set: { status: "failed" } }).catch(() => {});
+        await releaseSmsReservation(userId, reservationKey);
+        return;
+      }
+    } catch {
+      /* continue to send only if verification lookup itself fails closed below */
+    }
   }
   if (!messagingProfileId) {
     await SMS.updateOne({ _id: smsDoc._id }, { $set: { status: "failed" } }).catch(() => {});
@@ -203,7 +224,13 @@ export async function processOutboundQueueJob(job) {
     });
     await SMS.updateOne({ _id: smsDoc._id }, { $set: { status: "failed" } }).catch(() => {});
     await releaseSmsReservation(userId, reservationKey);
-    const { userMessage } = extractTelnyxSdkError(telnyxErr);
+    const { userMessage, telnyxCode } = extractTelnyxSdkError(telnyxErr);
+    try {
+      const { recordLocalSmsCarrierError } = await import("./smsVerificationService.js");
+      await recordLocalSmsCarrierError(userId, from, telnyxCode, userMessage);
+    } catch {
+      /* dashboard error is best-effort */
+    }
     try {
       const { emitSmsOutboundLifecycle } = await import("../events/smsEvents.js");
       emitSmsOutboundLifecycle(userId, "failed", {
@@ -316,6 +343,17 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
       return { ok: false, error: "Invalid destination number", status: 400, retryable: false };
     }
 
+    const { evaluateNanpDestination } = await import("../utils/nanpDestinationPolicy.js");
+    const nanp = evaluateNanpDestination(toFormatted);
+    if (!nanp.ok) {
+      return { ok: false, error: nanp.error, status: 403, retryable: false, code: nanp.code };
+    }
+    const { checkDialerDestination } = await import("../utils/dialerDestinationPolicy.js");
+    const destGuard = checkDialerDestination(toFormatted);
+    if (!destGuard.allowed) {
+      return { ok: false, error: destGuard.error, status: 403, retryable: false, code: "DESTINATION_BLOCKED" };
+    }
+
     if (await isOptedOut(userId, toFormatted)) {
       return {
         ok: false,
@@ -390,9 +428,21 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
     }
 
     const unlimitedPlan = isUnlimitedSubscription(unlimitedGate.subscription || subscription);
-    // Basic/Super (fair use): SMS is paid from Super's included segments, then the prepaid wallet.
+    // Basic/Super (fair use): Basic has no SMS. Super uses included segments, then the prepaid wallet.
     // That balance is enforced atomically by reserveSmsCredits -> holdSmsSegments, not by credits.
     const fairUseSms = await isFairUseAccount(userId);
+    if (fairUseSms) {
+      const { resolveDialerSmsAccess } = await import("./dialerSmsCapabilityService.js");
+      const smsAccess = await resolveDialerSmsAccess(userId);
+      if (!smsAccess.allowed) {
+        return {
+          ok: false,
+          error: smsAccess.error || "SMS is not included in your current plan.",
+          status: smsAccess.reason === "sms_quota_exhausted" ? 402 : 403,
+          retryable: false,
+        };
+      }
+    }
 
     if (!fairUseSms && !unlimitedPlan && !(Number(subscription.smsLimit) > 0)) {
       return {
@@ -600,13 +650,23 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
       return { ok: false, error: "No phone number assigned", status: 400, retryable: false };
     }
 
+    if (fairUseSms) {
+      const { outboundSmsBlockedByVerification } = await import("./smsVerificationService.js");
+      const verifyGate = outboundSmsBlockedByVerification(phone);
+      if (verifyGate.blocked) {
+        await releaseSmsReservation(userId, reservationKey);
+        reservationKeyForRelease = null;
+        return { ok: false, error: verifyGate.error, status: 403, retryable: false, code: verifyGate.code };
+      }
+    }
+
     const envProfileId = String(process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
     let messagingProfileId = String(phone.messagingProfileId || "").trim();
-    if (!messagingProfileId) {
+    if (!messagingProfileId && !fairUseSms) {
       const userDoc = await User.findById(userId).select("messagingProfileId").lean();
       messagingProfileId = String(userDoc?.messagingProfileId || "").trim();
     }
-    if (!messagingProfileId && envProfileId) {
+    if (!messagingProfileId && envProfileId && !fairUseSms) {
       messagingProfileId = envProfileId;
     }
     if (!messagingProfileId) {

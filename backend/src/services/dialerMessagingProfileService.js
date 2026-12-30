@@ -31,6 +31,13 @@ async function telnyx(method, path, body) {
 
 export async function desiredMessagingEnabled(userId) {
   if (!userId) return false;
+  try {
+    const { resolveDialerSmsAccess } = await import("./dialerSmsCapabilityService.js");
+    const access = await resolveDialerSmsAccess(userId);
+    if (access.fairUse) return Boolean(access.allowed);
+  } catch {
+    /* fall through to plan check */
+  }
   const sub = await Subscription.findOne({ userId, status: "active" }).sort({ createdAt: -1 }).lean();
   if (!sub) return false;
   const planKey = resolveDialerPlanKey(sub);

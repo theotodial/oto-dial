@@ -24,11 +24,10 @@ const PLANS = [
     price: '29.99',
     description: 'For two callers sharing numbers and wallet.',
     features: [
-      '2 users · 2 active calls',
-      '1 US local number included',
+      '1 US local number · 2 users / 2 concurrent lines',
       'Unlimited US/Canada calling',
       '1 call per second per user',
-      '250 SMS segments/mo included, then $0.02/segment',
+      '250 SMS segments/mo (inbound + outbound), then $0.02/segment',
       'Call recording, transcripts & conference calling',
     ],
     popular: true,
@@ -94,7 +93,7 @@ function NewPricingSection() {
           {[
             ['Extra US local number', '$3.99/mo each', 'Billed monthly from your prepaid wallet.'],
             ['Extra team user + line', '$12/mo', 'Super only: +1 user, +1 concurrent line.'],
-            ['Prepaid wallet', 'Top up $10–$100', 'Pays for SMS and extra numbers.'],
+            ['Prepaid wallet', 'Top up $10–$100', 'Pays for Super SMS and extra numbers.'],
           ].map(([t, p, d]) => (
             <div key={t} className="rounded-2xl border border-gray-200 bg-gray-50 p-5 dark:border-slate-800 dark:bg-slate-800/50">
               <p className="text-sm font-semibold text-gray-900 dark:text-white">{t}</p>

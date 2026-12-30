@@ -16,7 +16,9 @@
  *  - Once answered, an inbound call is NEVER dropped for credits; every completed bucket is
  *    charged, even if that takes the balance below zero (the debt is visible and blocks new
  *    outbound calls and new inbound delivery until topped up).
- *  - Inbound SMS is always stored and delivered; its charge may take the balance below zero.
+ *  - Inbound SMS is stored and delivered for credit plans; its charge may take the balance below zero.
+ *    Basic fair-use accounts have no SMS: inbound is dropped and Telnyx messaging is disabled.
+ *    Super inbound SMS is charged from the 250 included segments, then the prepaid wallet.
  *
  * No retroactive billing: inbound charges apply only to calls/SMS created at or after
  * TELECOM_INBOUND_BILLING_START (ISO timestamp set at deploy). Unset/invalid => inbound billing off.

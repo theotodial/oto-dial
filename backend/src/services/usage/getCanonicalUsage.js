@@ -2,6 +2,7 @@ import Subscription from "../../models/Subscription.js";
 import { getActiveAddonAmounts } from "../subscriptionAddonCreditService.js";
 import { computeUsage } from "../usageComputationService.js";
 import { isUnlimitedSubscription } from "../unlimitedUsageService.js";
+import { isDialerFairUseEnabled, resolveDialerPlanKey } from "../../config/dialerPlans.js";
 
 /**
  * Single source of truth for SMS/call usage + remaining balances.
@@ -41,6 +42,9 @@ export async function getCanonicalUsage(userId, subscriptionLean = null) {
     /unlimited/i.test(String(subscription.planName || ""));
 
   const voiceOff = subscription.voiceCallsEnabled === false;
+  const fairUsePlan = isDialerFairUseEnabled() ? resolveDialerPlanKey(subscription) : null;
+  const smsEnabled =
+    fairUsePlan === "basic" ? false : fairUsePlan === "super" ? true : unlimited || smsLimit > 0;
 
   return {
     smsUsed,
@@ -50,7 +54,7 @@ export async function getCanonicalUsage(userId, subscriptionLean = null) {
     minutesRemaining: Math.max(0, minutesLimit - minutesUsed),
     smsLimit,
     minutesLimit,
-    isSmsEnabled: unlimited || smsLimit > 0,
+    isSmsEnabled: smsEnabled,
     isCallEnabled: !voiceOff && (unlimited || minutesLimit > 0),
   };
 }

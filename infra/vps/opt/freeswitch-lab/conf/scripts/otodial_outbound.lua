@@ -36,7 +36,7 @@ if r_to ~= to then return reject("destination_mismatch", "CALL_REJECTED", call_i
 if from == nil or r_from ~= from then return reject("caller_id_mismatch", "CALL_REJECTED", call_id) end
 
 -- Per-user concurrency guard (protects the trunk + credits).
-session:execute("limit", "hash otodial_out " .. uid .. " 3 !USER_BUSY")
+session:execute("limit", "hash otodial_out " .. uid .. " 10 !USER_BUSY")
 if not session:ready() then return end
 
 session:setVariable("otodial_leg", "browser_out")

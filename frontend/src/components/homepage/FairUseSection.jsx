@@ -2,7 +2,7 @@
 const ITEMS = [
   ['Unlimited US/Canada calling', 'Both Basic and Super include unlimited calling to US and Canada numbers.'],
   ['Simple monthly pricing', 'One flat monthly price per plan. No credits to count and no per-minute charges for your calls.'],
-  ['Users & lines', 'Basic: 1 user, 1 active call. Super: 2 users, 2 active calls. Add more on Super with the Extra Team User + Concurrent Line ($12/mo).'],
+  ['Users & lines', 'Basic: 1 user, 1 active call. Super: 1 US local number · 2 users / 2 concurrent lines. Add more on Super with the Extra Team User + Concurrent Line ($12/mo).'],
   ['SMS by segment', '160 characters per segment (70 with emoji/Unicode). Super includes 250 segments each cycle (sent and received); after that, texts are $0.02/segment from the wallet. SMS is not included on Basic.'],
 ];
 

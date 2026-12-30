@@ -17,7 +17,7 @@ router.get(
         status: "active"
       })
         .sort({ purchaseDate: -1, createdAt: -1 })
-        .select("phoneNumber status country state city regionInformation purchaseDate createdAt monthlyCost oneTimeFees carrierGroup")
+        .select("phoneNumber status country state city regionInformation purchaseDate createdAt monthlyCost oneTimeFees carrierGroup numberType smsVerificationStatus smsVerificationReason lastSmsCarrierError reservedInternal")
         .lean();
 
       // Format the response to include all relevant fields
@@ -36,7 +36,12 @@ router.get(
         created_at: num.createdAt,
         monthlyCost: num.monthlyCost,
         oneTimeFees: num.oneTimeFees,
-        carrierGroup: num.carrierGroup
+        carrierGroup: num.carrierGroup,
+        numberType: num.numberType || "unknown",
+        smsVerificationStatus: num.smsVerificationStatus || "unverified",
+        smsVerificationReason: num.smsVerificationReason || null,
+        lastSmsCarrierError: num.lastSmsCarrierError || null,
+        reservedInternal: Boolean(num.reservedInternal),
       }));
 
       res.json({
@@ -52,5 +57,21 @@ router.get(
     }
   }
 );
+
+router.post("/:id/toll-free-verification", async (req, res) => {
+  try {
+    const { submitTollFreeVerification } = await import("../services/smsVerificationService.js");
+    const result = await submitTollFreeVerification({
+      userId: req.userId,
+      phoneNumberId: req.params.id,
+      business: req.body || {},
+    });
+    if (!result.ok) return res.status(result.status || 400).json({ success: false, error: result.error });
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    console.error("[SMS VERIFY] submit failed", err?.message || err);
+    return res.status(500).json({ success: false, error: "Could not submit toll-free verification" });
+  }
+});
 
 export default router;

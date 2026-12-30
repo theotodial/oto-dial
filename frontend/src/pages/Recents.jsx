@@ -1196,6 +1196,13 @@ function Recents() {
     if (!canUseService) {
       return { message: 'Subscribe to a plan to start calling.', actionLabel: 'View plans', onAction: () => navigate('/billing') };
     }
+    if (dialerUsage?.guard?.paused) {
+      return {
+        message: `${dialerUsage.guard.pausedReason || 'Outbound calling is paused on this account.'} Daily limits reset at 00:00 UTC.`,
+        actionLabel: 'Contact support',
+        onAction: () => navigate('/support'),
+      };
+    }
     if (userNumbers.length === 0) {
       return { message: 'Get a phone number to call from.', actionLabel: 'Get a number', onAction: () => navigate('/buy-number') };
     }
@@ -1217,6 +1224,10 @@ function Recents() {
 
     if (!canUseService) {
       setDialNotice('No subscription found. Subscribe to make calls.');
+      return;
+    }
+    if (dialerUsage?.guard?.paused) {
+      setDialNotice(`${dialerUsage.guard.pausedReason || 'Outbound calling is paused on this account.'} Daily limits reset at 00:00 UTC.`);
       return;
     }
     if (Number.isFinite(Number(projectedAvailableCredits)) && Number(projectedAvailableCredits) <= 0) {
@@ -1292,6 +1303,21 @@ function Recents() {
 
     if (userNumbers.length === 0) {
       setSendError('You need to purchase a number first.');
+      return;
+    }
+    const pendingTf = (userNumbers || []).find((n) => {
+      const type = String(n.numberType || '');
+      const digits = String(n.phoneNumber || n.number || '').replace(/\D/g, '');
+      const npa = digits.length === 11 ? digits.slice(1, 4) : digits.slice(0, 3);
+      const tollFree = type === 'toll_free' || ['800', '833', '844', '855', '866', '877', '888'].includes(npa);
+      return tollFree && String(n.smsVerificationStatus || 'unverified') !== 'verified';
+    });
+    if (pendingTf) {
+      setSendError('Verification Pending — submit business details to unlock live SMS');
+      return;
+    }
+    if (dialerUsage?.sms && dialerUsage.sms.enabled === false) {
+      setSendError('SMS is not included on the Basic plan. Upgrade to Super for 250 SMS segments a month.');
       return;
     }
 
@@ -2112,6 +2138,17 @@ function Recents() {
                 )}
                 <div ref={messagesEndRef} />
               </div>
+              {(userNumbers || []).some((n) => {
+                const type = String(n.numberType || '');
+                const digits = String(n.phoneNumber || n.number || '').replace(/\D/g, '');
+                const npa = digits.length === 11 ? digits.slice(1, 4) : digits.slice(0, 3);
+                const tollFree = type === 'toll_free' || ['800', '833', '844', '855', '866', '877', '888'].includes(npa);
+                return tollFree && String(n.smsVerificationStatus || 'unverified') !== 'verified';
+              }) && (
+                <div className="px-4 py-2 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-sm flex-shrink-0 border-t border-amber-200/50">
+                  Verification Pending — submit business details to unlock live SMS
+                </div>
+              )}
               {sendError && (
                 <div className="px-4 py-2 bg-red-500/10 dark:bg-red-900/25 text-red-700 dark:text-red-200 text-sm flex-shrink-0 border-t border-red-200/50 dark:border-red-800/50">
                   {isSuspiciousActivityError(sendError) ? (

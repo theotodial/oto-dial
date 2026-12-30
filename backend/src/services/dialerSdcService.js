@@ -67,6 +67,13 @@ export async function runSdcSweep({ now = new Date(), notify = true } = {}) {
       }
     }
     await User.collection.updateOne({ _id: uid }, { $set: set });
+    if (newlyFlagged) {
+      try {
+        await setDialerPause(uid, { paused: true, reason: "Auto-paused: short-duration call abuse (SDC)" });
+      } catch (pauseErr) {
+        console.warn("[SDC] auto-pause failed", pauseErr?.message || pauseErr);
+      }
+    }
     if (newlyFlagged && notify) {
       try {
         const { createAdminNotification } = await import("./adminNotificationService.js");
@@ -124,6 +131,12 @@ export async function setDialerPause(userId, { paused, reason = "", adminId = nu
   const r = await User.collection.updateOne({ _id: uid }, update);
   const { invalidateFairUseCache } = await import("./dialerFairUseService.js");
   invalidateFairUseCache(uid);
+  try {
+    const { syncTelnyxMessagingProfile } = await import("./dialerSmsCapabilityService.js");
+    await syncTelnyxMessagingProfile(uid);
+  } catch (err) {
+    console.warn("[DIALER SMS] pause sync failed", err?.message || err);
+  }
   return { ok: r.matchedCount > 0 };
 }
 

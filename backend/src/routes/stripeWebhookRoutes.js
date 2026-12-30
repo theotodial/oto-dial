@@ -167,6 +167,14 @@ router.post("/", async (req, res) => {
             invoice_id: invoice?.id || null
           }
         }).catch(() => {});
+        if (user?._id) {
+          try {
+            const { syncTelnyxMessagingProfile } = await import("../services/dialerSmsCapabilityService.js");
+            await syncTelnyxMessagingProfile(user._id);
+          } catch (smsErr) {
+            console.warn("⚠️ dialer SMS capability sync after payment_failed:", smsErr?.message || smsErr);
+          }
+        }
         result = { success: true };
         break;
       }
