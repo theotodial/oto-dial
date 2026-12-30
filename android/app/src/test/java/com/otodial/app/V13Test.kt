@@ -110,12 +110,11 @@ class V13Test {
         val ids = plans.map { it.id }
         assertFalse("trial hidden", "t" in ids)
         assertFalse("legacy 119.99 hidden", "h" in ids)
-        assertTrue(ids.containsAll(listOf("b", "s", "u", "c")))
-        assertTrue(plans.first { it.id == "b" }.purchasable)
-        assertFalse(plans.first { it.id == "u" }.purchasable)  // coming soon
-        assertTrue(plans.first { it.id == "c" }.campaign)
+        assertEquals(listOf("b", "s"), ids)
+        assertTrue(plans.all { it.purchasable && it.unlimited })
         assertEquals("$19.99", plans.first { it.id == "b" }.priceLabel)
-        assertEquals(1500.0, plans.first { it.id == "b" }.credits, 0.0)
+        assertEquals("$29.99", plans.first { it.id == "s" }.priceLabel)
+        assertEquals(0.0, plans.first { it.id == "b" }.credits, 0.0)
         assertTrue(plans.all { it.features.isNotEmpty() && it.tagline.isNotBlank() })
     }
 

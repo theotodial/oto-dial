@@ -12,19 +12,23 @@ data class Plan(
 ) {
     val purchasable get() = !comingSoon && !unavailable && price > 0 && hasStripePrice
     val priceLabel get() = Money.format(price, currency)
-    /** Same copy rules as the web (frontend/src/utils/planDisplay.js getPlanFeatureBullets). */
-    val features: List<Pair<String, Boolean>> get() = when {
-        unlimited -> listOf("Free virtual number" to true, "Unlimited telecom credits" to true, "SMS not included" to false, "Email support" to true)
-        campaign -> listOf("Free virtual number" to true, "${Money.count(sms)} SMS (inbound + outbound)" to true, "No call credits, SMS only" to true,
-            "Pro campaigns: templates & analytics" to true, "Email support" to true)
-        else -> listOf("Free virtual number" to true, "${Money.count(credits)} telecom credits" to true, "Calls & SMS billed from your credits" to true, "Email support" to true)
-    }
-    val tagline get() = when {
-        unlimited -> "Unlimited outbound calling for power users"
-        campaign -> "SMS-first campaigns with templates and analytics"
-        name.lowercase().contains("basic") -> "Perfect for individuals and small teams"
-        else -> "For growing businesses and power users"
-    }
+    val key get() = PlanKeys.of(type, name)
+    val isSuper get() = key == "super"
+    val displayName get() = when (key) { "basic" -> "Basic"; "super" -> "Super"; else -> name }
+    /** Both plans are unlimited calling. Internal limits are never shown. */
+    val features: List<Pair<String, Boolean>> get() = if (isSuper) listOf(
+        "Unlimited US/Canada calling" to true,
+        "2 users · 2 active calls at a time" to true,
+        "1 US local number included" to true,
+        "250 SMS segments/mo included, then $0.02/segment" to true,
+        "Add team seats: $12/mo each" to true,
+    ) else listOf(
+        "Unlimited US/Canada calling" to true,
+        "1 user · 1 active call at a time" to true,
+        "1 US local number included" to true,
+        "SMS from your wallet at $0.02/segment" to true,
+    )
+    val tagline get() = if (isSuper) "For teams sharing numbers and a wallet." else "For a solo caller who dials every day."
 }
 
 data class Addon(val id: String, val name: String, val type: String, val price: Double, val currency: String, val quantity: Int, val unavailable: Boolean) {
@@ -79,25 +83,21 @@ object BillingParse {
         return t == "trial" || n == "trial" || n.startsWith("trial ")
     }
 
-    /** Mirrors web Billing.jsx: hide Trial (admin only) and the legacy $119.99 tier; unlimited first, then by price. */
+    /** Only the two current plans, Basic and Super. Legacy plans and "coming soon" items are never offered. */
     fun plans(json: JSONObject?): List<Plan> = json?.optJSONArray("plans").objects()
-        .filterNot { isTrial(it) }
         .mapNotNull { j ->
             val id = j.str("_id") ?: return@mapNotNull null
-            val limits = j.optJSONObject("limits") ?: JSONObject()
             val type = j.str("type")
             val name = j.str("name") ?: j.str("planName") ?: return@mapNotNull null
-            val unlimited = j.optBoolean("displayUnlimited") || type.equals("unlimited", true) || name.lowercase().contains("unlimited")
-            val campaign = j.optBoolean("smsCampaignPlan") || type.equals("sms_campaign", true) || type.equals("campaign", true)
-            val comingSoon = j.optBoolean("comingSoon") || name in setOf("Unlimited Call", "Enterprise") || type.equals("enterprise", true)
-            Plan(id, name, type, j.num("price") ?: 0.0, j.txt("currency", "USD"),
-                credits = limits.num("creditsTotal") ?: j.num("creditsIncluded") ?: limits.num("minutesTotal") ?: 0.0,
-                minutes = limits.num("minutesTotal") ?: 0.0, sms = limits.num("smsTotal") ?: 0.0, numbers = limits.optInt("numbersTotal", 1),
-                unlimited = unlimited, campaign = campaign, comingSoon = comingSoon,
+            val key = PlanKeys.of(j.str("planKey")) ?: PlanKeys.of(type) ?: (if (type == null) PlanKeys.of(name) else null)
+            if (key == null || j.optBoolean("comingSoon") || j.optBoolean("smsCampaignPlan") || j.optBoolean("adminOnly")) return@mapNotNull null
+            Plan(id, name, key, j.num("price") ?: if (key == "super") 29.99 else 19.99, j.txt("currency", "USD"),
+                credits = 0.0, minutes = 0.0, sms = if (key == "super") 250.0 else 0.0, numbers = 1,
+                unlimited = true, campaign = false, comingSoon = false,
                 unavailable = j.optBoolean("temporarilyUnavailable"), hasStripePrice = j.str("stripePriceId") != null)
         }
-        .filterNot { String.format(Locale.US, "%.2f", it.price) == "119.99" }
-        .sortedWith(compareByDescending<Plan> { it.unlimited && !it.comingSoon }.thenBy { it.price })
+        .distinctBy { it.type }
+        .sortedBy { it.price }
 
     fun addons(json: JSONObject?): List<Addon> = json?.optJSONArray("addons").objects().mapNotNull { j ->
         Addon(j.str("_id") ?: return@mapNotNull null, j.txt("name", "Add-on"), j.txt("type", "credits"), j.num("price") ?: 0.0,
@@ -148,6 +148,8 @@ object CheckoutUrls {
             val q = query(u)
             if (path.startsWith("/billing") || path.startsWith("/dashboard") || path.startsWith("/subscription")) {
                 return when {
+                    q["wallet_topup"] == "success" -> Action.SUCCESS
+                    q["wallet_topup"] == "cancel" -> Action.CANCEL
                     q["success"] != null -> Action.SUCCESS
                     q["cancel"] != null || q["canceled"] != null -> Action.CANCEL
                     else -> Action.RETURNED
@@ -158,7 +160,9 @@ object CheckoutUrls {
     }
 
     /** "addon" for an add-on return (?success=addon), else "plan". */
-    fun purchaseKind(url: String?): String = runCatching { query(URI(url.orEmpty()))["success"] }.getOrNull()?.let { if (it == "addon") "addon" else "plan" } ?: "plan"
+    fun purchaseKind(url: String?): String = runCatching { query(URI(url.orEmpty())) }.getOrNull()?.let { q ->
+        when { q["wallet_topup"] != null -> "wallet"; q["success"] == "addon" -> "addon"; else -> "plan" }
+    } ?: "plan"
 
     fun query(u: URI): Map<String, String> = u.rawQuery.orEmpty().split('&').filter { it.isNotBlank() }.associate {
         val k = it.substringBefore('='); val v = it.substringAfter('=', "")

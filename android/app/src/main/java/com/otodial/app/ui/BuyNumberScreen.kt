@@ -38,6 +38,10 @@ fun BuyNumberScreen(
     onBuy: suspend (AvailableNumber) -> String?,
     onBack: () -> Unit, onPlans: () -> Unit, onDone: (String) -> Unit,
     initialQuery: String = "", initialResult: NumberSearchResult? = null, initialBought: String? = null, initialConfirm: AvailableNumber? = null,
+    usage: DialerUsage? = LocalDialerUsage.current,
+    onBuyExtra: (suspend (AvailableNumber) -> String?)? = null,
+    onWallet: () -> Unit = {},
+    lastBuyError: () -> String? = { null },
 ) {
     val o = Oto.c
     val scope = rememberCoroutineScope()
@@ -50,6 +54,10 @@ fun BuyNumberScreen(
     var buying by remember { mutableStateOf(false) }
     var buyError by remember { mutableStateOf<String?>(null) }
     var bought by remember { mutableStateOf(initialBought) }
+    var forcedExtra by remember { mutableStateOf<String?>(null) }
+    var needsWallet by remember { mutableStateOf(false) }
+    val extra = usage?.extraNumberNext == true || (confirm != null && forcedExtra == confirm?.phone)
+    val extraCost = DialerParse.usd(usage?.extraNumberPrice ?: 3.99)
     val suggestions = remember(query) { if (query.length >= 2 && query.none { it.isDigit() }) AreaCodes.suggest(query, 8) else emptyList() }
 
     fun search(q: String = query) {
@@ -96,6 +104,10 @@ fun BuyNumberScreen(
                     }
                 }
             }
+            if (extra) {
+                Banner("Your plan includes 1 number. Each extra number costs $extraCost/mo, billed from your prepaid wallet. Wallet balance: " + DialerParse.usd(usage?.walletUsd ?: 0.0) + ".", Tone.INFO, Icons.Rounded.Info)
+                Spacer(Modifier.height(10.dp))
+            }
             OtoField(query, { query = it }, "Area code, city or state", placeholder = "e.g. 212, Austin or TX", leading = Icons.Rounded.Search,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }))
             if (suggestions.isNotEmpty()) {
@@ -114,13 +126,13 @@ fun BuyNumberScreen(
             r == null -> {}
             r.needsPlan -> Column(Modifier.padding(16.dp)) { Banner(r.message ?: "Choose a plan to get a number.", Tone.INFO, title = "Plan required"); Spacer(Modifier.height(12.dp)); PrimaryButton("See plans", onPlans) }
             r.limitReached -> Column(Modifier.padding(16.dp)) { Banner(r.message ?: "Your plan's number limit is reached.", Tone.WARN, title = "Number limit reached"); Spacer(Modifier.height(12.dp)); SecondaryButton("Upgrade plan", onPlans) }
-            r.comingSoon -> Box(Modifier.padding(16.dp)) { Banner(r.message ?: "Numbers in this country are coming soon.", Tone.INFO, title = "Coming soon") }
+            r.comingSoon -> Box(Modifier.padding(16.dp)) { Banner("Numbers in this country aren't available. Try another country.", Tone.INFO) }
             r.error != null -> Box(Modifier.padding(16.dp)) { Banner(r.error, Tone.DANGER, action = { TextButton({ search() }) { Text("Retry", color = o.danger) } }) }
             r.numbers.isEmpty() -> EmptyState(Icons.Rounded.SearchOff, "No numbers found", "Try a nearby area code or search by state.", Modifier.padding(top = 24.dp))
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
                 item { SectionLabel(r.numbers.size.toString() + " available", Modifier.padding(top = 0.dp)) }
                 items(r.numbers, key = { it.phone }) { n ->
-                    OtoCard(Modifier.padding(bottom = 10.dp), onClick = { buyError = null; confirm = n }) {
+                    OtoCard(Modifier.padding(bottom = 10.dp), onClick = { buyError = null; needsWallet = false; confirm = n }) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(42.dp).clip(Squircle).background(o.brandSoft), contentAlignment = Alignment.Center) {
                                 Text(n.areaCode, style = MaterialTheme.typography.labelLarge, color = o.brand)
@@ -138,7 +150,7 @@ fun BuyNumberScreen(
                         }
                     }
                 }
-                item { Text("Included with your plan. Numbers stay on your account while your plan is active.", style = MaterialTheme.typography.bodySmall, color = o.inkMuted, modifier = Modifier.padding(8.dp)) }
+                item { Text(if (extra) "Extra number: " + extraCost + "/mo from your prepaid wallet. Release the number anytime to stop renewals." else "Included with your plan. Numbers stay on your account while your plan is active.", style = MaterialTheme.typography.bodySmall, color = o.inkMuted, modifier = Modifier.padding(8.dp)) }
             }
         }
     }
@@ -158,13 +170,35 @@ fun BuyNumberScreen(
                     OtoDivider(64.dp)
                     ListRow(Icons.Rounded.Sms, "Text messages", if (n.sms) "Supported" else "Not supported")
                     OtoDivider(64.dp)
-                    ListRow(Icons.Rounded.Payments, "Cost", "Included with your plan")
+                    ListRow(Icons.Rounded.Payments, "Cost", if (extra) extraCost + "/mo · prepaid wallet" else "Included with your plan")
+                }
+                if (extra) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(extraCost + " will be taken from your wallet now and every month. Wallet balance: " + DialerParse.usd(usage?.walletUsd ?: 0.0) + ".",
+                        style = MaterialTheme.typography.bodySmall, color = o.inkMuted, textAlign = TextAlign.Center)
                 }
                 buyError?.let { Spacer(Modifier.height(12.dp)); Banner(it, Tone.DANGER) }
                 Spacer(Modifier.height(18.dp))
-                PrimaryButton("Get this number", {
-                    buying = true; buyError = null
-                    scope.launch { val err = onBuy(n); buying = false; if (err == null) { confirm = null; bought = n.phone } else buyError = err }
+                val insufficient = needsWallet || (extra && usage != null && usage.walletUsd + 0.0001 < usage.extraNumberPrice)
+                if (usage?.teamMember == true) Banner("Only the account owner can buy numbers.", Tone.INFO)
+                else if (insufficient) PrimaryButton("Top up wallet", { confirm = null; onWallet() }, icon = Icons.Rounded.AccountBalanceWallet)
+                else PrimaryButton(if (extra) "Buy extra number · " + extraCost + "/mo" else "Get this number", {
+                    if (!buying) {
+                        buying = true; buyError = null
+                        val agreed = extra
+                        scope.launch {
+                            val err = if (agreed && onBuyExtra != null) onBuyExtra(n) else onBuy(n)
+                            buying = false
+                            if (err == null) { confirm = null; bought = n.phone }
+                            else {
+                                buyError = err
+                                when (lastBuyError()) {
+                                    "EXTRA_NUMBER_CONFIRM" -> forcedExtra = n.phone
+                                    "INSUFFICIENT_WALLET", "EXTRA_NUMBER_PAST_DUE" -> needsWallet = true
+                                }
+                            }
+                        }
+                    }
                 }, loading = buying, icon = Icons.Rounded.Check)
                 Spacer(Modifier.height(8.dp))
                 TextButton({ confirm = null }, enabled = !buying) { Text("Keep looking", color = o.inkSoft) }

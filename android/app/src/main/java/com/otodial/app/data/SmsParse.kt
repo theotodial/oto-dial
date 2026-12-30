@@ -26,7 +26,7 @@ object SmsParse {
         val e = r.error.orEmpty()
         return when {
             r.offline -> "You're offline. Message not sent."
-            r.code == 402 || e.contains("credit", true) -> "Not enough credits to send. Top up on otodial.com."
+            r.code == 402 || e.contains("credit", true) -> "Not enough wallet balance to send this message. Top up your wallet in Plans & billing."
             r.code == 429 -> "Sending too fast. Wait a moment and try again."
             r.json?.optBoolean("countryLocked") == true -> "Texting this country isn't enabled on your number."
             e.isNotBlank() -> e

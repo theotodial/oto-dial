@@ -428,6 +428,8 @@ async function placeCall(number, callerId) {
   }, 45000);
   const dbCall = r.data?.call;
   if (!r.ok || !dbCall?._id || !r.data?.fsOutbound) {
+    const capCodes = ['FAIR_USE_WALLET_EMPTY', 'DAILY_CALL_CAP', 'DIALER_PAUSED', 'FAIR_USE_EXCEEDED', 'FAIR_USE_LIMIT'];
+    if (capCodes.includes(r.data?.code)) return emitFail('Calling is temporarily paused on this account. Please contact support.', to);
     return emitFail(r.data?.error || r.error || 'Could not start the call.', to);
   }
   if (!call || call.state !== 'dialing') {

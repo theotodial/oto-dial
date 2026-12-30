@@ -69,8 +69,10 @@ sealed class Route {
     data class Thread(val phone: String?, val threadId: String? = null) : Route()
     // v1.3 account screens (all native / in-app)
     data object Billing : Route()
+    data object Wallet : Route()
+    data object Team : Route()
     data class Browser(val url: String, val title: String, val purpose: BrowserPurpose) : Route()
-    data class Payment(val kind: String, val cancelled: Boolean, val prevPlan: String?, val wasActive: Boolean) : Route()
+    data class Payment(val kind: String, val cancelled: Boolean, val prevPlan: String?, val wasActive: Boolean, val sessionId: String? = null) : Route()
     data object BuyNumber : Route()
     data object Kyc : Route()
     data object VerifyEmail : Route()
@@ -266,7 +268,15 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
     val listBottom = 16.dp // lists end above the docked bar, so they only need a little breathing room
     val line = LineState(registration, callerId, numbers, account, user?.name, offline)
 
-    CompositionLocalProvider(LocalMyPhoto provides user?.photo) {
+    val dialerUsage by vm.dialerUsage.collectAsState()
+    LaunchedEffect(Unit) { while (true) { vm.loadDialerUsage(); delay(30_000) } }
+    LifecycleResume { vm.refreshDialerUsage() }
+    LaunchedEffect(call?.state) { if (call == null || call?.state == CallState.ENDED) vm.loadDialerUsage() }
+    CompositionLocalProvider(
+        LocalMyPhoto provides user?.photo,
+        LocalDialerUsage provides dialerUsage,
+        LocalBillingNav provides BillingNav({ push(Route.Billing) }, { push(Route.Wallet) }, { push(Route.Team) }),
+    ) {
     Box(Modifier.fillMaxSize()) {
         val top = stack.last()
         // Direction comes from the stack depth, so pushes from any screen slide in and pops slide back.
@@ -313,11 +323,17 @@ private fun MainShell(vm: AppViewModel, nav: NavRequest?, themeMode: String, onT
                 is Route.Thread -> ThreadTab(vm, r.phone, r.threadId, callerId, onBack = { stack.removeAt(stack.lastIndex) }, onCall = placeCall,
                     onOpenContact = { stack.add(Route.Contact(it)) }, onPick = { p -> stack[stack.lastIndex] = Route.Thread(p, null) })
                 Route.Billing -> BillingTab(vm, push, pop, onSupport = { push(Route.Support) })
-                is Route.Browser -> InAppBrowser(r.url, r.title, r.purpose, onClose = pop, onResult = { act, u ->
+                Route.Wallet -> BillingTab(vm, push, pop, onSupport = { push(Route.Support) }, startAtWallet = true)
+                Route.Team -> TeamTab(vm, onBack = pop, onUpgrade = { t ->
+                    if (t?.planKey == "basic") push(Route.Support) else push(Route.Billing)
+                })
+                is Route.Browser -> InAppBrowser(r.url, r.title, r.purpose, onClose = { pop(); vm.refreshDialerUsage() }, onResult = { act, u ->
+                    val kind = com.otodial.app.data.CheckoutUrls.purchaseKind(u)
                     when (act) {
-                        com.otodial.app.data.CheckoutUrls.Action.SUCCESS -> replaceTop(Route.Payment(com.otodial.app.data.CheckoutUrls.purchaseKind(u), false, account?.planName, account?.active == true))
-                        com.otodial.app.data.CheckoutUrls.Action.CANCEL -> replaceTop(Route.Payment(com.otodial.app.data.CheckoutUrls.purchaseKind(u), true, null, false))
-                        else -> pop()
+                        com.otodial.app.data.CheckoutUrls.Action.SUCCESS -> replaceTop(Route.Payment(kind, false, account?.planName, account?.active == true,
+                            if (kind == "wallet") com.otodial.app.data.DialerParse.topupSession(u) else null))
+                        com.otodial.app.data.CheckoutUrls.Action.CANCEL -> replaceTop(Route.Payment(kind, true, null, false))
+                        else -> { pop(); vm.refreshBilling() }
                     }
                 })
                 is Route.Payment -> PaymentTab(vm, r, onDone = { ok ->
@@ -533,7 +549,7 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
             onThemeMode = onThemeMode,
             onCopyNumber = { ctx.copyToClipboard("Number", it); vm.emitToast("Number copied") },
             onShareNumber = { ctx.shareText("My Otodial number", "Reach me at ${Phone.pretty(it)}") },
-            onBuyNumber = { push(Route.BuyNumber) }, onBilling = { push(Route.Billing) }, onVerify = { push(Route.Kyc) },
+            onBuyNumber = { push(Route.BuyNumber) }, onBilling = { push(Route.Billing) }, onTeam = { push(Route.Team) }, onVerify = { push(Route.Kyc) },
             onReconnect = { Engine.reconnect(ctx); vm.emitToast("Reconnecting your line…") },
             onKeepAlive = { keepAlive = it; Prefs.setKeepAlive(ctx, it); CallService.sync(ctx) },
             onTelecom = { telecom = it; Prefs.setUseTelecom(ctx, it); if (it) TelecomBridge.register(ctx) },
@@ -557,34 +573,54 @@ private fun MeTab(vm: AppViewModel, registration: String, themeMode: String, onT
 // ----------------------------------------------------------------------------- v1.3 account bindings
 
 @Composable
-private fun BillingTab(vm: AppViewModel, push: (Route) -> Unit, pop: () -> Unit, onSupport: () -> Unit) {
+private fun BillingTab(vm: AppViewModel, push: (Route) -> Unit, pop: () -> Unit, onSupport: () -> Unit, startAtWallet: Boolean = false) {
     val scope = rememberCoroutineScope()
     val plans by vm.plans.collectAsState()
-    val addons by vm.addons.collectAsState()
     val sub by vm.subscription.collectAsState()
     val invoices by vm.invoices.collectAsState()
     val error by vm.billingError.collectAsState()
     val account by vm.account.collectAsState()
+    val usage by vm.dialerUsage.collectAsState()
+    val wallet by vm.wallet.collectAsState()
+    val seatAvailable by vm.seatAvailable.collectAsState()
     var busy by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { vm.loadBilling() }
-    fun open(planId: String?, addonId: String?, portal: Boolean, title: String, purpose: BrowserPurpose) {
+    fun open(planId: String?, portal: Boolean, title: String, purpose: BrowserPurpose) {
         if (busy != null) return
-        busy = planId ?: addonId ?: "portal"
+        busy = planId ?: "portal"
         scope.launch {
-            val (url, err) = vm.checkoutUrl(planId, addonId, portal)
-            busy = null
-            if (url != null) push(Route.Browser(url, title, purpose)) else vm.emitToast(err ?: "Couldn't start checkout. Please try again.")
+            try {
+                val (url, err) = vm.checkoutUrl(planId, null, portal)
+                if (url != null) push(Route.Browser(url, title, purpose)) else vm.emitToast(err ?: "Couldn't start checkout. Please try again.")
+            } finally { busy = null }
         }
     }
-    BillingScreen(plans, addons, sub, account, invoices, error, busy, BillingActions(
+    BillingScreen(plans, emptyList(), sub, account, invoices, error, busy, BillingActions(
         onBack = pop, onRefresh = { vm.loadBilling() },
-        onChoosePlan = { p -> open(p.id, null, false, "Checkout · " + p.name, BrowserPurpose.CHECKOUT) },
-        onAddon = { a -> open(null, a.id, false, "Checkout · " + a.name.removePrefix("Add-on: "), BrowserPurpose.CHECKOUT) },
-        onManage = { open(null, null, true, "Manage billing", BrowserPurpose.PORTAL) },
+        onChoosePlan = { p -> open(p.id, false, "Checkout · " + p.displayName, BrowserPurpose.CHECKOUT) },
+        onManage = { open(null, true, "Manage billing", BrowserPurpose.PORTAL) },
         onInvoice = { inv -> (inv.hostedUrl ?: inv.pdfUrl)?.let { push(Route.Browser(it, "Receipt", BrowserPurpose.INVOICE)) } },
         onSupport = onSupport,
-    ))
+        onTopup = { amount ->
+            if (busy == null) {
+                busy = "topup:" + amount
+                scope.launch {
+                    try {
+                        val (url, err) = vm.walletTopupUrl(amount)
+                        if (url != null) push(Route.Browser(url, "Wallet top-up · $" + amount, BrowserPurpose.CHECKOUT))
+                        else vm.emitToast(err ?: "Couldn't start the wallet top-up.")
+                    } finally { busy = null }
+                }
+            }
+        },
+        onTeam = { push(Route.Team) },
+        onNumbers = { push(Route.BuyNumber) },
+        onChangePlan = onSupport,
+    ), usage = usage, wallet = wallet, seatAvailable = seatAvailable, startAtWallet = startAtWallet)
 }
+
+class BillingNav(val openBilling: () -> Unit, val openWallet: () -> Unit, val openTeam: () -> Unit)
+val LocalBillingNav = staticCompositionLocalOf { BillingNav({}, {}, {}) }
 
 @Composable
 private fun PaymentTab(vm: AppViewModel, r: Route.Payment, onDone: (Boolean) -> Unit) {
@@ -594,20 +630,31 @@ private fun PaymentTab(vm: AppViewModel, r: Route.Payment, onDone: (Boolean) -> 
     LaunchedEffect(attempt) {
         if (r.cancelled) return@LaunchedEffect
         state = 0
-        val ok = if (r.kind == "addon") { vm.loadAccount(); vm.loadBilling(); true } else vm.awaitActivation(r.prevPlan, r.wasActive)
+        val ok = when (r.kind) {
+            "wallet" -> vm.confirmWalletTopup(r.sessionId)
+            "addon" -> { vm.loadAccount(); vm.loadBilling(); true }
+            else -> vm.awaitActivation(r.prevPlan, r.wasActive).also { vm.loadDialerUsage() }
+        }
         state = if (ok) 1 else 2
     }
     BackHandler(state != 0) { onDone(state == 1) }
-    PaymentResultScreen(r.kind, state, account?.planName, onDone = { onDone(state == 1) }, onRetry = { attempt++ })
+    PaymentResultScreen(r.kind, state, com.otodial.app.data.PlanKeys.display(account?.planName), onDone = { onDone(state == 1) }, onRetry = { attempt++ })
 }
 
 @Composable
 private fun BuyNumberTab(vm: AppViewModel, onBack: () -> Unit, onPlans: () -> Unit, onDone: () -> Unit) {
     val countries by vm.numberCountries.collectAsState()
     val account by vm.account.collectAsState()
-    LaunchedEffect(Unit) { vm.loadNumberCountries() }
-    BuyNumberScreen(countries, account?.active == true || vm.demo, { q, c -> vm.searchNumbers(q, c) }, { n -> vm.buyNumber(n.phone, n.countryCode) },
-        onBack = onBack, onPlans = onPlans, onDone = { onDone() })
+    val usage by vm.dialerUsage.collectAsState()
+    val numbers by vm.numbers.collectAsState()
+    val nav = LocalBillingNav.current
+    LaunchedEffect(Unit) { vm.loadNumberCountries(); vm.loadDialerUsage() }
+    BuyNumberScreen(countries, account?.active == true || usage?.fairUse == true || vm.demo, { q, c -> vm.searchNumbers(q, c) }, { n -> vm.buyNumber(n.phone, n.countryCode) },
+        onBack = onBack, onPlans = onPlans, onDone = { onDone() },
+        usage = usage,
+        onBuyExtra = { n -> vm.buyNumber(n.phone, n.countryCode, confirmExtra = true) },
+        onWallet = nav.openWallet,
+        lastBuyError = { vm.lastNumberError })
 }
 
 @Composable

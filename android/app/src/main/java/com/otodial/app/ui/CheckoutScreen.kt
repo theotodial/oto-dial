@@ -210,21 +210,21 @@ fun PaymentResultScreen(kind: String, state: Int, planName: String?, onDone: () 
         Spacer(Modifier.height(26.dp))
         Text(when (state) {
             0 -> "Confirming your payment…"
-            1 -> if (kind == "addon") "Top-up added" else "You're on " + (planName ?: "your new plan")
+            1 -> if (kind == "wallet") "Wallet topped up" else if (kind == "addon") "Top-up added" else "You're on " + (planName ?: "your new plan")
             2 -> "Payment received"
             else -> "Checkout cancelled"
         }, style = MaterialTheme.typography.headlineMedium, color = o.ink, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
         Text(when (state) {
             0 -> "Stripe confirmed your checkout. We're activating it on your account."
-            1 -> if (kind == "addon") "Your credits are ready to use." else "Your plan is active. Next, pick your Otodial number."
+            1 -> if (kind == "wallet") "Your wallet balance is ready for SMS and extra numbers." else if (kind == "addon") "Your purchase is ready to use." else "Your plan is active. Next, pick your Otodial number."
             2 -> "Activation is taking a little longer than usual. It will appear automatically within a few minutes."
-            else -> "No charge was made. You can pick a plan whenever you're ready."
+            else -> if (kind == "wallet") "No charge was made. You can top up your wallet whenever you're ready." else "No charge was made. You can pick a plan whenever you're ready."
         }, style = MaterialTheme.typography.bodyLarge, color = o.inkSoft, textAlign = TextAlign.Center)
         Spacer(Modifier.height(30.dp))
         AnimatedVisibility(state != 0, enter = fadeIn(), exit = fadeOut()) {
             Column {
-                PrimaryButton(if (state == 3) "Back to plans" else "Continue", onDone)
+                PrimaryButton(if (state == 3) (if (kind == "wallet") "Back to wallet" else "Back to plans") else "Continue", onDone)
                 if (state == 2) { Spacer(Modifier.height(10.dp)); SecondaryButton("Check again", onRetry) }
             }
         }

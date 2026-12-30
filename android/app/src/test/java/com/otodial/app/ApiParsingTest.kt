@@ -59,7 +59,7 @@ class ApiParsingTest {
 
     @Test fun sms_errors_are_friendly() {
         assertEquals("You're offline. Message not sent.", SmsParse.friendlyError(ApiResult(0, null, "x")))
-        assertTrue(SmsParse.friendlyError(ApiResult(402, JSONObject("""{"error":"Insufficient credits"}"""), "Insufficient credits")).contains("credits"))
+        assertTrue(SmsParse.friendlyError(ApiResult(402, JSONObject("""{"error":"Insufficient credits"}"""), "Insufficient credits")).contains("wallet"))
         assertTrue(SmsParse.friendlyError(ApiResult(403, JSONObject("""{"error":"locked","countryLocked":true}"""), "")).contains("country"))
         assertEquals("Message not sent (500).", SmsParse.friendlyError(ApiResult(500, null, null)))
     }

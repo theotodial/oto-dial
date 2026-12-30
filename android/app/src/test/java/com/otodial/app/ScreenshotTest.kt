@@ -10,6 +10,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -39,7 +45,7 @@ class ScreenshotTest {
     private val now = System.currentTimeMillis()
     private val H = 3_600_000L
     private val user = User("u", "Oto Dial", "oto@otodial.com", true)
-    private val account = Account("Pro", true, 2840.0, 4000.0, true, "verified")
+    private val account = Account("Super Plan", true, null, null, true, "verified")
     private val numbers = listOf("+14155550100", "+16465550188")
     private val contacts = listOf("Ava Thompson" to "+14155550142", "Benjamin Carter" to "+12125550199", "Chloe Martinez" to "+13105550117",
         "Daniel Kim" to "+16465550123", "Emma Wilson" to "+17185550186", "Grace Lee" to "+12065550135", "Liam Patel" to "+19175550111")
@@ -65,7 +71,7 @@ class ScreenshotTest {
         SmsMessage("m4", "Running about 5 minutes late, sorry!", true, "delivered", now - 15 * 60_000),
         SmsMessage("m5", "No worries at all", false, "received", now - 10 * 60_000),
         SmsMessage("m6", "Perfect, see you at 3 then", false, "received", now - 9 * 60_000),
-        SmsMessage("m7", "Sending the address now", true, "failed", now - 60_000, "Not enough credits to send. Top up on otodial.com."),
+        SmsMessage("m7", "Sending the address now", true, "failed", now - 60_000, DialerParse.usd(0.02).let { "Not enough wallet balance to send this message (" + it + "/segment). Top up your wallet in Plans & billing." }),
     )
     private val line = LineState("registered", "+14155550100", numbers, account, user.name)
     private val perms = PermState(notifications = true, mic = true, contacts = true, fullScreen = false, battery = true)
@@ -100,7 +106,8 @@ class ScreenshotTest {
     @Composable private fun Forgot(stage: Int = 0) = ForgotPasswordScreen("oto@otodial.com", { null }, { _, _ -> null }, {}, {}, startStage = stage)
     private val billingActions = BillingActions({}, {}, {}, {}, {}, {}, {})
     @Composable private fun Billing(active: Boolean = true) = BillingScreen(DemoData.demoPlans(), DemoData.demoAddons(), if (active) DemoData.demoSubscription() else null,
-        if (active) account else null, if (active) DemoData.demoInvoices() else emptyList(), null, null, billingActions)
+        if (active) account else null, if (active) DemoData.demoInvoices() else emptyList(), null, null, billingActions,
+        usage = if (active) DialerDemo.superUsage() else DialerUsage(false, walletUsd = 10.0), wallet = DialerDemo.wallet())
     @Composable private fun Checkout() = InAppBrowser("https://checkout.stripe.com/c/pay/cs_live_demo", "Checkout · Super Plan", BrowserPurpose.CHECKOUT, {}, { _, _ -> }, previewProgress = 0.62f)
     @Composable private fun Paid(state: Int) = PaymentResultScreen("plan", state, "Super Plan", {}, {})
     private val found = NumberSearchResult(DemoData.availableNumbers("415"))
@@ -258,4 +265,74 @@ class ScreenshotTest {
     @Test fun edit_profile_dark() = render("28_edit_profile", "dark") { EditProfile() }
     @Test fun profile_v13_light() = render("29_profile_setup", "light") { ProfileNew() }
     @Test fun profile_v13_dark() = render("29_profile_setup", "dark") { ProfileNew() }
+
+    private var shotUsage: DialerUsage? = DialerDemo.superUsage()
+    private var shotDraft: String? = null
+
+    private fun render15(name: String, mode: String = "light", content: @Composable () -> Unit) {
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(300))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            OtodialTheme(mode) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalDialerUsage provides shotUsage) { content() }
+            }
+        }
+        rule.mainClock.advanceTimeBy(700)
+        shotDraft?.let { d ->
+            rule.onNode(hasSetTextAction()).performTextInput(d)
+            rule.mainClock.advanceTimeBy(700)
+        }
+        if (name.contains("number")) {
+            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureRoboImage((System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens") + "/" + name + "_" + mode + ".png")
+        } else rule.onRoot().captureRoboImage((System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens") + "/" + name + "_" + mode + ".png")
+    }
+
+    @Test fun v15_home() = render15("30_v15_home") { Home() }
+    @Test fun v15_home_basic_dark() { shotUsage = DialerDemo.basicUsage(); render15("30b_v15_home_basic", "dark") { Home() } }
+    @Test fun v15_home_paused() { shotUsage = DialerDemo.superUsage().copy(paused = true); render15("30c_v15_home_paused") { Home() } }
+    @Test fun v15_billing() = render15("31_v15_billing") { Billing() }
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_billing_plans_basic() {
+        render15("31b_v15_billing_basic") {
+            BillingScreen(DemoData.demoPlans(), emptyList(), DemoData.demoSubscription().copy(planName = "Basic Plan"),
+                account.copy(planName = "Basic Plan"), DemoData.demoInvoices(), null, null, billingActions,
+                usage = DialerDemo.basicUsage(), wallet = DialerDemo.wallet())
+        }
+    }
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_billing_extras() {
+        render15("31c_v15_extras") { Billing() }
+    }
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_billing_basic_extras() {
+        render15("31d_v15_extras_basic") {
+            BillingScreen(DemoData.demoPlans(), emptyList(), DemoData.demoSubscription().copy(planName = "Basic Plan"),
+                account.copy(planName = "Basic Plan"), DemoData.demoInvoices(), null, null, billingActions,
+                usage = DialerDemo.basicUsage(), wallet = DialerDemo.wallet())
+        }
+    }
+    @Test fun v15_wallet() { render15("31e_v15_wallet") {
+        BillingScreen(DemoData.demoPlans(), emptyList(), DemoData.demoSubscription(), account, DemoData.demoInvoices(), null, null, billingActions,
+            usage = DialerDemo.superUsage(), wallet = DialerDemo.wallet(), startAtWallet = true)
+    } }
+    @Test fun v15_team() = render15("32_v15_team") {
+        TeamScreen(DialerDemo.team(true), false, false, null, null, null, "", "", {}, {}, TeamActions(onBack = {}))
+    }
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_team_invite() { render15("32b_v15_team_invite", "dark") {
+        val t = DialerDemo.team(true)
+        TeamScreen(t.copy(seatsUsed = 2, canInvite = true, minExtraSeats = 0, members = t.members.take(1)), false, false, null, null,
+            TeamInvite("https://otodial.com/team/accept/demo", "ben@example.com", true), "ben@example.com", "", {}, {}, TeamActions(onBack = {}))
+    } }
+    @Test fun v15_team_basic() = render15("32c_v15_team_basic") {
+        TeamScreen(DialerDemo.team(false), false, false, null, null, null, "", "", {}, {}, TeamActions(onBack = {}))
+    }
+    @Test fun v15_sms() { shotDraft = "Hi Ava, confirming our appointment for tomorrow at 3pm. Please let me know if you need anything else from me before then. Thanks so much for your time, looking forward to seeing you!"; render15("33_v15_sms") { Thread() } }
+    @Test fun v15_sms_unicode() { shotUsage = DialerDemo.basicUsage(); shotDraft = "See you tomorrow 😊"; render15("33b_v15_sms_unicode", "dark") { Thread() } }
+    @Test fun v15_inbox() = render15("33c_v15_inbox") { Inbox() }
+    @Test fun v15_extra_number() = render15("34_v15_number_extra") {
+        BuyNumberScreen(listOf(NumberCountry("US", "United States", true)), true, { _, _ -> found }, { null }, {}, {}, {},
+            initialQuery = "415", initialResult = found, initialConfirm = found.numbers[1], onBuyExtra = { null })
+    }
+    @Test fun v15_profile() = render15("35_v15_profile") { Profile() }
 }

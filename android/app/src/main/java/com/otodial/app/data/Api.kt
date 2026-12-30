@@ -59,7 +59,7 @@ class Api(private val app: Context) {
                 val err = if (code >= 400) (json?.str("error") ?: json?.str("message") ?: when (code) {
                     401 -> "Please sign in again."; 403 -> "Not allowed."; 404 -> "Not found."; in 500..599 -> "Otodial is having trouble. Try again shortly."
                     else -> "Request failed ($code)" }) else null
-                ApiResult(code, json, err)
+                ApiResult(code, json, if (err != null) BillingPrivacy.apiError(json, err) else null)
             } catch (e: Exception) {
                 ApiResult(0, null, "Can't reach Otodial. Check your connection.")
             }
@@ -103,14 +103,20 @@ class Api(private val app: Context) {
     suspend fun subscription() = request("GET", "/api/subscription/current")
     suspend fun checkout(planId: String) = request("POST", "/api/stripe/checkout", JSONObject().put("planId", planId), 30_000)
     suspend fun checkoutAddon(addonId: String) = request("POST", "/api/stripe/checkout/addon", JSONObject().put("addonId", addonId), 30_000)
-    suspend fun billingPortal() = request("POST", "/api/stripe/portal", JSONObject(), 30_000)
+    suspend fun billingPortal() = request("POST", "/api/dialer-plan/portal-session", JSONObject(), 30_000)
+    suspend fun dialerUsage() = request("GET", "/api/dialer-plan/usage", timeoutMs = 15_000)
+    suspend fun wallet() = request("GET", "/api/dialer-plan/wallet", timeoutMs = 15_000)
+    suspend fun walletTopup(amountUsd: Int) = request("POST", "/api/dialer-plan/wallet/topup-session", JSONObject().put("amountUsd", amountUsd), 30_000)
+    suspend fun walletConfirm(sessionId: String) = request("POST", "/api/dialer-plan/wallet/topup-confirm", JSONObject().put("sessionId", sessionId), 30_000)
+    suspend fun team() = request("GET", "/api/dialer-plan/team", timeoutMs = 15_000)
     suspend fun invoices() = request("GET", "/api/stripe/invoices")
 
     // ---- numbers (numberRoutes.js + telnyxNumbers.js)
     suspend fun numberCountries() = request("GET", "/api/numbers/supported-countries")
     suspend fun searchNumbers(query: String) = request("GET", "/api/numbers/search?$query", timeoutMs = 30_000)
-    suspend fun purchaseNumber(phone: String, country: String) =
-        request("POST", "/api/numbers/purchase", JSONObject().put("phoneNumber", phone).put("countryCode", country), 60_000)
+    suspend fun purchaseNumber(phone: String, country: String, confirmExtra: Boolean = false) =
+        request("POST", "/api/numbers/purchase", JSONObject().put("phoneNumber", phone).put("countryCode", country)
+            .apply { if (confirmExtra) put("confirmExtraNumberCharge", true) }, 60_000)
 
     suspend fun googleExchange(code: String, verifier: String) =
         request("POST", "/api/auth/google/mobile/exchange", JSONObject().put("code", code).put("verifier", verifier), auth = false)

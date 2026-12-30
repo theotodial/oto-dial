@@ -52,7 +52,7 @@ object NumberParse {
         val err = error ?: json?.str("error")
         if (code == 403 && err?.contains("subscription", true) == true) return NumberSearchResult(needsPlan = true, error = "Choose a plan to get your Otodial number.")
         if (code == 400 && err?.contains("limit", true) == true) return NumberSearchResult(limitReached = true, error = "You've reached your plan's number limit.")
-        if (json?.optBoolean("comingSoon") == true) return NumberSearchResult(comingSoon = true, message = json.str("message") ?: "Numbers in this country are coming soon.")
+        if (json?.optBoolean("comingSoon") == true) return NumberSearchResult(comingSoon = true, message = "Numbers in this country aren't available.")
         if (code !in 200..299) return NumberSearchResult(error = err ?: "Couldn't search numbers. Please try again.")
         val list = json?.optJSONArray("numbers").objects().mapNotNull { j ->
             val phone = j.str("phone_number") ?: j.str("phoneNumber") ?: return@mapNotNull null

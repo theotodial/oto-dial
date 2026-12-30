@@ -212,7 +212,7 @@ object Engine {
             }
             "registration" -> {
                 _registration.value = ev.txt("state")
-                _regError.value = ev.str("error")
+                _regError.value = com.otodial.app.data.BillingPrivacy.apiError(ev, ev.str("error"))
                 if (ev.optInt("code") == 401) _events.tryEmit("Your session expired. Please sign in again.")
             }
             "account" -> _callerId.value = ev.str("callerIdNumber")
@@ -272,7 +272,7 @@ object Engine {
             }
             "ended" -> {
                 val base = cur?.takeIf { it.isLive } ?: return
-                val err = j.str("error")
+                val err = com.otodial.app.data.BillingPrivacy.apiError(j, j.str("error"))
                 if (err != null) _events.tryEmit(err)
                 val missed = base.isIncoming && !base.answered && !base.declined
                 finish(c, base.copy(state = CallState.ENDED, error = err), missed)

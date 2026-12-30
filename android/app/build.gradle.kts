@@ -37,8 +37,8 @@ android {
         applicationId = "com.otodial.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.4.2"
+        versionCode = 10
+        versionName = "1.5.0"
         buildConfigField("String", "API_ORIGIN", "\"https://otodial.com\"")
         buildConfigField("boolean", "HAS_FCM", hasGoogleServices.toString())
     }

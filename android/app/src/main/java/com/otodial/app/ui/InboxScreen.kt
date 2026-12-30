@@ -70,6 +70,13 @@ fun InboxScreen(
                     Box(Modifier.clip(Squircle).clickable(onClick = onProfile)) { MeAvatar(avatarName, 44.dp) }
                 }
                 SearchPill(q, { q = it }, "Search messages", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                LocalDialerUsage.current?.takeIf { it.fairUse }?.let { u ->
+                    val nav = LocalBillingNav.current
+                    Text(if (u.smsIncluded > 0) u.smsRemaining.toString() + " of " + u.smsIncluded + " SMS segments left · then " + com.otodial.app.data.DialerParse.usd(u.smsRate) + "/segment"
+                        else "SMS " + com.otodial.app.data.DialerParse.usd(u.smsRate) + " per segment · wallet " + com.otodial.app.data.DialerParse.usd(u.walletUsd),
+                        style = MaterialTheme.typography.bodySmall, color = o.inkMuted,
+                        modifier = Modifier.fillMaxWidth().clickable { nav.openBilling() }.padding(horizontal = 22.dp, vertical = 4.dp))
+                }
             }
             PullToRefreshBox(refreshing, onRefresh = { scope.launch { refreshing = true; try { onRefresh() } finally { refreshing = false } } }, modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 76.dp)) {
@@ -195,14 +202,15 @@ fun ThreadScreen(
             if (error != null && list.isNotEmpty()) Pill(error, o.danger, o.dangerSoft, Modifier.align(Alignment.TopCenter).padding(top = 6.dp), Icons.Rounded.ErrorOutline)
         }
         // Composer
-        Row(Modifier.fillMaxWidth().background(o.bg).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.fillMaxWidth().background(o.bg).navigationBarsPadding().padding(vertical = 4.dp)) {
+        if (text.isNotEmpty()) SmsCounter(text.trim())
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
             Row(Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(26.dp)).padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Box(Modifier.weight(1f)) {
                     if (text.isEmpty()) Text("Text from ${fromNumber?.let { Phone.pretty(it) } ?: "Otodial"}", color = o.inkMuted, style = MaterialTheme.typography.bodyLarge)
                     BasicTextField(text, { if (it.length <= 1600) text = it }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = o.ink), cursorBrush = SolidColor(o.brand),
                         maxLines = 5, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth())
                 }
-                if (text.length > 140) Text("${text.length}", style = MaterialTheme.typography.labelSmall, color = o.inkMuted, modifier = Modifier.align(Alignment.Bottom).padding(start = 6.dp))
             }
             Spacer(Modifier.width(8.dp))
             val can = text.isNotBlank()
@@ -210,6 +218,7 @@ fun ThreadScreen(
                 .clickable(enabled = can) { haptic(Haptic.CONFIRM); onSend(text.trim()); text = "" }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = if (can) Color.White else o.inkMuted)
             }
+        }
         }
     }
 }
@@ -253,9 +262,9 @@ private fun Bubble(m: SmsMessage, showMeta: Boolean, tight: Boolean, onRetry: (S
         }
         if (showMeta) {
             val meta = when {
-                failed -> (m.error?.let { "Not sent · $it" } ?: "Not sent") + " · Tap to retry"
+                failed -> (m.error?.let { "Not sent · " + com.otodial.app.data.BillingPrivacy.clean(it) } ?: "Not sent") + " · Tap to retry"
                 m.status == "sending" -> "Sending…"
-                out && m.status == "delivered" -> "Delivered · ${Fmt.clock(m.createdAt)}"
+                out && m.status == "delivered" -> "Delivered · ${Fmt.clock(m.createdAt)}" + com.otodial.app.data.SmsSegments.info(m.text).segments.let { n -> if (n > 1) " · $n segments" else "" }
                 else -> Fmt.clock(m.createdAt)
             }
             Text(meta, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp), color = if (failed) o.danger else o.inkMuted,

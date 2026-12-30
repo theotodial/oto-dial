@@ -69,6 +69,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _toast = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toast = _toast.asSharedFlow()
 
+    private var billingGeneration = 0
+    private val _dialerUsage = MutableStateFlow<DialerUsage?>(null)
+    val dialerUsage = _dialerUsage.asStateFlow()
+    private val _wallet = MutableStateFlow<WalletInfo?>(null)
+    val wallet = _wallet.asStateFlow()
+    private val _team = MutableStateFlow<TeamInfo?>(null)
+    val team = _team.asStateFlow()
+    private val _seatAvailable = MutableStateFlow(true)
+    val seatAvailable = _seatAvailable.asStateFlow()
+
     private val callsChanged = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) { scope.launch { delay(1500); loadRecents() } }
     }
@@ -85,7 +95,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try { ctx.unregisterReceiver(callsChanged) } catch (_: Exception) {}
     }
 
-    fun emitToast(s: String) { _toast.tryEmit(s) }
+    fun emitToast(s: String) { _toast.tryEmit(BillingPrivacy.clean(s) ?: s) }
 
     // ---------------------------------------------------------------- session
     private fun restoreCachedUser() {
@@ -179,6 +189,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Prefs.setTokenSavedAt(ctx, 0L)
         _user.value = null; _account.value = null; _numbers.value = emptyList()
         _profile.value = null; _subscription.value = null; _invoices.value = null; Prefs.setSetupPending(ctx, false)
+        billingGeneration++; _dialerUsage.value = null; _wallet.value = null; _team.value = null
         _recents.value = null; _cloudContacts.value = emptyList(); _threads.value = null
         Prefs.setThreadsCache(ctx, null); messageCache.clear(); contactIndex = emptyMap()
         mergeContacts()
@@ -199,6 +210,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAll() {
         if (demo) return
         scope.launch { loadAccount() }
+        scope.launch { loadDialerUsage() }
         scope.launch { loadRecents() }
         scope.launch { loadContacts() }
         scope.launch { loadThreads() }
@@ -475,7 +487,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val status = if (r.ok) (r.json?.str("status") ?: "sent") else "failed"
             _messages.value = _messages.value.orEmpty().map { if (it.id == tmp.id) it.copy(status = status, error = if (r.ok) null else SmsParse.friendlyError(r)) else it }
             if (!r.ok) { if (!handleAuthFailure(r)) _toast.tryEmit(SmsParse.friendlyError(r)) }
-            else scope.launch { delay(700); currentThreadKey?.let { fetchMessages(it) }; delay(800); loadThreads() }
+            else scope.launch { launch { loadDialerUsage() }; delay(700); currentThreadKey?.let { fetchMessages(it) }; delay(800); loadThreads() }
         }
     }
 
@@ -638,26 +650,98 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun loadBilling() {
         if (demo) { DemoData.billing(this); return }
-        val (p, ad, s, inv) = kotlinx.coroutines.coroutineScope {
-            val a1 = async { api.plans() }; val a2 = async { api.addons() }; val a3 = async { api.subscription() }; val a4 = async { api.invoices() }
+        val gen = billingGeneration
+        val results = kotlinx.coroutines.coroutineScope {
+            val a1 = async { api.plans() }; val a2 = async { api.wallet() }; val a3 = async { api.subscription() }; val a4 = async { api.invoices() }
+            launch { loadDialerUsage() }
             listOf(a1.await(), a2.await(), a3.await(), a4.await())
         }
+        val p = results[0]; val w = results[1]; val s = results[2]; val inv = results[3]
+        if (gen != billingGeneration) return
         if (handleAuthFailure(s)) return
         _billingError.value = if (!p.ok) (p.error ?: "Couldn't load plans") else null
-        if (p.ok) _plans.value = BillingParse.plans(p.json) else if (_plans.value == null) _plans.value = emptyList()
-        if (ad.ok) _addons.value = BillingParse.addons(ad.json)
+        if (p.ok) {
+            _plans.value = BillingParse.plans(p.json)
+            _seatAvailable.value = p.json?.optJSONObject("extras")?.optJSONObject("extraSeat")?.optBoolean("available", true) ?: true
+        } else if (_plans.value == null) _plans.value = emptyList()
+        if (w.ok) _wallet.value = DialerParse.wallet(w.json)
         if (s.ok) _subscription.value = BillingParse.subscription(s.json)
-        _invoices.value = if (inv.ok) BillingParse.invoices(inv.json) else (_invoices.value ?: emptyList())
+        _invoices.value = if (inv.ok) BillingParse.invoices(inv.json).map { i -> i.copy(description = BillingPrivacy.clean(i.description)?.let { d -> if (d == BillingPrivacy.PAUSED) "Account charge" else d } ?: "Payment") } else (_invoices.value ?: emptyList())
+    }
+
+    suspend fun loadDialerUsage() {
+        if (demo) { if (_dialerUsage.value == null) _dialerUsage.value = DialerDemo.superUsage(); return }
+        if (!_loggedIn.value) return
+        val gen = billingGeneration
+        val r = api.dialerUsage()
+        if (gen != billingGeneration) return
+        if (r.ok) _dialerUsage.value = DialerParse.usage(r.json)
+        else if (r.unauthorized) handleAuthFailure(r)
+    }
+
+    fun refreshDialerUsage() { scope.launch { loadDialerUsage() } }
+    fun refreshBilling() { scope.launch { loadBilling() } }
+
+    var lastNumberError: String? = null
+        private set
+
+    suspend fun walletTopupUrl(amount: Int): Pair<String?, String?> {
+        if (demo) return null to "Checkout is disabled in demo mode."
+        if (_dialerUsage.value?.teamMember == true) return null to "Only the account owner can manage billing."
+        val r = api.walletTopup(amount)
+        val url = r.json?.str("url")
+        if (r.ok && url != null && CheckoutUrls.isSecure(url)) return url to null
+        if (handleAuthFailure(r)) return null to "Your session expired. Please sign in again."
+        return null to (r.error ?: "Couldn't start the wallet top-up. Please try again.")
+    }
+
+    /** Idempotent on the server; the Stripe webhook also credits the wallet. */
+    suspend fun confirmWalletTopup(sessionId: String?): Boolean {
+        if (demo) return true
+        var ok = false
+        if (sessionId != null) for (i in 0 until 6) {
+            val r = api.walletConfirm(sessionId)
+            if (r.ok && r.json?.optBoolean("success") == true) { ok = true; break }
+            if (r.unauthorized) { handleAuthFailure(r); return false }
+            delay(2000)
+        }
+        loadBilling()
+        return ok
+    }
+
+    suspend fun loadTeam(): String? {
+        if (demo) { if (_team.value == null) _team.value = DialerDemo.team(true); return null }
+        val gen = billingGeneration
+        val r = api.team()
+        if (gen != billingGeneration) return null
+        if (handleAuthFailure(r)) return "Please sign in again."
+        if (!r.ok) return r.error ?: "Could not load your team."
+        _team.value = DialerParse.team(r.json)
+        return null
+    }
+
+    suspend fun teamRequest(method: String, path: String, body: JSONObject? = null): ApiResult {
+        if (demo) return ApiResult(0, null, "This action is disabled in demo mode.")
+        val r = api.request(method, "/api/dialer-plan/team" + path, body, 30_000)
+        handleAuthFailure(r)
+        loadTeam()
+        if (path == "/seats") loadDialerUsage()
+        return r
     }
 
     internal fun demoBilling(plans: List<Plan>, addons: List<Addon>, sub: SubscriptionInfo?, invoices: List<Invoice>) {
         _plans.value = plans; _addons.value = addons; _subscription.value = sub; _invoices.value = invoices
+        _wallet.value = DialerDemo.wallet(); if (_dialerUsage.value == null) _dialerUsage.value = DialerDemo.superUsage()
     }
 
     /** Returns (checkoutUrl, error). The URL opens in the in-app Stripe browser, never an external one. */
     suspend fun checkoutUrl(planId: String? = null, addonId: String? = null, portal: Boolean = false): Pair<String?, String?> {
         if (demo) return null to "Checkout is disabled in demo mode."
-        val r = when { portal -> api.billingPortal(); addonId != null -> api.checkoutAddon(addonId); else -> api.checkout(planId ?: return null to "Pick a plan") }
+        if (addonId != null) return null to "This add-on is no longer available."
+        if (_dialerUsage.value?.teamMember == true) return null to "Only the account owner can manage billing."
+        if (!portal && (_dialerUsage.value?.fairUse == true || _subscription.value?.active == true || _account.value?.active == true))
+            return null to "You already have an active plan. Contact support to change plans."
+        val r = if (portal) api.billingPortal() else api.checkout(planId ?: return null to "Pick a plan")
         val url = r.json?.str("url")
         if (r.ok && url != null && CheckoutUrls.isSecure(url)) return url to null
         if (handleAuthFailure(r)) return null to "Your session expired. Please sign in again."
@@ -704,16 +788,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** POST /api/numbers/purchase, then refreshes numbers + the line so the new From number is usable right away. */
-    suspend fun buyNumber(phone: String, country: String): String? {
+    suspend fun buyNumber(phone: String, country: String, confirmExtra: Boolean = false): String? {
         if (demo) { _numbers.value = _numbers.value + phone; return null }
-        val r = api.purchaseNumber(phone, country)
+        lastNumberError = null
+        if (_dialerUsage.value?.teamMember == true) return "Only the account owner can buy numbers."
+        val r = api.purchaseNumber(phone, country, confirmExtra)
         if (!r.ok || r.json?.optBoolean("success", true) == false) {
             if (handleAuthFailure(r)) return "Please sign in again."
+            lastNumberError = r.json?.str("code")
+            if (lastNumberError == "EXTRA_NUMBER_CONFIRM") {
+                loadDialerUsage()
+                return "Your plan includes 1 number. Extra numbers cost $3.99/mo from your prepaid wallet. Confirm the extra charge to continue."
+            }
+            if (lastNumberError == "INSUFFICIENT_WALLET") return "Extra numbers cost $3.99/mo from your prepaid wallet. Top up your wallet to buy this number."
             return NumberParse.purchaseError(r.code, r.error ?: r.json?.str("error"))
         }
         loadAccount()
         if (_numbers.value.none { Phone.key(it) == Phone.key(phone) }) _numbers.value = _numbers.value + (r.json?.str("phoneNumber") ?: phone)
         com.otodial.app.engine.Engine.reconnect(ctx)
+        loadDialerUsage()
         return null
     }
 

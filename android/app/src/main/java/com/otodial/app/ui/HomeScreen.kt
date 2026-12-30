@@ -77,14 +77,15 @@ fun LineCard(line: LineState, onCall: () -> Unit, onText: () -> Unit, onShare: (
                     Text(if (level == 2) "$label · Tap to retry" else label, color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
                 Spacer(Modifier.weight(1f))
-                line.account?.let { a ->
-                    Text("${Fmt.credits(a.creditsRemaining)} credits", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+                val usage = LocalDialerUsage.current
+                if (usage?.fairUse == true || line.account?.active == true) {
+                    Text("Unlimited calling", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
                 }
             }
             Spacer(Modifier.height(18.dp))
             if (line.number != null) {
                 Text(Phone.pretty(line.number), color = Color.White, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light))
-                Text(line.account?.planName?.let { "$it plan · your Otodial line" } ?: "Your Otodial line", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+                Text((LocalDialerUsage.current?.takeIf { it.fairUse }?.planName ?: line.account?.planName)?.let { com.otodial.app.data.PlanKeys.display(it.removeSuffix(" Plan")) + " plan · your Otodial line" } ?: "Your Otodial line", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
             } else {
                 Text("No number yet", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 Text("Get an Otodial number to start calling", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall)
@@ -159,6 +160,10 @@ fun HomeScreen(
                 }
                 if (line.offline) Pill("You're offline · showing saved data", o.warn, o.warn.copy(alpha = 0.12f), Modifier.padding(start = 22.dp, top = 10.dp), Icons.Rounded.CloudOff)
                 LineCard(line, onLineCall, onLineText, onShare, onReconnect, onGetNumber, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
+                LocalDialerUsage.current?.takeIf { it.fairUse }?.let { usage ->
+                    val nav = LocalBillingNav.current
+                    DialerUsageCard(usage, onTopUp = nav.openWallet, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), onOpen = nav.openBilling)
+                }
                 Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Activity", style = MaterialTheme.typography.titleLarge, color = o.ink, modifier = Modifier.weight(1f))
                     val missed = recents.orEmpty().count { it.missed }

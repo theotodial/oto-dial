@@ -63,6 +63,7 @@ data class ProfileActions(
     val onVerifyEmail: () -> Unit = {},
     val onRecordings: () -> Unit = {},
     val onTranscripts: () -> Unit = {},
+    val onTeam: () -> Unit = {},
 )
 
 /** Never NaN/Infinity: fillMaxWidth(fraction) throws on those (this crashed Profile for accounts whose credits came back null). */
@@ -136,35 +137,39 @@ fun ProfileScreen(
                 Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
             }
         }
-        // Plan & credits
+        // Plan & wallet
+        val usage = LocalDialerUsage.current
+        val planActive = usage?.fairUse == true || account?.active == true
         OtoCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), padding = PaddingValues(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("PLAN", style = MaterialTheme.typography.labelSmall, color = o.inkMuted)
-                    Text(account?.planName ?: "No active plan", style = MaterialTheme.typography.titleLarge, color = o.ink)
+                    val plan = if (usage?.fairUse == true) com.otodial.app.data.PlanKeys.display(usage.planName ?: usage.planKey)
+                        else com.otodial.app.data.PlanKeys.display(account?.planName)
+                    Text(plan ?: "No active plan", style = MaterialTheme.typography.titleLarge, color = o.ink)
                 }
-                Pill(if (account?.active == true) "Active" else "Inactive", if (account?.active == true) o.success else o.warn,
-                    if (account?.active == true) o.successSoft else o.warn.copy(alpha = 0.14f))
+                Pill(if (planActive) "Active" else "Inactive", if (planActive) o.success else o.warn,
+                    if (planActive) o.successSoft else o.warn.copy(alpha = 0.14f))
+            }
+            if (planActive) {
+                Spacer(Modifier.height(14.dp))
+                Text("UNLIMITED calling", style = MaterialTheme.typography.headlineSmall, color = o.ink)
+                Text("US & Canada", style = MaterialTheme.typography.bodyMedium, color = o.inkMuted)
+            }
+            if (usage != null) {
+                Spacer(Modifier.height(10.dp))
+                Text("Prepaid wallet · " + com.otodial.app.data.DialerParse.usd(usage.walletUsd), style = MaterialTheme.typography.bodyMedium, color = o.inkSoft)
             }
             Spacer(Modifier.height(14.dp))
-            val rem = account?.creditsRemaining?.takeIf { it.isFinite() }; val lim = account?.creditsLimit?.takeIf { it.isFinite() }
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(Fmt.credits(rem), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light), color = o.ink)
-                Text(if (lim != null && lim > 0) "  of ${Fmt.credits(lim)} credits" else "  credits", style = MaterialTheme.typography.bodyMedium, color = o.inkMuted, modifier = Modifier.padding(bottom = 8.dp))
-            }
-            if (rem != null && lim != null && lim > 0) {
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(o.cardAlt)) {
-                    Box(Modifier.fillMaxWidth(safeFraction(rem / lim)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(Brand.gradient))
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            if (account?.active == true) SecondaryButton("Plans & billing", a.onBilling, leading = { Icon(Icons.Rounded.WorkspacePremium, null, tint = o.ink, modifier = Modifier.size(18.dp)) })
+            if (planActive) SecondaryButton("Plans & billing", a.onBilling, leading = { Icon(Icons.Rounded.WorkspacePremium, null, tint = o.ink, modifier = Modifier.size(18.dp)) })
             else PrimaryButton("Choose a plan", a.onBilling, icon = Icons.Rounded.WorkspacePremium)
         }
         // Account + help: one tap each
         OtoCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
             ListRow(Icons.Rounded.ManageAccounts, "Edit profile", "Photo, name, phone and password", onClick = a.onEditProfile)
+            OtoDivider(64.dp)
+            ListRow(Icons.Rounded.Groups, "Team", if (usage?.planKey == "super") usage.maxUsers.toString() + " seats · invite and manage teammates"
+                else if (usage?.planKey == "basic" && !usage.teamMember) "Upgrade to Super ($29.99/mo) to add team seats" else "Users, seats and invites", onClick = a.onTeam)
             OtoDivider(64.dp)
             ListRow(Icons.Rounded.SupportAgent, "Help & support", "Lodge a ticket and track replies", onClick = a.onSupport)
         }
@@ -186,7 +191,13 @@ fun ProfileScreen(
                 }
                 if (i < numbers.lastIndex) OtoDivider(64.dp)
             }
-            if (numbers.isNotEmpty()) OtoDivider(64.dp)
+            if (numbers.isNotEmpty()) {
+                OtoDivider(64.dp)
+                if (usage?.fairUse == true && !usage.teamMember) {
+                    ListRow(Icons.Rounded.AddIcCall, "Add an extra number", com.otodial.app.data.DialerParse.usd(usage.extraNumberPrice) + "/mo from your prepaid wallet", tint = o.brand, onClick = a.onBuyNumber)
+                    OtoDivider(64.dp)
+                }
+            }
             val (lab, lvl) = lineStatus(registration)
             ListRow(Icons.Rounded.SettingsInputAntenna, lab, if (lvl == 0) "Ready to make and receive calls" else "Tap to reconnect",
                 tint = when (lvl) { 0 -> o.success; 1 -> o.warn; else -> o.danger }, onClick = a.onReconnect)
