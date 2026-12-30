@@ -788,6 +788,11 @@ export async function chargeInboundSmsSegments({ userId, telnyxId, parts, encodi
   const id = String(telnyxId || smsId || "").trim();
   if (!id) return { fairUse: true, allowed: false, code: "SMS_ID_MISSING" };
   const key = `inbound:${String(ctx.userId)}:${id}`;
+  const prior = await DialerSmsHold.collection.findOne({
+    key: { $in: [`in:${id}`, key] },
+    status: { $in: ["held", "settled"] },
+  });
+  if (prior) return { fairUse: true, allowed: true, duplicate: true, hold: prior, key: prior.key };
   try {
     const held = await holdSmsSegments({ userId: ctx.userId, key, parts, encoding });
     await settleSmsHold(key, { finalParts: parts, smsId });

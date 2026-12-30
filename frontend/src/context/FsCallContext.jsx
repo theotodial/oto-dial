@@ -202,7 +202,7 @@ export const FsCallProvider = ({ children }) => {
       const res = await API.get('/api/dialer-plan/usage', { timeout: 8000 });
       if (res?.data?.success) {
         const n = res.data.fairUse ? Number(res.data.limits?.maxConcurrentCalls) : 1;
-        const next = Number.isFinite(n) && n >= 1 ? Math.min(4, Math.floor(n)) : 1;
+        const next = Number.isFinite(n) && n >= 1 ? Math.min(22, Math.floor(n)) : 1;
         maxLinesRef.current = next;
         setMaxLines(next);
       }
@@ -733,7 +733,7 @@ export const FsCallProvider = ({ children }) => {
           setError(
             limit <= 1
               ? 'Your plan allows 1 call at a time. Upgrade to Super ($29.99/mo) for a second line.'
-              : `All ${limit} lines are in use. End a call first, or add an Extra User + Concurrent Line ($12/mo).`
+              : `Concurrent call limit reached (${limit}/${limit}) — upgrade or add an extra line`
           );
           return false;
         }

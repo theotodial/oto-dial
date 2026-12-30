@@ -159,74 +159,31 @@ router.post("/", async (req, res) => {
         inboundCharge = { deliver: false, reason: "gate_error" };
       }
       if (inboundCharge && inboundCharge.deliver === false) {
+        const upperDrop = String(messageText || "").trim().toUpperCase();
+        const dropTokens = upperDrop.split(/[^A-Z0-9]+/).filter(Boolean);
+        const stopHit =
+          INBOUND_OPT_OUT_KEYWORDS.has(upperDrop) || dropTokens.some((t) => INBOUND_OPT_OUT_KEYWORDS.has(t));
+        if (stopHit) {
+          try {
+            const { recordOptOut, markCampaignRecipientsOptedOutForUser } = await import("../../services/optOutService.js");
+            await recordOptOut(userId, fromNumber);
+            await markCampaignRecipientsOptedOutForUser(userId, fromNumber);
+          } catch (optErr) {
+            console.warn("Opt-out handling failed:", optErr?.message || optErr);
+          }
+        }
+        import("../../services/dialerSmsCapabilityService.js")
+          .then((m) => m.syncTelnyxMessagingForUser(userId))
+          .catch(() => {});
         console.log("[INBOUND SMS] dropped", { to: ownedNumber, reason: inboundCharge.reason });
-        return res.json({ received: true, dropped: true });
+        return res.json({ received: true, dropped: true, reason: inboundCharge.reason });
       }
     }
 
     // Format numbers consistently for storage
     const formatPhone = (n) => n.startsWith("+") ? n : `+${n}`;
 
-    // Basic has no SMS. Super inbound is charged from the 250-segment quota (Telnyx bills both ways).
-    // Drop before store so the app never delivers an unpaid or unentitled text. STOP is still recorded.
-    if (userId) {
-      try {
-        const { resolveDialerSmsAccess, syncTelnyxMessagingForUser } = await import("../../services/dialerSmsCapabilityService.js");
-        const access = await resolveDialerSmsAccess(userId);
-        if (access.fairUse && !access.allowed) {
-          const upperDrop = String(messageText || "").trim().toUpperCase();
-          const dropTokens = upperDrop.split(/[^A-Z0-9]+/).filter(Boolean);
-          const stopHit =
-            INBOUND_OPT_OUT_KEYWORDS.has(upperDrop) || dropTokens.some((t) => INBOUND_OPT_OUT_KEYWORDS.has(t));
-          if (stopHit) {
-            try {
-              const { recordOptOut, markCampaignRecipientsOptedOutForUser } = await import("../../services/optOutService.js");
-              await recordOptOut(userId, fromNumber);
-              await markCampaignRecipientsOptedOutForUser(userId, fromNumber);
-            } catch (optErr) {
-              console.warn("Opt-out handling failed:", optErr?.message || optErr);
-            }
-          }
-          syncTelnyxMessagingForUser(userId).catch(() => {});
-          console.warn("[INBOUND SMS] dropped for dialer SMS policy", {
-            userId: String(userId),
-            reason: access.reason,
-            telnyxId,
-          });
-          return res.json({ received: true, dropped: true, reason: access.reason });
-        }
-        if (access.fairUse && access.allowed && telnyxId) {
-          const { calculateSmsCost } = await import("../../services/smsBillingService.js");
-          const { chargeInboundSmsSegments } = await import("../../services/dialerFairUseService.js");
-          const costInfo = calculateSmsCost(messageText);
-          const charged = await chargeInboundSmsSegments({
-            userId,
-            telnyxId,
-            parts: costInfo.smsParts,
-            encoding: costInfo.encoding,
-          });
-          if (!charged.allowed) {
-            syncTelnyxMessagingForUser(userId).catch(() => {});
-            console.warn("[INBOUND SMS] dropped: Super SMS quota/wallet exhausted", {
-              userId: String(userId),
-              code: charged.code,
-              telnyxId,
-            });
-            return res.json({ received: true, dropped: true, reason: charged.code || "sms_quota_exhausted" });
-          }
-        }
-      } catch (gateErr) {
-        console.warn("[INBOUND SMS] dialer SMS gate failed", gateErr?.message || gateErr);
-        try {
-          const { isFairUseAccount } = await import("../../services/dialerFairUseService.js");
-          if (await isFairUseAccount(userId)) {
-            return res.json({ received: true, dropped: true, reason: "sms_gate_error" });
-          }
-        } catch {
-          return res.json({ received: true, dropped: true, reason: "sms_gate_error" });
-        }
-      }
-    }
+    // Super inbound was charged once in authorizeInboundSms. Do not charge again here.
 
     const { sms } = await processInboundSms({
       userId,

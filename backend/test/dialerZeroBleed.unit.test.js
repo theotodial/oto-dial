@@ -8,6 +8,7 @@ import {
   RESERVED_TOLL_FREE_E164,
 } from "../src/services/dialerSmsCapabilityService.js";
 import { outboundSmsBlockedByVerification } from "../src/services/smsVerificationService.js";
+import { inboundSmsHoldKeys } from "../src/services/dialerInboundSmsService.js";
 import { DIALER_PLAN_SPECS, computeEffectiveLimits } from "../src/config/dialerPlans.js";
 
 test("Super assign when funded; unassign at 0 segments and empty wallet", () => {
@@ -75,6 +76,10 @@ test("Super included number lock and concurrency copy inputs", () => {
   assert.equal(s.rates.extraNumberUsdPerMonth, 3.99);
   assert.equal(DIALER_PLAN_SPECS.basic.price, 19.99);
   assert.equal(DIALER_PLAN_SPECS.super.price, 29.99);
+});
+
+test("inbound SMS charge keys stay shared so a retry cannot bill twice", () => {
+  assert.deepEqual(inboundSmsHoldKeys("user1", "msg-9"), ["in:msg-9", "inbound:user1:msg-9"]);
 });
 
 test("auto-pause copy names 00:00 UTC reset", () => {

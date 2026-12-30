@@ -17,6 +17,15 @@ import { calculateSmsParts } from "./smsBillingService.js";
 import { getFairUseContext, invalidateFairUseCache } from "./dialerFairUseService.js";
 import { debitWallet } from "./dialerWalletService.js";
 
+/** Keys used by the inbound gate (`in:`) and the later billing true-up (`inbound:`). */
+export function inboundSmsHoldKeys(userId, telnyxId) {
+  const id = String(telnyxId || "").trim();
+  const keys = [];
+  if (id) keys.push(`in:${id}`);
+  if (userId && id) keys.push(`inbound:${String(userId)}:${id}`);
+  return keys;
+}
+
 export function inboundSegmentCount({ text = "", carrierParts = null, mediaCount = 0, messageType = "" } = {}) {
   const carrier = Math.floor(Number(carrierParts));
   const isMms = Number(mediaCount) > 0 || String(messageType || "").toUpperCase() === "MMS";
@@ -101,6 +110,32 @@ export async function authorizeInboundSms({ userId, telnyxId, text, carrierParts
     walletMills = debit.appliedMills;
   }
   await DialerSmsHold.collection.updateOne({ key }, { $set: { status: "settled", fromIncluded, walletMills, updatedAt: new Date() } });
+  // Marker hold so later inbound billing sees this message as already charged.
+  if (telnyxId) {
+    const marker = `inbound:${String(ctx.userId)}:${String(telnyxId)}`;
+    await DialerSmsHold.collection.updateOne(
+      { key: marker },
+      {
+        $setOnInsert: {
+          key: marker,
+          userId: ctx.userId,
+          subscriptionId: ctx.subscriptionId,
+          planKey: ctx.planKey,
+          direction: "inbound",
+          status: "settled",
+          parts,
+          fromIncluded,
+          walletMills,
+          createdAt: new Date(),
+        },
+        $set: { updatedAt: new Date() },
+      },
+      { upsert: true }
+    ).catch(() => {});
+  }
   invalidateFairUseCache(ctx.userId);
+  import("./dialerSmsCapabilityService.js")
+    .then((m) => m.syncTelnyxMessagingForUser(ctx.userId))
+    .catch(() => {});
   return { deliver: true, reason: "charged", parts, fromIncluded, walletMills };
 }

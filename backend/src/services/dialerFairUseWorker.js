@@ -110,7 +110,7 @@ export function startDialerFairUseWorker() {
   const t8 = setInterval(safe("max duration sweep", runMaxDurationSweep), 60000);
   [t0, t1, t2, t3, t4, t5, t6, t7, t8].forEach((t) => t.unref?.());
   setTimeout(safe("cycle reconciliation", reconcileFairUseCycles), 60000).unref?.();
-  console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m, SMS capability 15m)");
+  console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m, SMS capability 5m)");
 }
 
 export default { startDialerFairUseWorker, runMeteringSweep, releaseStaleActiveCalls, runMaxDurationSweep };

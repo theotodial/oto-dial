@@ -392,8 +392,9 @@ export async function applySmsDeduction(userId, messageId, message, options = {}
             fairUseHandled = true;
           }
         } else if (inbound && (await fu.isFairUseAccount(uid))) {
-          const inboundKey = `inbound:${String(uid)}:${String(options.telnyxMessageId || oid)}`;
-          const existingHold = await fu.getSmsHold(inboundKey);
+          const inboundId = String(options.telnyxMessageId || oid);
+          const inboundKey = `inbound:${String(uid)}:${inboundId}`;
+          const existingHold = (await fu.getSmsHold(inboundKey)) || (await fu.getSmsHold(`in:${inboundId}`));
           if (!existingHold) {
             const charged = await fu.chargeInboundSmsSegments({
               userId: uid,
