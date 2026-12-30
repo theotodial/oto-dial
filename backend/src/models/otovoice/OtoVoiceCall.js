@@ -29,6 +29,8 @@ const OtoVoiceCallSchema = new Schema(
     compliance: { type: Schema.Types.Mixed, default: null },
     retentionPurgedAt: { type: Date },
     agentVersion: { type: Number, default: 0 },
+    // A/B test: the published version this call was assigned (0/absent = not part of a test).
+    abVariant: { type: Number },
     rawDurationSeconds: { type: Number, default: 0 },
     billedMinutes: { type: Number, default: 0 },
     costUsd: { type: Number, default: 0 },

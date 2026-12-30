@@ -65,6 +65,8 @@ const OtoVoiceAgentSchema = new Schema(
     ],
     // Versioning: real phone calls use the published snapshot; the Test Lab always uses the draft.
     publishedVersion: { type: Number, default: 0 },
+    // A/B test of published versions: { enabled, variants: [{ version, weight }], startedAt, stoppedAt }. Not part of snapshots.
+    abTest: { type: Schema.Types.Mixed, default: null },
     versions: [
       {
         _id: false,

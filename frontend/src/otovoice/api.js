@@ -447,3 +447,19 @@ export async function setOtoVoiceCallerName(id, callerName) {
   const { data } = await axiosInstance.put(`${BASE}/numbers/${id}/caller-name`, { callerName });
   return asObject(data);
 }
+
+// --- A/B tests of published versions
+export async function getAbTest(agentId) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${agentId}/ab-test`);
+  return asObject(data);
+}
+
+export async function saveAbTest(agentId, payload) {
+  const { data } = await axiosInstance.put(`${BASE}/agents/${agentId}/ab-test`, payload);
+  return asObject(data);
+}
+
+export async function getAbResults(days = 30) {
+  const { data } = await axiosInstance.get(`${BASE}/analytics/ab`, { params: { days } });
+  return asObject(data);
+}

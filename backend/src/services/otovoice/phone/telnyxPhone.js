@@ -24,6 +24,7 @@ import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction 
 import { engineToolSchemas, executeCustomTool } from "../tools/customTools.js";
 import { getCallerMemory } from "../memory/contacts.js";
 import OtoVoiceNumber from "../../../models/otovoice/OtoVoiceNumber.js";
+import { pickVariant } from "../abtest/abtest.js";
 import { MAX_HANDOFFS_PER_CALL, handoffEngineConfig, handoffPromptLine, handoffToolSpec, publicHandoff, resolveHandoffTarget, takeoverNote } from "../handoff/handoff.js";
 
 /**
@@ -92,7 +93,10 @@ export function phoneStatus(env = process.env) {
 }
 
 /** Live calls run the published version when one exists (Test Lab keeps using the draft). */
-export function liveAgent(agent, _opts = {}) {
+export function liveAgent(agent, { ab = false, rng } = {}) {
+  // A/B test running: this call gets one of the published versions by traffic share (recorded as abVariant).
+  const pick = ab ? pickVariant(agent, rng) : null;
+  if (pick) return { ...agent, ...pick.snapshot, _id: agent._id, userId: agent.userId, publishedVersion: pick.version, abVariant: pick.version, abTest: agent.abTest };
   const v = Number(agent?.publishedVersion) || 0;
   const snap = v ? (agent.versions || []).find((x) => Number(x.version) === v)?.snapshot : null;
   return snap ? { ...agent, ...snap, _id: agent._id, userId: agent.userId, publishedVersion: v } : agent;
@@ -243,7 +247,7 @@ export async function startPhoneCall({
   if (!/^[a-f0-9]{24}$/i.test(String(agentId || ""))) return { ok: false, status: 400, error: "agent_required" };
   const draft = await Agent.findOne({ _id: agentId, userId }).lean();
   if (!draft) return { ok: false, status: 404, error: "agent_not_found" };
-  const agent = liveAgent(draft);
+  const agent = liveAgent(draft, { ab: kind !== "test", rng: deps.rng });
 
   const from = await resolveCallerId({ userId, requested: fromNumber, agent, PhoneModel: deps.PhoneNumber || PhoneNumber });
   if (!from) return { ok: false, status: 400, error: fromNumber ? "caller_id_not_owned" : "no_number_on_account" };
@@ -283,6 +287,7 @@ export async function startPhoneCall({
     agentId: agent._id,
     agentName: agent.name,
     agentVersion: Number(agent.publishedVersion || agent.version || 0),
+    ...(agent.abVariant ? { abVariant: agent.abVariant } : {}),
     mode: "phone_outbound",
     direction: "outbound",
     status: "queued",
@@ -600,7 +605,7 @@ export async function answerInboundCall(p, deps = {}) {
   if (!route) return reject("CALL_REJECTED");
   const draft = await (deps.OtoVoiceAgent || OtoVoiceAgent).findOne({ _id: route.agentId, userId }).lean();
   if (!draft) return reject("CALL_REJECTED");
-  const agent = liveAgent(draft);
+  const agent = liveAgent(draft, { ab: true, rng: deps.rng });
   const wallet = await (deps.OtoVoiceWallet || OtoVoiceWallet).findOne({ userId }).lean();
   const free = isTestModeEnabled(wallet);
   if (!free && !preCallCheck(wallet, voiceTierFor(agent, integration)).allowed) return reject("USER_BUSY");
@@ -611,7 +616,8 @@ export async function answerInboundCall(p, deps = {}) {
   const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
   const sessionCfg = await addCallerContext(phoneSessionConfig(agent, buildEngineSessionConfig({ agent, variables: { caller_phone: from }, timezone: tz, messages: [], live: liveData }), cfg), { agent, userId, phone: from, inbound: true }, deps);
   const call = await Call.create({
-    userId, agentId: agent._id, agentName: agent.name, mode: "phone_inbound", direction: "inbound", status: "ringing",
+    userId, agentId: agent._id, agentName: agent.name, agentVersion: Number(agent.publishedVersion || 0), ...(agent.abVariant ? { abVariant: agent.abVariant } : {}),
+    mode: "phone_inbound", direction: "inbound", status: "ringing",
     testCall: free, toNumber: to, fromNumber: from, callerPhone: from, startedAt: new Date(),
     carrier: { provider: "telnyx", callControlId: ccid },
   });

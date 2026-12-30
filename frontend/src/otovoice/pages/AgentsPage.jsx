@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import SelfLearningCard from '../components/SelfLearningCard';
 import AgentLiveCallSettings, { AgentVersionsCard } from '../components/AgentLiveCallSettings';
+import AbTestCard from '../components/AbTestCard';
 import CustomToolsEditor from '../components/CustomToolsEditor';
 import ClinicKnowledgeEditor from '../components/ClinicKnowledgeEditor';
 import {
@@ -1008,6 +1009,7 @@ export default function AgentsPage() {
                     )}
                     <AgentLiveCallSettings form={form} handleChange={handleChange} agentId={selectedId} agents={agents} />
                     {selectedId && <AgentVersionsCard agentId={selectedId} onRestored={() => window.location.reload()} />}
+                    {selectedId && <AbTestCard agentId={selectedId} />}
                   </div>
                 )}
 

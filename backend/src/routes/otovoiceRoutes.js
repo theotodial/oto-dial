@@ -48,6 +48,7 @@ import { normalizeCompliance } from '../services/otovoice/compliance/compliance.
 import { numberTrust } from '../services/otovoice/numbers/provisioning.js';
 import otovoiceCustomToolsRoutes from './otovoiceCustomToolsRoutes.js';
 import otovoiceNumbersRoutes from './otovoiceNumbersRoutes.js';
+import otovoiceAbTestRoutes from './otovoiceAbTestRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
 import { normalizeHandoffTargets, ownedHandoffTargets } from '../services/otovoice/handoff/handoff.js';
 const stateSecret = () => {
@@ -358,7 +359,8 @@ router.put('/agents/:id', asyncHandler(async (req, res) => {
 }));
 
 // --- Versioning: publish freezes a snapshot; real phone calls run the published version, Test Lab runs the draft.
-const SNAPSHOT_OMIT = new Set(['_id', 'id', 'userId', 'versions', 'publishedVersion', 'createdAt', 'updatedAt', '__v']);
+// Traffic split, widget and SIP settings are deployment settings, not agent behaviour: never frozen into a version.
+const SNAPSHOT_OMIT = new Set(['_id', 'id', 'userId', 'versions', 'publishedVersion', 'createdAt', 'updatedAt', '__v', 'abTest', 'widget', 'sipUri']);
 const agentSnapshot = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([k]) => !SNAPSHOT_OMIT.has(k)));
 
 router.post('/agents/:id/publish', asyncHandler(async (req, res) => {
@@ -1014,5 +1016,6 @@ router.use(otovoiceCampaignRoutes);
 router.use(otovoiceAnalyticsRoutes);
 router.use(otovoiceCustomToolsRoutes);
 router.use(otovoiceNumbersRoutes);
+router.use(otovoiceAbTestRoutes);
 
 export default router;
