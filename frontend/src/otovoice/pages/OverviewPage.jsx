@@ -38,7 +38,7 @@ const timeAgo = (d) => {
   return new Date(d).toLocaleDateString();
 };
 
-const MODE_LABEL = { webrtc_test: "Browser test", phone_outbound: "Outbound", phone_inbound: "Inbound" };
+const MODE_LABEL = { webrtc_test: "Browser test", phone_outbound: "Outbound", phone_inbound: "Inbound", web_widget: "Website widget" };
 
 const quickActions = [
   { to: "/otovoice/agents", icon: Plus, title: "Create an agent", text: "Start from a pro template or a blank prompt." },
@@ -318,7 +318,7 @@ export default function OverviewPage() {
                       <span className={call.mode === "webrtc_test" ? "ov-badge-info" : "ov-badge-neutral"}>{MODE_LABEL[call.mode] || call.mode || "—"}</span>
                     </td>
                     <td className="ov-mono">{formatDuration(call.rawDurationSeconds)}</td>
-                    <td style={{ textTransform: "capitalize" }}>{call.outcome || "—"}</td>
+                    <td style={{ textTransform: "capitalize" }}>{call.outcome ? String(call.outcome).replace(/_/g, " ") : "—"}</td>
                     <td>
                       <StatusBadge status={call.status} />
                     </td>

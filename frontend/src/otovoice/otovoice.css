@@ -1052,3 +1052,29 @@
 .otovoice-root .text-slate-600 { color: var(--ov-text-soft); }
 .otovoice-root .text-gray-900,
 .otovoice-root .text-slate-900 { color: var(--ov-text); }
+
+/* ============================================================
+   Polish pass: card headers wrap on narrow screens, tables scroll
+   instead of crushing, missing helper classes.
+   ============================================================ */
+.ov-card-head { flex-wrap: wrap; }
+.ov-card-head > :first-child { flex: 1 1 220px; }
+.ov-card-head > :last-child:not(:first-child) { flex-wrap: wrap; max-width: 100%; }
+.otovoice-root .ov-text-red,
+.otovoice-root .ov-text-danger { color: var(--ov-danger-text); }
+.otovoice-root .ov-btn-danger-ghost { color: var(--ov-danger-text); }
+.otovoice-root .ov-btn-danger-ghost:hover:not(:disabled) { background: var(--ov-danger-bg); color: var(--ov-danger-text); }
+.otovoice-root .ov-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--ov-surface-alt); border: 1px solid var(--ov-border); }
+.otovoice-root .ov-seg > button { padding: 7px 14px; font-size: 13px; min-height: 0; }
+.otovoice-root .ov-nowrap { white-space: nowrap; }
+.otovoice-root .ov-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.otovoice-root input[type="checkbox"]:not(.ov-input) { accent-color: var(--ov-accent); width: 16px; height: 16px; flex-shrink: 0; cursor: pointer; }
+.otovoice-root .ov-table td.ov-cell-wrap { white-space: normal; min-width: 180px; }
+@media (max-width: 639px) {
+  .otovoice-root .ov-table { min-width: 560px; }
+  .ov-card-head { padding: 16px 16px 0; }
+  .ov-card-body { padding: 16px; }
+  .ov-modal-body .flex.justify-end { flex-wrap: wrap; }
+  .ov-toast-stack { left: 16px; right: 16px; bottom: 16px; }
+  .ov-modal-backdrop { padding: 16px; }
+}

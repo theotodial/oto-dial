@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, CheckCircle2, AlertCircle } from "lucide-react";
 import heroOverview from "../../assets/otovoice/ov-hero-overview.jpg";
 import heroAgents from "../../assets/otovoice/ov-hero-agents.jpg";
@@ -177,6 +178,20 @@ export function Tabs({ tabs, value, onChange, className = "" }) {
   );
 }
 
+/**
+ * Render overlays (modals, toasts) at the OTO Voice root. Pages animate in with a transform/filter, and an ancestor
+ * with an active transform becomes the containing block for position:fixed, so an in-page modal was centred in the
+ * middle of the (tall) page instead of the screen: the screen blurred and the dialog was off-screen.
+ */
+function overlayRoot() {
+  if (typeof document === "undefined") return null;
+  return document.querySelector(".otovoice-root") || document.body;
+}
+export function OverlayPortal({ children }) {
+  const target = overlayRoot();
+  return target ? createPortal(children, target) : children;
+}
+
 export function Modal({ open, onClose, title, subtitle, children, actions, maxWidth = 960 }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -186,6 +201,7 @@ export function Modal({ open, onClose, title, subtitle, children, actions, maxWi
   }, [open, onClose]);
   if (!open) return null;
   return (
+    <OverlayPortal>
     <div className="ov-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className="ov-modal" style={{ maxWidth }} role="dialog" aria-modal="true">
         <div className="ov-modal-head">
@@ -203,6 +219,7 @@ export function Modal({ open, onClose, title, subtitle, children, actions, maxWi
         <div className="ov-modal-body">{children}</div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }
 
@@ -214,7 +231,8 @@ export function useToasts() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3800);
   }, []);
   const node = (
-    <div className="ov-toast-stack">
+    <OverlayPortal>
+    <div className="ov-toast-stack" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className={`ov-toast ${t.type}`}>
           {t.type === "error" ? <AlertCircle size={18} color="#ef4444" /> : <CheckCircle2 size={18} color="#10b981" />}
@@ -222,6 +240,7 @@ export function useToasts() {
         </div>
       ))}
     </div>
+    </OverlayPortal>
   );
   return [push, node];
 }

@@ -217,7 +217,7 @@ export default function CallLogsPage() {
                       </td>
                       <td className="ov-mono">{lat ? <span style={{ color: lat < 900 ? "var(--ov-success-text)" : lat < 1600 ? "var(--ov-text)" : "var(--ov-warn-text)" }}>{Math.round(lat)} ms</span> : "—"}</td>
                       <td>
-                        <span className={OUTCOME_CLS[String(c.outcome).toLowerCase()] || "ov-badge-neutral"} style={{ textTransform: "capitalize" }}>{c.outcome || "—"}</span>
+                        <span className={OUTCOME_CLS[String(c.outcome).toLowerCase()] || "ov-badge-neutral"} style={{ textTransform: "capitalize" }}>{c.outcome ? String(c.outcome).replace(/_/g, " ") : "—"}</span>
                       </td>
                       <td className="ov-mono">{costText(c)}</td>
                       <td className="ov-text-muted" style={{ whiteSpace: "nowrap" }}>{c.startedAt ? new Date(c.startedAt).toLocaleString() : "—"}</td>

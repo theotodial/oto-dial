@@ -54,7 +54,7 @@ export default function ComplianceSettings({ form, handleChange }) {
         <input type="checkbox" checked={Boolean(c.redactPii)} onChange={(e) => set({ redactPii: e.target.checked })} />
         Redact card numbers, SSNs, account numbers and dates of birth from transcripts, summaries and webhooks
       </label>
-      {!c.disclosure && <button type="button" className="ov-btn-ghost" style={{ alignSelf: "flex-start", fontSize: 12 }} onClick={() => set({ disclosure: MINI_MIRANDA, verifyIdentity: true, disclosureTiming: "after_verification" })}>Use the FDCPA mini-Miranda</button>}
+      {!c.disclosure && <button type="button" className="ov-btn-secondary ov-btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => set({ disclosure: MINI_MIRANDA, verifyIdentity: true, disclosureTiming: "after_verification" })}>Use the FDCPA mini-Miranda</button>}
     </div>
   );
 }

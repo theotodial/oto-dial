@@ -87,7 +87,14 @@ router.get('/analytics', asyncHandler(async (req, res) => {
 router.get('/analytics/qa', asyncHandler(async (req, res) => {
   const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
   const userId = new mongoose.Types.ObjectId(String(req.userId));
-  const q = { userId, createdAt: { $gte: new Date(Date.now() - days * 86400000) }, 'qaResult.score': { $type: 'number' } };
+  // Only calls the AI QA actually scored: the schema defaults qaResult.score to 0, so unscored calls (no transcript,
+  // failed, still running) would otherwise count as 0-point calls and fill "Lowest-scoring calls".
+  const q = {
+    userId,
+    createdAt: { $gte: new Date(Date.now() - days * 86400000) },
+    'qaResult.score': { $type: 'number' },
+    $or: [{ 'qaResult.evaluatedAt': { $exists: true, $ne: null } }, { 'qaResult.checklist.0': { $exists: true } }],
+  };
   if (req.query.agentId && mongoose.isValidObjectId(String(req.query.agentId))) q.agentId = new mongoose.Types.ObjectId(String(req.query.agentId));
   if (String(req.query.real || '') === '1') { q.mode = { $ne: 'webrtc_test' }; q.testCall = { $ne: true }; }
   const calls = await OtoVoiceCall.find(q)

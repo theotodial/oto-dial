@@ -17,6 +17,7 @@ import {
   createAgent,
   updateAgent,
   deleteAgent,
+  getAgentReferences,
   duplicateAgent,
   getVoices,
   previewVoice,
@@ -324,6 +325,10 @@ export default function AgentsPage() {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState('basics');
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleteRefs, setDeleteRefs] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const [toast, toastNode] = useToasts();
   const audioRef = useRef(null);
   const editorRef = useRef(null);
@@ -513,19 +518,54 @@ export default function AgentsPage() {
     }
   };
 
+  const askDelete = (id) => {
+    if (!id) return;
+    setDeleteError('');
+    setDeleteRefs(null);
+    setConfirmDelete(id);
+    getAgentReferences(id).then(setDeleteRefs).catch(() => setDeleteRefs({ numbers: [], routes: [], campaigns: [], handoffAgents: [], unavailable: true }));
+  };
+
+  const closeDelete = () => {
+    if (deletingRef.current) return;
+    setConfirmDelete(null);
+    setDeleteError('');
+    setDeleteRefs(null);
+  };
+
   const handleDelete = async () => {
     const id = confirmDelete;
-    setConfirmDelete(null);
+    if (!id || deletingRef.current) return; // one request per confirm, even on a double tap
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError('');
+    let removed = false;
     try {
-      await deleteAgent(id);
-      await loadAgents();
+      const res = await deleteAgent(id);
+      removed = true;
+      const n = res?.unassigned || {};
+      const extra = [n.numbers ? `${n.numbers} number${n.numbers > 1 ? 's' : ''} unassigned` : '', n.handoffs ? 'removed from handoffs' : ''].filter(Boolean).join(', ');
+      toast(extra ? `Agent deleted (${extra})` : 'Agent deleted');
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        removed = true; // already gone (deleted in another tab or a repeated tap)
+        toast('Agent deleted');
+      } else {
+        setDeleteError(errMsg(err, 'Could not delete this agent. Try again.'));
+      }
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+    if (removed) {
+      setAgents((list) => list.filter((a) => getAgentId(a) !== id));
       if (selectedId === id) {
         setSelectedId(null);
         setIsCreating(false);
       }
-      toast('Agent deleted');
-    } catch (err) {
-      toast(errMsg(err, 'Failed to delete agent'), 'error');
+      setConfirmDelete(null);
+      setDeleteRefs(null);
+      loadAgents();
     }
   };
 
@@ -584,6 +624,59 @@ export default function AgentsPage() {
   const activeCount = agents.filter((a) => a.active !== false).length;
   const isOpen = isCreating || selectedId != null;
 
+  // New users see templates first; once there are agents, "Your agents" + the editor come first (templates below).
+  const templatesGallery = (
+    <ProTemplatesGallery
+      onUseTemplate={(tpl) => {
+        setSelectedId(null);
+        setIsCreating(true);
+        setTab('basics');
+        setForm({
+          ...initialForm(),
+          name: tpl.name || '',
+          description: tpl.description || tpl.summary || '',
+          callType: tpl.callType || 'outbound',
+          language: tpl.language || 'en-US',
+          voice: tpl.voice || 'aura-2-thalia-en',
+          speechRate: tpl.speechRate ?? 4,
+          speechPitch: tpl.speechPitch ?? 0,
+          firstMessage: tpl.firstMessage || '',
+          systemPrompt: tpl.systemPrompt || '',
+          silenceThresholdMs: Math.min(3000, Math.max(100, tpl.silenceThresholdMs || 700)),
+          bargeIn: tpl.bargeIn !== false,
+          maxDurationMinutes: tpl.maxDurationMinutes || 8,
+          amdEnabled: Boolean(tpl.amdEnabled),
+          comfortNoise: tpl.comfortNoise !== false,
+          comfortNoiseDb: tpl.comfortNoiseDb ?? -38,
+          mode: tpl.mode || 'conversation_flow',
+          guardrails: {
+            neverDo: Array.isArray(tpl.guardrails?.neverDo) ? tpl.guardrails.neverDo : [],
+            alwaysDo: Array.isArray(tpl.guardrails?.alwaysDo) ? tpl.guardrails.alwaysDo : [],
+          },
+          flowSteps: Array.isArray(tpl.flowSteps) ? tpl.flowSteps : [],
+          tools: { calendar: true, email: true, sheets: false, transfer: false, dtmf: false, ...(tpl.tools || {}) },
+          sheets: { ...initialForm().sheets, ...(tpl.sheets || {}) },
+          speechShaping: { ...initialForm().speechShaping, ...(tpl.speechShaping || {}) },
+          voicemailAction: tpl.voicemailAction || 'hangup',
+          voicemailMessage: tpl.voicemailMessage || '',
+          qaRubric: Array.isArray(tpl.qaRubric) ? tpl.qaRubric : [],
+          scenarios: Array.isArray(tpl.scenarios) ? tpl.scenarios : [],
+          templateId: tpl.templateId || tpl.id || '',
+          profileFields: Array.isArray(tpl.profileFields) ? tpl.profileFields : [],
+          faqs: Array.isArray(tpl.faqs) ? structuredClone(tpl.faqs) : [],
+          humanStyle: tpl.humanStyle || 'natural',
+          llmModel: tpl.llmModel || 'openai/gpt-oss-120b',
+          voiceEmotion: tpl.voiceEmotion || 'auto',
+          selfLearning: { enabled: Boolean(tpl.selfLearning?.enabled) },
+          variableDefaults: { ...initialForm().variableDefaults, ...(tpl.variableDefaults || {}) },
+        });
+        setFormErrors({});
+        toast('Template loaded. Edit any field, then save.');
+        scrollToEditor();
+      }}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-6">
       {toastNode}
@@ -623,55 +716,7 @@ export default function AgentsPage() {
         </div>
       </PageHero>
 
-      <ProTemplatesGallery
-        onUseTemplate={(tpl) => {
-          setSelectedId(null);
-          setIsCreating(true);
-          setTab('basics');
-          setForm({
-            ...initialForm(),
-            name: tpl.name || '',
-            description: tpl.description || tpl.summary || '',
-            callType: tpl.callType || 'outbound',
-            language: tpl.language || 'en-US',
-            voice: tpl.voice || 'aura-2-thalia-en',
-            speechRate: tpl.speechRate ?? 4,
-            speechPitch: tpl.speechPitch ?? 0,
-            firstMessage: tpl.firstMessage || '',
-            systemPrompt: tpl.systemPrompt || '',
-            silenceThresholdMs: Math.min(3000, Math.max(100, tpl.silenceThresholdMs || 700)),
-            bargeIn: tpl.bargeIn !== false,
-            maxDurationMinutes: tpl.maxDurationMinutes || 8,
-            amdEnabled: Boolean(tpl.amdEnabled),
-            comfortNoise: tpl.comfortNoise !== false,
-            comfortNoiseDb: tpl.comfortNoiseDb ?? -38,
-            mode: tpl.mode || 'conversation_flow',
-            guardrails: {
-              neverDo: Array.isArray(tpl.guardrails?.neverDo) ? tpl.guardrails.neverDo : [],
-              alwaysDo: Array.isArray(tpl.guardrails?.alwaysDo) ? tpl.guardrails.alwaysDo : [],
-            },
-            flowSteps: Array.isArray(tpl.flowSteps) ? tpl.flowSteps : [],
-            tools: { calendar: true, email: true, sheets: false, transfer: false, dtmf: false, ...(tpl.tools || {}) },
-            sheets: { ...initialForm().sheets, ...(tpl.sheets || {}) },
-            speechShaping: { ...initialForm().speechShaping, ...(tpl.speechShaping || {}) },
-            voicemailAction: tpl.voicemailAction || 'hangup',
-            voicemailMessage: tpl.voicemailMessage || '',
-            qaRubric: Array.isArray(tpl.qaRubric) ? tpl.qaRubric : [],
-            scenarios: Array.isArray(tpl.scenarios) ? tpl.scenarios : [],
-            templateId: tpl.templateId || tpl.id || '',
-            profileFields: Array.isArray(tpl.profileFields) ? tpl.profileFields : [],
-            faqs: Array.isArray(tpl.faqs) ? structuredClone(tpl.faqs) : [],
-            humanStyle: tpl.humanStyle || 'natural',
-            llmModel: tpl.llmModel || 'openai/gpt-oss-120b',
-            voiceEmotion: tpl.voiceEmotion || 'auto',
-            selfLearning: { enabled: Boolean(tpl.selfLearning?.enabled) },
-            variableDefaults: { ...initialForm().variableDefaults, ...(tpl.variableDefaults || {}) },
-          });
-          setFormErrors({});
-          toast('Template loaded. Edit any field, then save.');
-          scrollToEditor();
-        }}
-      />
+      {!listLoading && agents.length === 0 && templatesGallery}
 
       <div className="grid grid-cols-1 xl:grid-cols-[340px_1fr] gap-6 items-start">
         <Card
@@ -731,7 +776,7 @@ export default function AgentsPage() {
                       <button type="button" className="ov-icon-btn" style={{ width: 30, height: 30 }} title="Duplicate" onClick={(e) => { e.stopPropagation(); handleDuplicate(id); }}>
                         <Copy size={14} />
                       </button>
-                      <button type="button" className="ov-icon-btn hover:ov-text-red" style={{ width: 30, height: 30 }} title="Delete" onClick={(e) => { e.stopPropagation(); setConfirmDelete(id); }}>
+                      <button type="button" className="ov-icon-btn hover:ov-text-red" style={{ width: 30, height: 30 }} title="Delete" aria-label={`Delete ${agent.name || 'agent'}`} onClick={(e) => { e.stopPropagation(); askDelete(id); }}>
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -774,6 +819,11 @@ export default function AgentsPage() {
                       <Copy /> Duplicate
                     </button>
                   )}
+                  {!isCreating && (
+                    <button type="button" className="ov-btn-ghost ov-btn-sm ov-btn-danger-ghost" onClick={() => askDelete(selectedId)}>
+                      <Trash2 /> Delete
+                    </button>
+                  )}
                   <button type="button" className="ov-btn-secondary ov-btn-sm" disabled={!selectedId} onClick={() => navigate(`/otovoice/test-lab?agentId=${selectedId}`)}>
                     <Play /> Test in lab
                   </button>
@@ -788,7 +838,7 @@ export default function AgentsPage() {
               </div>
 
               <div className="ov-card-body">
-                {form.profileFields?.length > 0 ? (
+                {tab !== 'basics' ? null : form.profileFields?.length > 0 ? (
                 <div className="ov-card-alt" style={{ padding: 14, marginBottom: 16 }}>
                   <span className="ov-label">Clinic profile</span>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1078,20 +1128,46 @@ export default function AgentsPage() {
         </div>
       </div>
 
+      {(listLoading || agents.length > 0) && templatesGallery}
+
       <Modal
         open={!!confirmDelete}
-        onClose={() => setConfirmDelete(null)}
+        onClose={closeDelete}
         title="Delete agent?"
         subtitle={agents.find((a) => getAgentId(a) === confirmDelete)?.name}
-        maxWidth={440}
+        maxWidth={460}
       >
-        <p className="ov-text-soft" style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 1.6 }}>
-          This permanently removes the agent and its configuration. Phone numbers and campaigns using it will need a new agent.
+        <p className="ov-text-soft" style={{ margin: '0 0 12px', fontSize: 14, lineHeight: 1.6 }}>
+          This permanently removes the agent, its prompt, versions, website widget and SIP address. Past call logs stay.
         </p>
+        {!deleteRefs ? (
+          <div className="ov-text-muted flex items-center gap-2" style={{ fontSize: 13, marginBottom: 14 }}><Loader2 size={14} className="ov-spin" /> Checking where this agent is used…</div>
+        ) : (deleteRefs.numbers?.length || deleteRefs.routes?.length || deleteRefs.campaigns?.length || deleteRefs.handoffAgents?.length) ? (
+          <div className="ov-card-alt" style={{ padding: 12, marginBottom: 14, fontSize: 13, lineHeight: 1.6 }}>
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>Used by</div>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {deleteRefs.numbers?.map((n) => <li key={n.id}>Number {n.phoneNumber} <span className="ov-text-muted">(will be unassigned)</span></li>)}
+              {deleteRefs.routes?.map((r) => <li key={r.phoneNumber}>OTO DIAL number {r.phoneNumber} <span className="ov-text-muted">(will be unassigned)</span></li>)}
+              {deleteRefs.campaigns?.map((c) => (
+                <li key={c.id}>Campaign "{c.name}" <span className={c.blocking ? 'ov-text-danger' : 'ov-text-muted'}>({c.status}{c.blocking ? ', stop it or switch its agent first' : ''})</span></li>
+              ))}
+              {deleteRefs.handoffAgents?.map((a) => <li key={a.id}>Handoff target of {a.name} <span className="ov-text-muted">(will be removed)</span></li>)}
+            </ul>
+          </div>
+        ) : null}
+        {deleteError && (
+          <div role="alert" className="ov-badge-danger" style={{ display: 'block', padding: '10px 12px', borderRadius: 10, marginBottom: 14, fontSize: 13, lineHeight: 1.5, whiteSpace: 'normal' }}>{deleteError}</div>
+        )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="ov-btn-ghost" onClick={() => setConfirmDelete(null)}>Cancel</button>
-          <button type="button" className="ov-btn-primary" style={{ background: 'linear-gradient(135deg,#ef4444,#dc2626)' }} onClick={handleDelete}>
-            <Trash2 /> Delete
+          <button type="button" className="ov-btn-ghost" onClick={closeDelete} disabled={deleting}>Cancel</button>
+          <button
+            type="button"
+            className="ov-btn-primary"
+            style={{ background: 'linear-gradient(135deg,#ef4444,#dc2626)' }}
+            onClick={handleDelete}
+            disabled={deleting || Boolean(deleteRefs?.campaigns?.some((c) => c.blocking))}
+          >
+            {deleting ? <Loader2 className="ov-spin" /> : <Trash2 />} {deleting ? 'Deleting…' : 'Delete'}
           </button>
         </div>
       </Modal>

@@ -243,9 +243,12 @@ export function HandoffSettings({ form, handleChange, agentId, agents = [] }) {
             const t = byId.get(id);
             return (
               <div key={id} className="flex flex-col gap-2" style={{ borderTop: "1px solid var(--ov-border)", paddingTop: 8 }}>
-                <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
-                  <input type="checkbox" checked={Boolean(t)} disabled={!t && targets.length >= 5} onChange={(e) => toggle(a, e.target.checked)} />
-                  <b>{a.name}</b>{a.publishedVersion ? <span className="ov-text-muted"> · v{a.publishedVersion} live</span> : <span className="ov-text-muted"> · not published (phone calls need a published version)</span>}
+                <label className="flex items-start gap-2" style={{ fontSize: 13, cursor: "pointer" }}>
+                  <input type="checkbox" style={{ marginTop: 2 }} checked={Boolean(t)} disabled={!t && targets.length >= 5} onChange={(e) => toggle(a, e.target.checked)} />
+                  <span className="min-w-0">
+                    <b>{a.name}</b>
+                    <span className="ov-text-muted" style={{ display: "block", fontSize: 12 }}>{a.publishedVersion ? `v${a.publishedVersion} live` : "Not published yet (phone calls use the published version)"}</span>
+                  </span>
                 </label>
                 {t && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3" style={{ paddingLeft: 22 }}>

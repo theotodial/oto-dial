@@ -52,6 +52,8 @@ import otovoiceAbTestRoutes from './otovoiceAbTestRoutes.js';
 import otovoiceWidgetRoutes from './otovoiceWidgetRoutes.js';
 import otovoiceCrmRoutes from './otovoiceCrmRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
+import OtoVoiceCampaign from '../models/otovoice/OtoVoiceCampaign.js';
+import { findAgentReferences, deleteAgentSafely } from '../services/otovoice/agents/agentReferences.js';
 import { normalizeHandoffTargets, ownedHandoffTargets } from '../services/otovoice/handoff/handoff.js';
 const stateSecret = () => {
   const s = process.env.JWT_SECRET;
@@ -494,13 +496,28 @@ router.post('/agents/:id/duplicate', asyncHandler(async (req, res) => {
   res.status(201).json(serializeAgent(copy));
 }));
 
-router.delete('/agents/:id', asyncHandler(async (req, res) => {
-  const agent = await OtoVoiceAgent.findOneAndDelete({
-    _id: req.params.id,
-    userId: req.userId,
-  });
+const agentRefModels = () => ({ Agent: OtoVoiceAgent, Number: OtoVoiceNumber, Campaign: OtoVoiceCampaign, Integration: OtoVoiceIntegration });
+
+// What still uses this agent (numbers, number routes, campaigns, other agents' handoffs); shown in the delete dialog.
+router.get('/agents/:id/references', asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(String(req.params.id))) return res.status(404).json({ error: 'Agent not found' });
+  const agentId = new mongoose.Types.ObjectId(String(req.params.id));
+  const userId = new mongoose.Types.ObjectId(String(req.userId));
+  const agent = await OtoVoiceAgent.findOne({ _id: agentId, userId }).select('_id').lean();
   if (!agent) return res.status(404).json({ error: 'Agent not found' });
-  res.json({ ok: true });
+  res.json(await findAgentReferences({ userId, agentId, models: agentRefModels() }));
+}));
+
+// Tenant-scoped delete: 409 while a running/paused campaign uses the agent; otherwise unassigns numbers/routes/handoffs.
+router.delete('/agents/:id', asyncHandler(async (req, res) => {
+  const valid = mongoose.isValidObjectId(String(req.params.id));
+  const result = await deleteAgentSafely({
+    userId: new mongoose.Types.ObjectId(String(req.userId)),
+    agentId: valid ? new mongoose.Types.ObjectId(String(req.params.id)) : null,
+    models: agentRefModels(),
+    isValidId: () => valid,
+  });
+  res.status(result.status).json(result.body);
 }));
 
 router.post('/test/chat', otovoiceLimits.chat, asyncHandler(async (req, res) => {

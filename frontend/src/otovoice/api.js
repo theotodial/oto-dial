@@ -1,4 +1,27 @@
-import axiosInstance from "../api";
+import sharedApi from "../api";
+
+/**
+ * The app-wide client never throws: failures resolve as { data, error, status }. OTO Voice screens use
+ * try/catch, so without this a failed save/delete looked like success (e.g. "Agent deleted" on a 404/502).
+ * Reject on failures with an axios-like error (err.response.status / err.response.data.error).
+ */
+function rejectOnFailure(res) {
+  const failed = res && typeof res === "object" && !res.config && !res.headers && "error" in res && Number(res.status) >= 400;
+  if (!failed) return res;
+  const err = new Error(typeof res.error === "string" ? res.error : "Request failed");
+  err.response = res.response || { status: res.status, data: res.data };
+  if (!err.response.data) err.response.data = res.data || { error: err.message };
+  throw err;
+}
+
+export const otovoiceHttp = {
+  get: (url, config) => sharedApi.get(url, config).then(rejectOnFailure),
+  post: (url, body, config) => sharedApi.post(url, body, config).then(rejectOnFailure),
+  put: (url, body, config) => sharedApi.put(url, body, config).then(rejectOnFailure),
+  patch: (url, body, config) => sharedApi.patch(url, body, config).then(rejectOnFailure),
+  delete: (url, config) => sharedApi.delete(url, config).then(rejectOnFailure),
+};
+const axiosInstance = otovoiceHttp;
 
 const BASE = "/api/otovoice";
 
@@ -50,7 +73,14 @@ export async function updateAgent(id, data) {
 }
 
 export async function deleteAgent(id) {
-  await axiosInstance.delete(`${BASE}/agents/${id}`);
+  const { data } = await axiosInstance.delete(`${BASE}/agents/${id}`);
+  return data;
+}
+
+/** What still points at an agent (numbers, campaigns, other agents' handoffs) before deleting it. */
+export async function getAgentReferences(id) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${id}/references`);
+  return data;
 }
 
 export async function runTextTest(data) {

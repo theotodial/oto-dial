@@ -26,7 +26,6 @@ import {
   Bot,
   ListFilter,
 } from "lucide-react";
-import axiosInstance from "../../api";
 import {
   listAgents,
   listCampaigns,
@@ -40,6 +39,7 @@ import {
   stopCampaign,
   markPhoneDnc,
   getCampaignExportUrl,
+  otovoiceHttp as axiosInstance,
 } from "../api";
 import { PageHero, Card, EmptyState, SkeletonRows, Field, Switch, StatusBadge, useToasts, errMsg } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
