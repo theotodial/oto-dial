@@ -30,12 +30,29 @@ router.get("/bootstrap", async (req, res) => {
       userId: String(userId || ""),
     });
 
-    const [userDoc, latestSub] = await Promise.all([
-      User.findById(userId)
-        .select("_id name firstName lastName email profilePicture createdAt isEmailVerified features preferences mode allowedCallCountries identityVerification.status")
-        .lean(),
-      getLatestSubscription(userId),
+    // OTO DIAL team member: own profile, the owner's account (plan, features, call countries).
+    const actorId = req.teamMember && req.actorUserId ? req.actorUserId : null;
+    const teamMemberMapped = Boolean(actorId && String(actorId) !== String(userId));
+    const PROFILE_FIELDS = "_id name firstName lastName email profilePicture createdAt isEmailVerified features preferences mode allowedCallCountries identityVerification.status";
+    const [accountDoc, latestSubRaw, actorDoc] = await Promise.all([
+      User.findById(userId).select(PROFILE_FIELDS).lean(),
+      req.teamMember && !teamMemberMapped ? Promise.resolve(null) : getLatestSubscription(userId),
+      teamMemberMapped ? User.findById(actorId).select(PROFILE_FIELDS).lean() : Promise.resolve(null),
     ]);
+    const latestSub = latestSubRaw;
+    const userDoc = teamMemberMapped && actorDoc
+      ? {
+          ...accountDoc,
+          _id: actorDoc._id,
+          name: actorDoc.name,
+          firstName: actorDoc.firstName,
+          lastName: actorDoc.lastName,
+          email: actorDoc.email,
+          profilePicture: actorDoc.profilePicture,
+          createdAt: actorDoc.createdAt,
+          isEmailVerified: actorDoc.isEmailVerified,
+        }
+      : accountDoc;
 
     let planLean = null;
     if (latestSub?.planId) {
@@ -64,6 +81,14 @@ router.get("/bootstrap", async (req, res) => {
           identityVerificationStatus:
             userDoc.identityVerification?.status || "not_submitted",
           isIdentityVerified: userDoc.identityVerification?.status === "approved",
+          team: req.teamMember
+            ? {
+                role: "member",
+                active: teamMemberMapped,
+                accountOwnerId: teamMemberMapped ? String(userId) : null,
+                accountOwnerName: teamMemberMapped ? accountDoc?.name || accountDoc?.firstName || "" : "",
+              }
+            : { role: "owner", active: true },
         }
       : null;
 

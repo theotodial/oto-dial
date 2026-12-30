@@ -11,6 +11,8 @@ export { default as Signup } from '../pages/Signup.jsx';
 export const Campaign = lazy(() => import('../pages/Campaign.jsx'));
 export const Contacts = lazy(() => import('../pages/Contacts.jsx'));
 export const Billing = lazy(() => import('../pages/Billing.jsx'));
+export const Team = lazy(() => import('../pages/Team.jsx'));
+export const TeamAcceptInvite = lazy(() => import('../pages/TeamAcceptInvite.jsx'));
 export const BuyNumber = lazy(() => import('../pages/BuyNumber.jsx'));
 export const SubscriptionDetails = lazy(() => import('../pages/SubscriptionDetails.jsx'));
 export const Profile = lazy(() => import('../pages/Profile.jsx'));

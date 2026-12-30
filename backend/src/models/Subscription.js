@@ -235,6 +235,13 @@ const subscriptionSchema = new mongoose.Schema(
       type: Number,
       default: 0,
       min: 0
+    },
+
+    // OTO DIAL extra numbers beyond the 1 included, billed $3.99/mo from the prepaid wallet.
+    // [{ phoneNumber, startedAt, paidThrough, pastDue, endedAt }]
+    dialerExtraNumbers: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: undefined
     }
   },
   {

@@ -12,6 +12,7 @@ import { isDialerFairUseEnabled, resolveDialerPlanKey } from "../config/dialerPl
 import { meterCompletedCall, reconcileFairUseCycles } from "./dialerFairUseService.js";
 import { runSdcSweep } from "./dialerSdcService.js";
 import { reconcileRecentTopups } from "./dialerWalletTopupService.js";
+import { runExtraNumberBilling } from "./dialerNumberBillingService.js";
 
 const TERMINAL = ["completed", "failed", "rejected", "canceled", "busy", "no-answer", "missed"];
 
@@ -58,7 +59,16 @@ export function startDialerFairUseWorker() {
   const t2 = setInterval(safe("cycle reconciliation", reconcileFairUseCycles), 10 * 60000);
   const t3 = setInterval(safe("sdc sweep", runSdcSweep), 30 * 60000);
   const t4 = setInterval(safe("topup reconciliation", reconcileRecentTopups), 10 * 60000);
-  [t1, t2, t3, t4].forEach((t) => t.unref?.());
+  const t5 = setInterval(safe("extra number billing", runExtraNumberBilling), 60 * 60000);
+  const t6 = setInterval(
+    safe("seat reconciliation", async () => {
+      const { getStripe } = await import("../../config/stripe.js");
+      const { reconcileSeatQuantities } = await import("./dialerTeamService.js");
+      return reconcileSeatQuantities({ stripe: getStripe() });
+    }),
+    30 * 60000
+  );
+  [t1, t2, t3, t4, t5, t6].forEach((t) => t.unref?.());
   setTimeout(safe("cycle reconciliation", reconcileFairUseCycles), 60000).unref?.();
   console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m)");
 }

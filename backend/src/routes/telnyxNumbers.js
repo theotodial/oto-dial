@@ -14,6 +14,17 @@ import { isSameCountryOutboundOnlyEnabled } from "../utils/telecomCountryLock.js
 import { extractTelnyxErrorMessage } from "../utils/telnyxErrorMessage.js";
 import { createAdminNotification } from "../services/adminNotificationService.js";
 
+/** Basic/Super accounts: { fairUse, isExtra, ... }; null/{fairUse:false} for every other plan. */
+async function getFairUseNumberAllowance(userId) {
+  try {
+    const { getNumberAllowance } = await import("../services/dialerNumberBillingService.js");
+    return await getNumberAllowance(userId);
+  } catch (err) {
+    console.warn("[NUMBERS] fair-use allowance check failed", err?.message || err);
+    return { fairUse: false };
+  }
+}
+
 const router = express.Router();
 const MAX_MONTHLY_NUMBER_COST = Number(process.env.TELNYX_MAX_MONTHLY_NUMBER_COST || 3.0);
 const MAX_MESSAGING_RATE = Number(process.env.TELNYX_MAX_MESSAGING_RATE || 0.02);
@@ -1141,9 +1152,10 @@ router.get(
         return res.status(403).json({ error: "No subscription found" });
       }
 
-      // HARD STOP — LIMIT CHECK
+      // HARD STOP — LIMIT CHECK (Basic/Super: extra numbers allowed at $3.99/mo from the wallet)
+      const numberAllowance = await getFairUseNumberAllowance(req.userId);
       const maxNumbers = req.subscription.limits?.numbersTotal || 1;
-      if (req.subscription.numbers.length >= maxNumbers) {
+      if (!numberAllowance?.fairUse && req.subscription.numbers.length >= maxNumbers) {
         return res.status(400).json({ error: "Number limit reached" });
       }
 
@@ -1410,15 +1422,37 @@ router.post(
   authenticateUser,
   loadSubscription,
   async (req, res) => {
+    let extraNumberCharge = null;
     try {
       if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
         return res.status(403).json({ error: "No subscription found" });
       }
 
-      // HARD STOP — LIMIT CHECK
+      // HARD STOP — LIMIT CHECK (Basic/Super: 1 included, extra numbers $3.99/mo from the prepaid wallet)
+      const numberAllowance = await getFairUseNumberAllowance(req.userId);
       const maxNumbers = req.subscription.limits?.numbersTotal || 1;
-      if (req.subscription.numbers.length >= maxNumbers) {
+      if (!numberAllowance?.fairUse && req.subscription.numbers.length >= maxNumbers) {
         return res.status(400).json({ error: "Number limit reached" });
+      }
+      const isExtraFairUseNumber = Boolean(numberAllowance?.fairUse && numberAllowance.isExtra);
+      if (isExtraFairUseNumber) {
+        const { hasPastDueExtraNumber } = await import("../services/dialerNumberBillingService.js");
+        if (await hasPastDueExtraNumber(numberAllowance.subscriptionId)) {
+          return res.status(402).json({
+            code: "EXTRA_NUMBER_PAST_DUE",
+            error: "An extra number renewal is unpaid. Top up your prepaid wallet before buying more numbers.",
+            topUpUrl: "/billing#wallet"
+          });
+        }
+        if (req.body?.confirmExtraNumberCharge !== true) {
+          return res.status(402).json({
+            code: "EXTRA_NUMBER_CONFIRM",
+            priceUsd: numberAllowance.priceUsd,
+            included: numberAllowance.included,
+            active: numberAllowance.active,
+            error: "Your plan includes 1 number. Extra numbers cost $3.99/mo from your prepaid wallet. Confirm to continue."
+          });
+        }
       }
 
       const requestedPhoneNumber = String(req.body?.phoneNumber || "").trim();
@@ -1685,7 +1719,9 @@ router.post(
             message: "Number is already active on this account."
           });
         }
-        return res.status(400).json({ error: "Number limit reached" });
+        if (!isExtraFairUseNumber) {
+          return res.status(400).json({ error: "Number limit reached" });
+        }
       }
 
       const webhookUrl = process.env.BACKEND_URL
@@ -1694,6 +1730,26 @@ router.post(
       const provisioningWarnings = [];
       if (preflightWarning) {
         provisioningWarnings.push(preflightWarning);
+      }
+
+      // Extra number on Basic/Super: take $3.99 from the prepaid wallet before ordering.
+      // Any response other than success refunds it (res "finish" guard covers every early return).
+      if (isExtraFairUseNumber) {
+        const { chargeExtraNumberPurchase, refundExtraNumberPurchase } = await import("../services/dialerNumberBillingService.js");
+        const charge = await chargeExtraNumberPurchase({ userId: user._id, phoneNumber, actorUserId: req.actorUserId || null });
+        if (!charge.ok) {
+          return res.status(402).json({
+            code: "INSUFFICIENT_WALLET",
+            error: "Extra numbers cost $3.99/mo from your prepaid wallet. Top up your wallet to buy this number.",
+            topUpUrl: "/billing#wallet"
+          });
+        }
+        extraNumberCharge = { key: charge.chargeKey, done: false, phoneNumber };
+        res.once("finish", () => {
+          if (extraNumberCharge && !extraNumberCharge.done) {
+            refundExtraNumberPurchase({ userId: user._id, chargeKey: extraNumberCharge.key, phoneNumber: extraNumberCharge.phoneNumber });
+          }
+        });
       }
 
       // PURCHASE NUMBER (ONLY AFTER ALL VALIDATIONS PASSED)
@@ -2004,9 +2060,20 @@ router.post(
         }
       }
 
+      if (extraNumberCharge) {
+        extraNumberCharge.done = true;
+        try {
+          const { recordExtraNumber } = await import("../services/dialerNumberBillingService.js");
+          await recordExtraNumber({ subscriptionId: numberAllowance.subscriptionId, phoneNumber, chargeKey: extraNumberCharge.key });
+        } catch (recErr) {
+          console.error("[NUMBERS] could not record extra number billing", phoneNumber, recErr?.message || recErr);
+        }
+      }
+
       res.json({
         success: true,
         phoneNumber,
+        extraNumber: Boolean(extraNumberCharge),
         warnings: provisioningWarnings.length ? provisioningWarnings : undefined
       });
     } catch (err) {

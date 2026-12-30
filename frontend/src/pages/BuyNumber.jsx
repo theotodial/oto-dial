@@ -6,6 +6,7 @@ import { track } from '../utils/analyticsClient';
 import { ANALYTICS_EVENTS } from '../constants/analyticsEvents';
 import { useSubscription } from '../context/SubscriptionContext';
 import { SUPPORTED_COUNTRIES, getDefaultCountry } from '../utils/supportedCountries';
+import useDialerUsage from '../components/billing/useDialerUsage';
 
 function BuyNumber() {
   const navigate = useNavigate();
@@ -23,6 +24,16 @@ function BuyNumber() {
   const [countryNotice, setCountryNotice] = useState('');
   const isMountedRef = useRef(true);
   const canUseService = Boolean(subscription?.id ?? subscription?._id);
+  // Basic/Super: 1 number included, extra numbers $3.99/mo from the prepaid wallet (owner only).
+  const { usage: dialerUsage } = useDialerUsage();
+  const fairUseAccount = Boolean(dialerUsage?.fairUse);
+  const isTeamMember = Boolean(dialerUsage?.viewer?.teamMember);
+  const extraNumberPrice = Number(dialerUsage?.numbers?.extraPriceUsd ?? 3.99);
+  const walletBalanceUsd = dialerUsage?.wallet?.balanceUsd;
+  const [addingExtra, setAddingExtra] = useState(false);
+  const [extraConfirmed, setExtraConfirmed] = useState(false);
+  const extraMode = fairUseAccount && !isTeamMember && userNumbers.length > 0 && addingExtra;
+  const blockedByLimit = userNumbers.length > 0 && !extraMode;
   const availableCountryOptions = SUPPORTED_COUNTRIES.filter(
     (country) => country.numberProvisioningEnabled !== false
   );
@@ -210,8 +221,13 @@ function BuyNumber() {
       return;
     }
 
-    if (userNumbers.length > 0) {
+    if (blockedByLimit) {
       setError('You already have a phone number. Maximum 1 number allowed.');
+      return;
+    }
+
+    if (extraMode && !extraConfirmed) {
+      setError(`Confirm the $${extraNumberPrice.toFixed(2)}/mo extra number charge first.`);
       return;
     }
 
@@ -228,7 +244,7 @@ function BuyNumber() {
     setSuccess('');
 
     try {
-      const response = await purchaseNumber(selectedNumber.phone_number, selectedCountry);
+      const response = await purchaseNumber(selectedNumber.phone_number, selectedCountry, extraMode ? { confirmExtraNumberCharge: true } : undefined);
 
       if (!isMountedRef.current) return;
 
@@ -270,8 +286,8 @@ function BuyNumber() {
     );
   }
 
-  // If user already has a number, show that instead
-  if (userNumbers.length > 0) {
+  // If user already has a number, show that instead (Basic/Super owners can add extra numbers)
+  if (userNumbers.length > 0 && !extraMode) {
     const userNumber = userNumbers[0];
     return (
       <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900 p-6">
@@ -304,15 +320,36 @@ function BuyNumber() {
             <p className="text-gray-600 dark:text-gray-400 mb-6">
               Status: <span className="font-semibold text-green-600 dark:text-green-400">Active</span>
             </p>
+            {userNumbers.length > 1 ? (
+              <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">+ {userNumbers.length - 1} more number{userNumbers.length - 1 === 1 ? '' : 's'} on this account</p>
+            ) : null}
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
-              Maximum 1 number allowed per account. You can manage this number from My Numbers.
+              {fairUseAccount
+                ? `Your plan includes 1 number. Extra US numbers are $${extraNumberPrice.toFixed(2)}/mo each, paid from your prepaid wallet.`
+                : 'Maximum 1 number allowed per account. You can manage this number from My Numbers.'}
             </p>
-            <button
-              onClick={() => navigate('/my-numbers')}
-              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors"
-            >
-              View My Numbers
-            </button>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button
+                onClick={() => navigate('/my-numbers')}
+                className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition-colors"
+              >
+                View My Numbers
+              </button>
+              {fairUseAccount && !isTeamMember ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setSuccess('');
+                    setAddingExtra(true);
+                    loadDefaultNumbers();
+                  }}
+                  className="px-6 py-3 rounded-xl font-medium border border-indigo-300 text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300 dark:hover:bg-slate-700 transition-colors"
+                >
+                  Add another number (${extraNumberPrice.toFixed(2)}/mo)
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -530,11 +567,26 @@ function BuyNumber() {
 
           {/* Purchase Button */}
           <div className="pt-6 border-t border-gray-200 dark:border-slate-700">
+            {extraMode ? (
+              <label className="mb-4 flex items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                  checked={extraConfirmed}
+                  onChange={(e) => setExtraConfirmed(e.target.checked)}
+                />
+                <span>
+                  This is an extra number: ${extraNumberPrice.toFixed(2)}/mo from my prepaid wallet, charged now and every 30 days while I keep it.
+                  {walletBalanceUsd != null ? ` Wallet balance: $${Number(walletBalanceUsd).toFixed(2)}.` : ''}{' '}
+                  <button type="button" onClick={() => navigate('/billing#wallet')} className="font-semibold underline">Top up</button>
+                </span>
+              </label>
+            ) : null}
             <button
               onClick={handlePurchase}
-              disabled={!canUseService || buying || !selectedNumber || userNumbers.length > 0 || !isSelectedCountryProvisioningEnabled}
+              disabled={!canUseService || buying || !selectedNumber || blockedByLimit || (extraMode && !extraConfirmed) || !isSelectedCountryProvisioningEnabled}
               className={`w-full py-4 rounded-xl font-semibold transition-all ${
-                !canUseService || buying || !selectedNumber || userNumbers.length > 0 || !isSelectedCountryProvisioningEnabled
+                !canUseService || buying || !selectedNumber || blockedByLimit || (extraMode && !extraConfirmed) || !isSelectedCountryProvisioningEnabled
                   ? 'bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed'
                   : 'bg-gradient-to-r from-teal-500 to-green-500 hover:from-teal-600 hover:to-green-600 text-white shadow-lg hover:shadow-xl'
               }`}
@@ -552,7 +604,9 @@ function BuyNumber() {
             </button>
 
             <p className="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">
-              Maximum 1 phone number per account. Number purchase is currently available for the United States only.
+              {fairUseAccount
+                ? `1 number included with your plan; extra numbers $${extraNumberPrice.toFixed(2)}/mo from your prepaid wallet. Number purchase is currently available for the United States only.`
+                : 'Maximum 1 phone number per account. Number purchase is currently available for the United States only.'}
               <br />
               <span className="text-yellow-600 dark:text-yellow-400 font-semibold">
                 ⚠️ Country Lock: Numbers can only call/SMS within their own country.

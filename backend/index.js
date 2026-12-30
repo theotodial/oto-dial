@@ -166,6 +166,7 @@ import campaignRoutes from "./src/routes/campaignRoutes.js";
 import debugRoutes from "./src/routes/debugRoutes.js";
 import walletRoutes from "./src/routes/walletRoutes.js";
 import dialerPlanRoutes from "./src/routes/dialerPlanRoutes.js";
+import dialerTeamPublicRoutes from "./src/routes/dialerTeamPublicRoutes.js";
 import { startDialerFairUseWorker } from "./src/services/dialerFairUseWorker.js";
 import { ensureDialerWalletIndexes } from "./src/services/dialerWalletService.js";
 import NotFoundLog from "./src/models/NotFoundLog.js";
@@ -558,6 +559,7 @@ app.use("/api/subscription", authenticateUser, subscriptionRoutes);
 app.use("/api/stripe", authenticateUser, stripeCheckoutRoutes);
 app.use("/api/wallet", authenticateUser, walletRoutes);
 app.use("/api/dialer-plan", authenticateUser, dialerPlanRoutes); // OTO DIAL fair use + prepaid wallet
+app.use("/api/team-invite", dialerTeamPublicRoutes); // OTO DIAL team invite accept (public, token-gated)
 app.use("/api/dialer", authenticateUser, loadSubscription, requireVoiceEnabled, dialerRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, numberRoutes);
 app.use("/api/numbers", authenticateUser, loadSubscription, telnyxNumbersRoutes);

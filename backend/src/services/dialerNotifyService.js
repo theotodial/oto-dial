@@ -19,7 +19,7 @@ function layout(title, bodyHtml, cta) {
   <p style="font-size:12px;color:#94a3b8;margin-top:24px">OTO DIAL · otodial.com</p></div>`;
 }
 
-export function buildNotice(kind, { used = 0, cap = 0, planName = "", ratio = null } = {}) {
+export function buildNotice(kind, { used = 0, cap = 0, planName = "", ratio = null, phoneNumber = "" } = {}) {
   const fmt = (n) => Number(n || 0).toLocaleString("en-US");
   switch (kind) {
     case "voice_80":
@@ -49,6 +49,13 @@ export function buildNotice(kind, { used = 0, cap = 0, planName = "", ratio = nu
         title: "Too many very short calls",
         text: `Over the last 7 days, ${ratio != null ? Math.round(ratio * 1000) / 10 : "over 15"}% of your connected outbound calls lasted 6 seconds or less. Carriers penalize this pattern, so please review your dialing list and call flow. Our team may review your account and pause outbound calling if it continues.`,
         cta: { label: "Open dashboard", href: `${SITE()}/dashboard` },
+      };
+    case "extra_number_past_due":
+      return {
+        subject: "OTO DIAL: extra number renewal failed",
+        title: "We couldn't renew your extra number",
+        text: `Your extra number ${phoneNumber || ""} costs $3.99/mo from your prepaid wallet, and the wallet doesn't have enough funds. Top up to keep the number in good standing; buying more numbers is paused until then.`,
+        cta: { label: "Top up wallet", href: `${SITE()}/billing#wallet` },
       };
     default:
       return null;

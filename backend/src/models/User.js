@@ -510,6 +510,30 @@ const userSchema = new mongoose.Schema(
     dialerGuard: {
       type: mongoose.Schema.Types.Mixed,
       default: undefined
+    },
+
+    // OTO DIAL team seats: members log in as themselves but use the owner's account.
+    accountOwnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+      index: true
+    },
+    teamRole: {
+      type: String,
+      enum: ["member", null],
+      default: null
+    },
+    teamStatus: {
+      type: String,
+      enum: ["invited", "active", "removed", null],
+      default: null
+    },
+    teamJoinedAt: { type: Date, default: null },
+    teamRemovedAt: { type: Date, default: null },
+    teamInvite: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
     }
   },
   { timestamps: true }

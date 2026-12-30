@@ -33,8 +33,11 @@ export async function searchNumbersDetailed(areaCode, searchPattern, countryCode
   };
 }
 
-export async function purchaseNumber(phoneNumber, countryCode) {
+export async function purchaseNumber(phoneNumber, countryCode, options = {}) {
   const payload = { phoneNumber };
+  if (options?.confirmExtraNumberCharge === true) {
+    payload.confirmExtraNumberCharge = true;
+  }
   if (countryCode) {
     payload.countryCode = countryCode;
   }

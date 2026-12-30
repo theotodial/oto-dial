@@ -40,6 +40,69 @@ async function getCachedUserById(userId) {
   return fetchFreshUserById(userId);
 }
 
+// OTO DIAL team members: dialer requests act on the account owner's account (numbers, wallet, caps,
+// calls, inbox). Profile/auth and every OTO Voice route stay on the member's own user.
+const TEAM_SHARED_PREFIXES = [
+  "/api/app/",
+  "/api/dialer/",
+  "/api/dialer-plan/",
+  "/api/numbers/",
+  "/api/calls/",
+  "/api/sms/",
+  "/api/messages/",
+  "/api/contacts/",
+  "/api/recordings/",
+  "/api/webrtc/",
+  "/api/conference/",
+  "/api/usage/",
+  "/api/subscription/",
+  "/api/wallet/",
+  "/api/stripe/",
+];
+// Account-level money/plan actions a member may never take (GETs stay readable).
+const TEAM_OWNER_ONLY_WRITE_PREFIXES = ["/api/subscription/", "/api/stripe/", "/api/wallet/", "/api/numbers/"];
+const TEAM_NUMBER_WRITE_ALLOWED = []; // members can't buy/release/configure numbers
+
+function requestPath(req) {
+  const p = String(req.originalUrl || req.url || "").split("?")[0];
+  return p.endsWith("/") ? p : p + "/";
+}
+
+export function isTeamSharedPath(path) {
+  return TEAM_SHARED_PREFIXES.some((pre) => path.startsWith(pre));
+}
+
+async function applyTeamMembership(req, res, user) {
+  if (!(user && user.teamRole === "member" && user.accountOwnerId)) return true;
+  const path = requestPath(req);
+  req.actorUserId = String(user._id);
+  req.actorUser = user;
+  req.teamMember = true;
+  if (!isTeamSharedPath(path)) return true;
+  const { resolveMemberAccess } = await import("../services/dialerTeamService.js");
+  const access = await resolveMemberAccess(user);
+  if (!access.ok) {
+    // Members keep their own login; only the shared account is closed to them.
+    if (path.startsWith("/api/app/")) return true;
+    res.status(403).json({ success: false, code: access.code, error: access.error });
+    return false;
+  }
+  const method = String(req.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && TEAM_OWNER_ONLY_WRITE_PREFIXES.some((pre) => path.startsWith(pre)) && !TEAM_NUMBER_WRITE_ALLOWED.some((pre) => path.startsWith(pre))) {
+    res.status(403).json({ success: false, code: "OWNER_ONLY", error: "Only the account owner can change the plan, billing or numbers." });
+    return false;
+  }
+  const owner = await getCachedUserById(access.ownerId);
+  if (!owner || owner.status !== "active") {
+    res.status(403).json({ success: false, code: "TEAM_OWNER_INACTIVE", error: "The team account is not active." });
+    return false;
+  }
+  req.userId = String(owner._id);
+  req.user = owner;
+  req.teamOwnerId = String(owner._id);
+  return true;
+}
+
 const authenticateUser = async (req, res, next) => {
   if (isCallsApiRequest(req)) {
     logMiddlewareEnter("authenticateUser", req);
@@ -96,6 +159,11 @@ const authenticateUser = async (req, res, next) => {
       email: user.email,
     });
     req.user = user;
+
+    if (user.teamRole === "member" && user.accountOwnerId) {
+      const proceed = await applyTeamMembership(req, res, user);
+      if (!proceed) return;
+    }
 
     logMiddlewarePass("authenticateUser", req);
     next();

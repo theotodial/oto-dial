@@ -27,13 +27,19 @@ export function registerUserSmsNamespace(io) {
       }
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(decoded.userId).select("_id status").lean();
+      const user = await User.findById(decoded.userId).select("_id status teamRole teamStatus accountOwnerId").lean();
 
       if (!user || user.status !== "active") {
         return next(new Error("Unauthorized"));
       }
 
       socket.userId = String(user._id);
+      // OTO DIAL team member: receive the shared account's live events.
+      if (user.teamRole === "member" && user.accountOwnerId) {
+        const { resolveMemberAccess } = await import("../services/dialerTeamService.js");
+        const access = await resolveMemberAccess(user);
+        if (access.ok) socket.userId = String(access.ownerId);
+      }
       next();
     } catch {
       next(new Error("Unauthorized"));

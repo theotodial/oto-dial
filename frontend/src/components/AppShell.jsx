@@ -27,6 +27,8 @@ import {
   Dashboard,
   Contacts,
   Billing,
+  Team,
+  TeamAcceptInvite,
   BuyNumber,
   SubscriptionDetails,
   Profile,
@@ -350,6 +352,18 @@ export default function AppShell() {
         <Route path="/chat" element={<Navigate to="/recents" replace />} />
         <Route path="/contacts" element={<ProtectedRoute><DashboardLayout><Contacts /></DashboardLayout></ProtectedRoute>} />
         <Route path="/billing" element={<DashboardLayout><Billing /></DashboardLayout>} />
+        <Route path="/team" element={<ProtectedRoute><DashboardLayout><Team /></DashboardLayout></ProtectedRoute>} />
+        <Route
+          path="/team/accept"
+          element={
+            <>
+              <Navbar />
+              <Suspense fallback={<RouteFallback belowNav />}>
+                <TeamAcceptInvite />
+              </Suspense>
+            </>
+          }
+        />
         <Route path="/pricing" element={<Navigate to="/billing" replace />} />
         <Route path="/buy-number" element={<ProtectedRoute><DashboardLayout><BuyNumber /></DashboardLayout></ProtectedRoute>} />
         <Route path="/subscription-details" element={<ProtectedRoute><DashboardLayout><SubscriptionDetails /></DashboardLayout></ProtectedRoute>} />

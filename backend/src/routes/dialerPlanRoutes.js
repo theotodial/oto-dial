@@ -38,7 +38,25 @@ router.get("/usage", async (req, res) => {
     } catch {
       team = null;
     }
-    res.json({ success: true, ...snapshot, team, viewer: { teamMember: Boolean(req.teamMember), actorUserId: String(req.actorUserId || req.userId) } });
+    let numbers = null;
+    if (snapshot?.fairUse) {
+      try {
+        const { getNumberAllowance } = await import("../services/dialerNumberBillingService.js");
+        const a = await getNumberAllowance(req.userId);
+        const Subscription = (await import("../models/Subscription.js")).default;
+        const sub = a?.subscriptionId ? await Subscription.collection.findOne({ _id: new (await import("mongoose")).default.Types.ObjectId(a.subscriptionId) }, { projection: { dialerExtraNumbers: 1 } }) : null;
+        const extras = (sub?.dialerExtraNumbers || []).filter((e) => !e.endedAt);
+        numbers = {
+          included: a?.included ?? 1,
+          active: a?.active ?? 0,
+          extraPriceUsd: a?.priceUsd ?? 3.99,
+          extras: extras.map((e) => ({ phoneNumber: e.phoneNumber, paidThrough: e.paidThrough || null, pastDue: Boolean(e.pastDue) })),
+        };
+      } catch {
+        numbers = null;
+      }
+    }
+    res.json({ success: true, ...snapshot, team, numbers, viewer: { teamMember: Boolean(req.teamMember), actorUserId: String(req.actorUserId || req.userId) } });
   } catch (err) {
     console.error("[dialer-plan] usage failed", err?.message || err);
     res.status(500).json({ success: false, error: "Failed to load usage" });
@@ -97,6 +115,81 @@ router.post("/portal-session", requireAccountOwner, async (req, res) => {
   } catch (err) {
     console.error("[dialer-plan] portal session failed", err?.message || err);
     res.status(502).json({ success: false, error: "Billing portal is unavailable right now. Open Subscription details instead." });
+  }
+});
+
+// ---------------- Team seats (Super) ----------------
+function teamError(res, err, fallback) {
+  if (err && err.name !== "TeamError" && err.constructor?.name !== "TeamError" && !err.code) {
+    console.error("[dialer-plan] team error", err?.message || err);
+  }
+  const status = Number(err?.status) || 500;
+  return res.status(status).json({
+    success: false,
+    code: err?.code || "TEAM_ERROR",
+    error: status >= 500 && !err?.code ? fallback : err?.message || fallback,
+    ...(err?.extra || {}),
+  });
+}
+
+router.get("/team", async (req, res) => {
+  try {
+    const { getTeamSummary } = await import("../services/dialerTeamService.js");
+    const summary = await getTeamSummary(req.userId);
+    res.json({
+      success: true,
+      team: summary,
+      viewer: { role: req.teamMember ? "member" : "owner", userId: String(req.actorUserId || req.userId) },
+    });
+  } catch (err) {
+    teamError(res, err, "Could not load your team.");
+  }
+});
+
+router.post("/team/invites", requireAccountOwner, async (req, res) => {
+  try {
+    const { inviteMember } = await import("../services/dialerTeamService.js");
+    const out = await inviteMember({
+      ownerId: req.userId,
+      email: req.body?.email,
+      name: req.body?.name || "",
+      sendEmail: req.body?.sendEmail !== false,
+    });
+    res.status(201).json({ success: true, ...out });
+  } catch (err) {
+    teamError(res, err, "Could not send the invite.");
+  }
+});
+
+router.post("/team/invites/:memberId/resend", requireAccountOwner, async (req, res) => {
+  try {
+    const { resendInvite } = await import("../services/dialerTeamService.js");
+    const out = await resendInvite({ ownerId: req.userId, memberId: req.params.memberId, sendEmail: req.body?.sendEmail !== false });
+    res.json({ success: true, ...out });
+  } catch (err) {
+    teamError(res, err, "Could not resend the invite.");
+  }
+});
+
+router.delete("/team/members/:memberId", requireAccountOwner, async (req, res) => {
+  try {
+    const { removeMember } = await import("../services/dialerTeamService.js");
+    const member = await removeMember({ ownerId: req.userId, memberId: req.params.memberId });
+    res.json({ success: true, member });
+  } catch (err) {
+    teamError(res, err, "Could not remove the team member.");
+  }
+});
+
+/** Body: { seats: <total extra seats>, confirm: true }. Charges/credits the prorated difference now. */
+router.post("/team/seats", requireAccountOwner, async (req, res) => {
+  try {
+    const { changeExtraSeats, getTeamSummary } = await import("../services/dialerTeamService.js");
+    const out = await changeExtraSeats({ ownerId: req.userId, seats: req.body?.seats, confirm: req.body?.confirm, stripe: getStripe() });
+    const team = await getTeamSummary(req.userId);
+    res.json({ success: true, ...out, team });
+  } catch (err) {
+    teamError(res, err, "Could not change seats.");
   }
 });
 

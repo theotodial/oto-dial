@@ -6,6 +6,7 @@ import { useSubscription } from '../../context/SubscriptionContext';
 import { useTheme } from '../../context/ThemeContext';
 import UserAvatar, { isUserIdentityVerified } from '../UserAvatar';
 import { formatPhonePretty } from '../../utils/phoneFormat';
+import useDialerUsage from '../billing/useDialerUsage';
 
 /**
  * "Me" hub — same content as the Android Me tab: identity, plan + credits, Otodial numbers,
@@ -99,9 +100,13 @@ export default function AccountHub({ profilePicture }) {
   const name = user?.name || [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Your account';
   const verified = isUserIdentityVerified(user);
   const planName = subscription?.planName || 'No plan';
-  const remaining = Number(usage?.creditsRemaining ?? usage?.telecomCredits ?? 0) || 0;
-  const total = Number(usage?.creditsLimit ?? subscription?.limits?.creditsTotal ?? 0) || 0;
+  // Basic/Super show fair-use minutes; other plans keep the telecom-credit meter.
+  const { usage: dialerUsage } = useDialerUsage();
+  const fairUseVoice = dialerUsage?.fairUse ? dialerUsage.voice : null;
+  const remaining = fairUseVoice ? Number(fairUseVoice.used || 0) : Number(usage?.creditsRemaining ?? usage?.telecomCredits ?? 0) || 0;
+  const total = fairUseVoice ? Number(fairUseVoice.cap || 0) : Number(usage?.creditsLimit ?? subscription?.limits?.creditsTotal ?? 0) || 0;
   const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 0;
+  const meterLabel = fairUseVoice ? 'Voice (fair use) min' : 'Credits';
   const active = Boolean(subscription?.isActive ?? subscription?.active);
 
   return (
@@ -142,13 +147,13 @@ export default function AccountHub({ profilePicture }) {
           </span>
         </div>
         <div className="mt-3 flex items-baseline justify-between">
-          <p className="text-sm text-oto-soft dark:text-oto-night-soft">Credits</p>
+          <p className="text-sm text-oto-soft dark:text-oto-night-soft">{meterLabel}</p>
           <p className="text-sm font-semibold text-oto-ink dark:text-oto-night-ink">
             {remaining.toLocaleString()}
             {total > 0 ? <span className="text-oto-muted dark:text-oto-night-muted font-normal"> / {total.toLocaleString()}</span> : null}
           </p>
         </div>
-        <div className="mt-1.5 h-2 rounded-full bg-oto-card-alt dark:bg-oto-night-card-alt overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Credits remaining">
+        <div className="mt-1.5 h-2 rounded-full bg-oto-card-alt dark:bg-oto-night-card-alt overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={fairUseVoice ? 'Fair-use minutes used' : 'Credits remaining'}>
           <div className="h-full rounded-full bg-oto-brand dark:bg-oto-night-brand transition-all" style={{ width: `${pct}%` }} />
         </div>
         <div className="mt-3 flex gap-2">
@@ -159,6 +164,11 @@ export default function AccountHub({ profilePicture }) {
             Usage details
           </button>
         </div>
+        {dialerUsage?.fairUse ? (
+          <button type="button" onClick={() => navigate('/team')} className="mt-2 w-full h-10 rounded-xl border border-oto-stroke dark:border-oto-night-stroke text-oto-ink dark:text-oto-night-ink text-sm font-semibold hover:bg-oto-card-alt dark:hover:bg-oto-night-card-alt transition-colors">
+            Team & seats{dialerUsage?.team ? ` · ${dialerUsage.team.seatsUsed} / ${dialerUsage.team.maxUsers} used` : ''}
+          </button>
+        ) : null}
       </div>
 
       {/* Numbers */}
