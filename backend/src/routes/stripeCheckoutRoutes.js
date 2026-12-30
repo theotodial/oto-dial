@@ -89,6 +89,15 @@ router.post("/checkout", authenticateUser, async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
+    // Never start a second plan subscription for someone who already has an active plan
+    // (plan changes go through support / Manage billing so nobody is double-billed).
+    const activePlan = await Subscription.findOne({ userId: user._id, status: "active" }).select("_id planName").lean();
+    if (activePlan) {
+      return res.status(409).json({
+        error: `You already have an active ${activePlan.planName || "plan"}. To change plans, contact support or use Manage billing.`
+      });
+    }
+
     let customerId = user.stripeCustomerId;
     const clientIp = extractClientIp(req);
     if (!customerId) {

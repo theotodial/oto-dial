@@ -68,6 +68,8 @@ function Section({ id, kicker, title, children, action }) {
   );
 }
 
+const isSubActive = (s) => Boolean(s && (s.active || s.isActive || s.status === 'active'));
+
 function resolvePlanKey(plan) {
   const k = String(plan?.planKey || plan?.type || plan?.name || '').toLowerCase();
   if (k.startsWith('super')) return 'super';
@@ -81,7 +83,7 @@ export default function Billing() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAuthenticated } = useAuth();
   const { subscription, refreshSubscription } = useSubscription();
-  const { usage, refresh: refreshUsage } = useDialerUsage({ pollMs: isAuthenticated ? 30000 : 0 });
+  const { usage, loading: usageLoading, refresh: refreshUsage } = useDialerUsage({ pollMs: isAuthenticated ? 30000 : 0 });
   const [plans, setPlans] = useState([]);
   const [extras, setExtras] = useState(null);
   const [wallet, setWallet] = useState(null);
@@ -134,7 +136,7 @@ export default function Billing() {
       attempts += 1;
       const sub = await refreshSubscription?.();
       if (cancelled) return;
-      if (sub?.active) {
+      if (isSubActive(sub)) {
         setSuccess('Your plan is active. Welcome aboard!');
         refreshUsage();
         if (user?.id && sub?._id) {
@@ -205,7 +207,8 @@ export default function Billing() {
     navigate('/login', { state: { from: { pathname: '/billing', search: location.search || '' } } });
   };
 
-  const hasActivePlan = Boolean(subscription?.active);
+  // Never offer a second checkout to someone who already has a plan (fair-use or legacy).
+  const hasActivePlan = Boolean(usage?.fairUse) || isSubActive(subscription);
   const currentKey = usage?.fairUse ? usage.planKey : hasActivePlan ? resolvePlanKey({ name: subscription?.planName }) : null;
   const isMember = Boolean(usage?.viewer?.teamMember);
 
@@ -361,7 +364,7 @@ export default function Billing() {
                       <button
                         type="button"
                         onClick={() => choosePlan(key)}
-                        disabled={Boolean(busy)}
+                        disabled={Boolean(busy) || (isAuthenticated && usageLoading)}
                         className={`w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-60 ${featured ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-gray-900 text-white hover:bg-gray-800 dark:bg-white dark:text-gray-900'}`}
                       >
                         {busy === `plan:${key}` ? 'Redirecting…' : `Choose ${p.name}`}
@@ -399,7 +402,7 @@ export default function Billing() {
                 <p className="text-sm font-semibold text-gray-900 dark:text-white">$12<span className="font-normal text-gray-500">/mo</span></p>
               </div>
               <p className="mt-2 flex-1 text-sm text-gray-600 dark:text-gray-400">
-                Super only: +1 user, +1 active call, +1,000 fair-use mins/mo, +150 calls/day. Billed with your Super subscription.
+                Extra Team User + Concurrent Line: $12/mo (+1 user, +1 active call, +1,000 fair-use mins/mo, +150 calls/day). Super only, billed with your Super subscription.
               </p>
               {currentKey === 'super' ? (
                 <button
@@ -408,7 +411,7 @@ export default function Billing() {
                   disabled={isMember || !seatAvailable}
                   className="mt-4 w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  Manage team seats
+                  + Add Extra Seat ($12/mo)
                 </button>
               ) : (
                 <p className="mt-4 rounded-xl bg-gray-50 px-3 py-2.5 text-center text-sm text-gray-600 dark:bg-slate-800 dark:text-gray-300">
