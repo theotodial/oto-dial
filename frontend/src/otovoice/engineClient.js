@@ -235,6 +235,11 @@ export function createEngineCall({ token, agentId, variables = {}, timezone = ""
       cleanup();
       c?.disconnect().catch(() => {});
     },
+    /** Phone keypad press (0-9, *, #): the engine collects digits and flushes on # or a short pause. */
+    sendDtmf(digit) {
+      if (!client || !ready || !/^[0-9*#]$/.test(String(digit))) return false;
+      try { client.sendClientMessage("dtmf", { digit: String(digit) }); return true; } catch { return false; }
+    },
     interrupt() {
       // WebRTC barge-in is server side (the engine stops the outgoing track as soon as you speak).
       emit({ type: "client_flush", clientFlushedMs: 0, stoppedSources: 0, reason: "webrtc" });

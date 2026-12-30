@@ -179,6 +179,7 @@ export default function TestLabPage() {
   const socketRef = useRef(null);
   const engineRef = useRef(null);
   const speakerRef = useRef(""); // agent name after an agent-to-agent handoff
+  const [showKeypad, setShowKeypad] = useState(false);
   const engineStatusRef = useRef(null);
   useEffect(() => {
     getEngineStatus().then((s) => {
@@ -970,6 +971,11 @@ export default function TestLabPage() {
                             <button type="button" className="ov-btn-secondary ov-btn-sm" onClick={sendTurn}>
                               Send turn
                             </button>
+                            {engineRef.current?.sendDtmf && (
+                              <button type="button" className={showKeypad ? "ov-btn-primary ov-btn-sm" : "ov-btn-secondary ov-btn-sm"} onClick={() => setShowKeypad((v) => !v)} aria-expanded={showKeypad}>
+                                Keypad
+                              </button>
+                            )}
                             <label className="ov-text-muted" style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}>
                               Barge-in
                               <select className="ov-select" value={bargeLevel} onChange={(e) => setBargeLevel(e.target.value)} style={{ minWidth: 110, padding: "6px 8px" }}>
@@ -979,6 +985,15 @@ export default function TestLabPage() {
                               </select>
                             </label>
                           </div>
+                          {showKeypad && engineRef.current?.sendDtmf && (
+                            <div role="group" aria-label="Phone keypad" style={{ display: "grid", gridTemplateColumns: "repeat(3, 56px)", gap: 8, justifyContent: "center" }}>
+                              {["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"].map((d) => (
+                                <button key={d} type="button" className="ov-btn-secondary" style={{ height: 48, fontSize: 18, fontWeight: 700 }} aria-label={"Key " + d}
+                                  onClick={() => engineRef.current?.sendDtmf?.(d)}>{d}</button>
+                              ))}
+                              <div className="ov-text-muted" style={{ gridColumn: "1 / -1", fontSize: 11, textAlign: "center" }}>Like a phone keypad: digits are sent after # or a short pause. * clears.</div>
+                            </div>
+                          )}
                           <div className="ov-text-muted" style={{ fontSize: 12 }}>
                             {handsFree ? "Hands-free is on. The mic opens as soon as the agent finishes speaking." : "Hold the mic button while you speak, then release. Send turn also submits what was captured."}
                           </div>

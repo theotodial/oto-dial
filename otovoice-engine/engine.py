@@ -77,7 +77,8 @@ except Exception:  # noqa: BLE001 - cartesia extra not installed: Aura-2 only
     CartesiaTTSService = None
     GenerationConfig = None
 from pipecat.services.groq.llm import GroqLLMService
-from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
+from pipecat.processors.frameworks.rtvi.frames import RTVIClientMessageFrame, RTVIServerMessageFrame
+from pipecat.frames.frames import InputDTMFFrame, LLMMessagesAppendFrame
 from pipecat.transports.base_transport import TransportParams
 
 try:  # pipecat-ai[webrtc] (aiortc). Missing extra -> /api/offer answers 503 and Node falls back; never crashes.
@@ -704,6 +705,84 @@ def count_sent_audio(transport, counters: dict):
     client.write_audio_frame = _counted
 
 
+KEYPAD_KEYS = set("0123456789*#")
+
+
+def keypad_message(digits: str) -> dict:
+    """What the LLM sees for a keypad entry (the stored transcript only ever shows it masked)."""
+    return {"role": "user", "content": f"(The caller typed on the phone keypad: {digits}. Treat it as their keypad entry, "
+                                       "for example a PIN, account number or menu choice. Never read a PIN or account number back aloud.)"}
+
+
+class KeypadCollector(FrameProcessor):
+    """Phone keypad input. Telnyx DTMF (InputDTMFFrame) and the Test Lab keypad (RTVI client message "dtmf")
+    are gathered into ONE entry: flushed on #, after a short pause, or at max length. '*' clears the entry.
+    The LLM gets the digits; the call transcript and the browser only get a masked "[Keypad: ••••]"."""
+
+    def __init__(self, send, idle_s: float = 2.5, max_digits: int = 20):
+        super().__init__()
+        self._send = send
+        self._idle = idle_s
+        self._max = max_digits
+        self._buf = ""
+        self._timer: asyncio.Task | None = None
+
+    @staticmethod
+    def digit_of(frame) -> str | None:
+        if isinstance(frame, InputDTMFFrame):
+            d = str(getattr(frame.button, "value", frame.button))
+        elif isinstance(frame, RTVIClientMessageFrame) and frame.type == "dtmf":
+            d = str((frame.data or {}).get("digit") or "") if isinstance(frame.data, dict) else ""
+        else:
+            return None
+        return d if len(d) == 1 and d in KEYPAD_KEYS else ""
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        digit = self.digit_of(frame)
+        if digit is None:
+            await self.push_frame(frame, direction)
+            return
+        if digit:
+            await self.key(digit)
+
+    async def key(self, digit: str):
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
+        if digit == "#":
+            await self.flush()
+            return
+        if digit == "*":
+            self._buf = ""
+            return
+        self._buf += digit
+        if len(self._buf) >= self._max:
+            await self.flush()
+            return
+        self._timer = asyncio.create_task(self._idle_flush())
+
+    async def _idle_flush(self):
+        try:
+            await asyncio.sleep(self._idle)
+            self._timer = None
+            await self.flush()
+        except asyncio.CancelledError:
+            pass
+
+    async def flush(self):
+        digits, self._buf = self._buf, ""
+        if not digits:
+            return
+        await self._send({"type": "transcript", "role": "user", "text": "[Keypad: " + "•" * len(digits) + "]", "keypad": True, "ts": now_ms()})
+        await self.push_frame(LLMMessagesAppendFrame(messages=[keypad_message(digits)], run_llm=True))
+
+    async def cleanup(self):
+        if self._timer:
+            self._timer.cancel()
+        await super().cleanup()
+
+
 class BargeInTracker(FrameProcessor):
     """Between TTS and the output transport: counts agent audio not yet sent when the caller barges in.
 
@@ -1279,6 +1358,7 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
     pipeline = Pipeline([
         transport.input(),
         stt,
+        KeypadCollector(send),
         MoodGuard(context, state, send, tts_delta, pacing, kb_text=str(cfg.get("systemPrompt") or "")),
         aggregators.user(),
         llm,

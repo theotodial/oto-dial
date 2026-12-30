@@ -17,6 +17,7 @@ export const DEFAULT_COMPLIANCE = Object.freeze({
   recordingNotice: false,
   verifyIdentity: false,
   verificationFields: [],
+  keypadPin: false,
 });
 
 export function normalizeCompliance(input) {
@@ -31,6 +32,7 @@ export function normalizeCompliance(input) {
     verifyIdentity: Boolean(c.verifyIdentity),
     verificationFields: (Array.isArray(c.verificationFields) ? c.verificationFields : String(c.verificationFields || "").split(","))
       .map((f) => clip(f, 60)).filter(Boolean).slice(0, 4),
+    keypadPin: Boolean(c.verifyIdentity) && Boolean(c.keypadPin),
   };
 }
 
@@ -46,6 +48,7 @@ export function applyComplianceToSession(cfg, agent) {
     const what = c.verificationFields.length ? c.verificationFields.join(", ") : "full name and date of birth";
     const verifyTool = (Array.isArray(agent?.customTools) ? agent.customTools : []).find((t) => t && t.enabled !== false && /^verify_(caller|identity|customer)$/.test(String(t.name || "")));
     if (verifyTool) lines.push(`After collecting the verification answers, call ${verifyTool.name} with them and continue ONLY if it confirms the caller is verified; if it fails twice, offer a transfer or a message.`);
+    if (c.keypadPin) lines.push("For the PIN (or account number), ask the caller to type it on their phone keypad and press the pound key. Keypad entries reach you as '(The caller typed on the phone keypad: ...)'. Use those digits for verification" + (verifyTool ? " and pass them to " + verifyTool.name : "") + ". Never say the digits back.");
     lines.push(`Identity verification is required. Before you share or discuss ANY account, balance, appointment, medical, policy or personal details, verify the caller by asking for: ${what}. Ask one item at a time. If they can't verify, don't share details; offer to take a message or transfer them. Never read the verification answers back in full.`);
   }
   if (c.disclosure) {

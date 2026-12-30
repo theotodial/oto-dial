@@ -23,6 +23,12 @@ export default function ComplianceSettings({ form, handleChange }) {
           <input className="ov-input" placeholder="date of birth, ZIP code" value={fields} onChange={(e) => set({ verificationFields: e.target.value.split(",").map((s) => s.trimStart()).slice(0, 4) })} />
         </Field>
       )}
+      {c.verifyIdentity && (
+        <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+          <input type="checkbox" checked={Boolean(c.keypadPin)} onChange={(e) => set({ keypadPin: e.target.checked })} />
+          Caller types a PIN on the keypad (then #). The transcript shows it masked as ••••.
+        </label>
+      )}
       <Field label="Required disclosure (optional)" help="Said word for word, e.g. the FDCPA mini-Miranda for collections. Each call log shows whether the agent said it.">
         <textarea className="ov-input" rows={2} maxLength={500} placeholder={MINI_MIRANDA} value={c.disclosure || ""} onChange={(e) => set({ disclosure: e.target.value })} />
       </Field>
