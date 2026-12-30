@@ -185,17 +185,15 @@ export function pricingEmail(input) {
                 <p>Hi ${name},</p>
                 <p>Whether you're just starting or scaling aggressively, OTODIAL has a plan built for your needs.</p>
                 <hr style="border:none;border-top:1px solid #e2e8f0;" />
-                <h3 style="color:#0f172a;">Basic Plan</h3>
-                <p>✔ 1500 Minutes<br />✔ 100 SMS<br />✔ 1 Free Virtual Number</p>
-                <h3 style="color:#0f172a;">Super Plan</h3>
-                <p>✔ 2500 Minutes<br />✔ 200 SMS<br />✔ 1 Free Virtual Number</p>
-                <h3 style="color:#0f172a;">Unlimited Call Plan</h3>
-                <p>✔ Unlimited Calling Minutes<br />✔ 1 Free Virtual Number<br />❌ No SMS Included</p>
+                <h3 style="color:#0f172a;">Basic — $19.99/month</h3>
+                <p>✔ Unlimited US/Canada calling<br />✔ 1 user · 1 active call<br />✔ 1 US local number included</p>
+                <h3 style="color:#0f172a;">Super — $29.99/month</h3>
+                <p>✔ Unlimited US/Canada calling<br />✔ 2 users · 2 active calls<br />✔ 1 US local number included<br />✔ 250 SMS segments/month included</p>
                 <hr style="border:none;border-top:1px solid #e2e8f0;" />
                 <h3 style="color:#0f172a;">Add-ons</h3>
                 <p>
-                  ➕ 700 Minutes – $9.99<br />
-                  ➕ 500 SMS – $9.99
+                  ➕ Extra team seat (Super): +1 user, +1 concurrent line – $12/month<br />
+                  ➕ Extra US number – $3.99/month
                 </p>
                 <div style="text-align:center; margin:30px;">
                   <a href="${upgradeUrl}" style="background:#2563eb; color:#fff; padding:14px 28px; border-radius:6px; text-decoration:none; display:inline-block;">
