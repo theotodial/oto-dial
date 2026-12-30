@@ -118,9 +118,11 @@ describe("OTO Voice soul fixes: 120b default, short turns, barge-in, Cartesia, k
     assert.ok(bad.validateSync()?.errors?.llmModel);
   });
 
-  it("engine: 120b default, 32-token spoken ceiling, hedged start, smart-turn pause capped, barge-in flush log", () => {
+  it("engine: fast 20b live default (agent's 120b as first fallback), 32-token spoken ceiling, hedged start, smart-turn pause capped, barge-in flush log", () => {
     const py = read("otovoice-engine/engine.py");
-    assert.match(py, /OTOVOICE_ENGINE_LLM_MODEL", "openai\/gpt-oss-120b"/);
+    // 8638be6 moved the live engine to gpt-oss-20b (lower first-token latency); an agent that picks 120b gets it as the first fallback.
+    assert.match(py, /OTOVOICE_ENGINE_LLM_MODEL", "openai\/gpt-oss-20b"/);
+    assert.match(py, /PREFER_FAST_MODEL = os\.getenv\("OTOVOICE_ENGINE_PREFER_FAST", "1"\) != "0"/);
     assert.match(py, /OTOVOICE_ENGINE_LLM_FALLBACKS", "openai\/gpt-oss-20b/);
     assert.match(py, /OTOVOICE_ENGINE_MAX_TOKENS", "32"/);
     assert.match(py, /max_retries=0/);
