@@ -238,3 +238,55 @@ Branch `tenant-isolation`. Live before this build: 05e9ae2. Deployed 05:29 to 05
 - If later commits landed: revert only the phase-2 commits and rebuild.
 
 It also clears the Telnyx SIP subdomain and `OTOVOICE_SIP_SUBDOMAIN`, then restarts both pm2 apps. Both modes were tested in a scratch clone.
+
+## 9. FreeSWITCH migration (2026-12-30, PKT): AI phone calls off Telnyx Call Control
+
+**What changed.** OTO Voice phone calls now run on Otodial's self-hosted FreeSWITCH. Calls ride the Telnyx Elastic SIP trunk (gateway `telnyx`), not the Call Control API, so there are no Call Control per-minute fees, no Call Control media-streaming fees and no Call Control AMD fees.
+
+The switch is `OTOVOICE_PHONE_TRANSPORT=freeswitch|telnyx` in `backend/.env`. It is now **freeswitch** on the VPS. When the variable is unset, the code falls back to telnyx. If FreeSWITCH or the module is not ready when a call starts, that call goes out on Call Control automatically.
+
+**How it works.**
+- `backend/src/services/otovoice/phone/fsPhone.js` runs its own ESL connection; the human dialer's ESL is untouched. AI legs never carry `otodial_*` variables, so the dialer ignores them.
+- Its ESL events are translated into the same event shapes the Telnyx webhooks use, so one state machine in `telnyxPhone.js` (`processCallEvent` / `callOps`) drives both carriers.
+- Media uses `mod_ov_stream`. This is our build of the public mod_audio_stream with return audio added. Source and build notes are in `infra/freeswitch/mod_ov_stream/`. The binary is `/opt/freeswitch-lab/data/otovoice/mod/mod_ov_stream.so` and is loaded at runtime (no FreeSWITCH restart). The backend also loads mod_shout so MP3 files can be played.
+- The caller's PCM16 8 kHz audio goes FreeSWITCH → `ws://127.0.0.1:5000/ws/otovoice-fs/<token>` (loopback only, one-time token) → engine `/ws/fsphone/<token>` (new `FsStreamSerializer`). Agent audio returns as `ovAudio` with about 100 ms of jitter buffer. Barge-in sends `ovClear`.
+- Dialplan: only the isolated `otovoice_ai_call` context changed. It gained the `ov_fs`, `ov_fs_loop` and `ov_in` extensions; the legacy extension is unchanged.
+- Inbound AI calls come through a generated file, `public/00_otovoice_ai_did.xml`. It lists only numbers that have an enabled OTO Voice inbound route, is re-synced every 60 s, and triggers reloadxml only when the content changes. No such numbers exist today, so the file is not created.
+- New numbers bought under the FreeSWITCH transport go on the FreeSWITCH SIP connection (`OTOVOICE_FS_NUMBER_CONNECTION_ID`).
+
+| Feature | On FreeSWITCH | Notes |
+|---|---|---|
+| Test Lab phone test call / outbound / API / campaign calls | Yes, verified with a real call | `bgapi originate` over the SIP gateway, PCMU |
+| Inbound AI answering | Yes, verified via FreeSWITCH loopback | The number must be on the FreeSWITCH SIP connection. Numbers still on the Call Control connection keep working through the Telnyx path |
+| Barge-in | Yes, verified | `ovClear` flushes the FreeSWITCH queue |
+| Hangup (agent, user API, max length) | Yes, verified | `uuid_kill` and `sched_hangup` |
+| Warm transfer (hold music, whisper, bridge, fallback) | Yes, verified with a real call | No AMD on the human leg; the timeout fallback covers voicemail |
+| Cold transfer | Yes | Dial, then bridge on answer. If nobody answers, the agent comes back |
+| DTMF in (keypad) / out (IVR) | Yes; outbound verified on a real call | Inbound digits are injected into the engine |
+| Voicemail drop + AMD | Yes, unit-tested | Energy-based AMD on the media (free), replacing Telnyx paid AMD. Not yet verified on a real voicemail box |
+| Agent handoff | Yes | Same warm/cold transfer flow |
+| BYO SIP inbound | **No, stays on Call Control** | The firewall admits only Telnyx IPs to FreeSWITCH, and the SIP subdomain belongs to the Call Control app. This path keeps working regardless of the flag |
+| Recording | Not recorded | Same as the Call Control path |
+
+**Real-call results** (06:15–06:20 PKT, US numbers only, each call under 60 s):
+1. AI call from +18334932923 to the lab echo DID +12068646336.
+   - The greeting reached FreeSWITCH 0.89 s after answer, and caller audio arrived 59 ms after answer.
+   - The echo of the agent's voice came back and was transcribed, which proves audio flows both ways end to end over the PSTN.
+   - Barge-in fired 5 times. Turn latency was 841 ms.
+   - The agent ended the call (normal_clearing), billing settled (14 s, test call so $0), and the transcript has 11 turns.
+2. AI call plus warm transfer to the same echo DID.
+   - The greeting arrived 0.57 s after answer, DTMF out returned OK, and barge-in fired 3 times.
+   - The transfer leg answered, the whisper played, and the legs bridged (`transferred_warm`).
+   - Both legs ended normal_clearing and billing settled (41 s).
+3. Inbound AI answer via FreeSWITCH loopback (no carrier cost). The ov_in event fired, the call was answered into the stream, the greeting arrived 0.55 s after answer, and the hangup settled.
+
+The human dialer was unaffected throughout: its ESL stayed connected, gateway `telnyx` stayed UP, and the only FreeSWITCH config file changed is `dialplan/otovoice_ai_call.xml`.
+
+Known slow spot, unchanged from the Call Control path: setup before dialing or answering takes about 9 s, because it runs many sequential database lookups at about 250 ms each.
+
+**Rollback.**
+- `/root/otodial-ops/rb-otovoice-fs.sh` sets transport to telnyx, empties the AI DID file, runs reloadxml and restarts the backend.
+- `rb-otovoice-fs.sh full` also restores the pre-migration code files and AI dialplan from `/root/otodial-predeploy-otovoicefs-20261230-011157`.
+- Both modes were tested in a scratch copy.
+
+**License note.** mod_audio_stream is AGPL-3.0 with a FreeSWITCH linking exception. Our modified source is kept in this repo.
