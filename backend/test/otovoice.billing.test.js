@@ -89,7 +89,7 @@ const topupEvent = (id, priceId, amount, session = "cs_" + id) => ({
 });
 const invoicePaid = (id, invoiceId, priceId, planKey) => ({
   id, type: "invoice.paid", object: "event",
-  data: { object: { id: invoiceId, object: "invoice", customer: "cus_ov1", amount_paid: 9999,
+  data: { object: { id: invoiceId, object: "invoice", paid: true, status: "paid", customer: "cus_ov1", amount_paid: 9999,
     parent: { subscription_details: { subscription: "sub_ov1", metadata: { app: "otovoice", otovoiceUserId: USER, planKey } } },
     lines: { data: [{ pricing: { price_details: { price: priceId } }, period: { start: 1798000000, end: 1800600000 } }] } } },
 });
@@ -262,7 +262,7 @@ test("invoice.paid sets/resets included minutes and numbers for the cycle; usage
   await handler(signedReq({ id: "evt_up", type: "customer.subscription.updated", data: { object: { id: "sub_ov1", customer: "cus_ov1", status: "active", metadata: { app: "otovoice", otovoiceUserId: USER }, items: { data: [{ price: { id: "price_elite" } }] } } } }), res);
   assert.equal(w.plan, "elite");
   assert.equal(w.includedMinutesRemaining, 2900);
-  assert.equal(w.includedNumbersQuota, 2);
+  assert.equal(w.includedNumbersQuota, 1);
 
   // Payment failure with empty wallet: entitlements removed and AI routing paused.
   res = fakeRes();
@@ -300,17 +300,18 @@ test("metering rates: PAYG, Starter (Cartesia from wallet), Pro/Elite overage, S
   const sms = await applySmsCharge({ WalletModel: m.OtoVoiceWallet, LedgerModel: m.OtoVoiceWalletLedger, userId: USER, segments: 3, ref: "msg1" });
   assert.equal(sms.costUsd, 0.06);
   assert.equal(Math.round(m.OtoVoiceWallet.rows[0].balanceUsd * 100) / 100, 0.94);
-  assert.equal(canProvisionNumber({ plan: "elite", subscriptionStatus: "active", includedNumbersQuota: 2 }, 1).allowed, true);
-  assert.equal(canProvisionNumber({ plan: "elite", subscriptionStatus: "active", includedNumbersQuota: 2 }, 2).allowed, false);
+  assert.equal(canProvisionNumber({ plan: "elite", subscriptionStatus: "active", includedNumbersQuota: 1 }, 0).allowed, true);
+  assert.equal(canProvisionNumber({ plan: "elite", subscriptionStatus: "active", includedNumbersQuota: 1 }, 1).allowed, false);
   assert.equal(canProvisionNumber({}, 0).allowed, false);
 });
 
 test("$0 balance blocks a billable AI call with a top-up prompt; test mode stays free", async () => {
   const gate = preCallCheck({ balanceUsd: 0 }, "standard");
   assert.equal(gate.allowed, false);
-  assert.equal(gate.reason, "insufficient_balance");
+  assert.equal(gate.reason, "otovoice_plan_required");
+  assert.equal(gate.code, "OTOVOICE_PLAN_REQUIRED");
   assert.equal(gate.topUpUrl, "/otovoice/billing");
-  assert.match(gate.message, /Billing/);
+  assert.match(gate.message, /OTO Voice/);
   assert.equal(preCallCheck({ balanceUsd: 0 }, "standard", { free: true }).allowed, true);
   assert.equal(preCallCheck({ plan: "starter", subscriptionStatus: "active", includedMinutesRemaining: 5, balanceUsd: 0 }, "standard").allowed, true);
   assert.equal(preCallCheck({ plan: "starter", subscriptionStatus: "active", includedMinutesRemaining: 5, balanceUsd: 0 }, "cartesia").allowed, false);
@@ -332,8 +333,8 @@ test("$0 balance blocks a billable AI call with a top-up prompt; test mode stays
   const blocked = await startPhoneCall({ userId: USER, agentId: "a".repeat(24), toNumber: "+14155552671", kind: "outbound" }, deps({ testMode: false, balanceUsd: 0 }));
   assert.equal(blocked.ok, false);
   assert.equal(blocked.status, 402);
-  assert.equal(blocked.error, "insufficient_balance");
-  assert.match(blocked.message, /Billing/);
+  assert.equal(blocked.error, "otovoice_plan_required");
+  assert.match(blocked.message, /OTO Voice/);
   assert.equal(dialed, 0);
   const free = await startPhoneCall({ userId: USER, agentId: "a".repeat(24), toNumber: "+14155552671", kind: "test" }, deps({ testMode: true, balanceUsd: 0 }));
   assert.equal(free.ok, true);

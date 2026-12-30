@@ -166,6 +166,8 @@ import campaignRoutes from "./src/routes/campaignRoutes.js";
 import debugRoutes from "./src/routes/debugRoutes.js";
 import walletRoutes from "./src/routes/walletRoutes.js";
 import dialerPlanRoutes from "./src/routes/dialerPlanRoutes.js";
+import productAccessRoutes from "./src/routes/productAccessRoutes.js";
+import requireActiveSubscription from "./src/middleware/requireActiveSubscription.js";
 import dialerTeamPublicRoutes from "./src/routes/dialerTeamPublicRoutes.js";
 import { startDialerFairUseWorker } from "./src/services/dialerFairUseWorker.js";
 import { ensureDialerWalletIndexes } from "./src/services/dialerWalletService.js";
@@ -558,12 +560,13 @@ app.use("/api/subscription", subscriptionCatalogRoutes);
 app.use("/api/subscription", authenticateUser, subscriptionRoutes);
 app.use("/api/stripe", authenticateUser, stripeCheckoutRoutes);
 app.use("/api/wallet", authenticateUser, walletRoutes);
+app.use("/api/product-access", authenticateUser, productAccessRoutes);
 app.use("/api/dialer-plan", authenticateUser, dialerPlanRoutes); // OTO DIAL fair use + prepaid wallet
 app.use("/api/team-invite", dialerTeamPublicRoutes); // OTO DIAL team invite accept (public, token-gated)
-app.use("/api/dialer", authenticateUser, loadSubscription, requireVoiceEnabled, dialerRoutes);
-app.use("/api/numbers", authenticateUser, loadSubscription, numberRoutes);
-app.use("/api/numbers", authenticateUser, loadSubscription, telnyxNumbersRoutes);
-app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, transcriptRoutes); // post-call transcripts (VPS disk only)
+app.use("/api/dialer", authenticateUser, loadSubscription, requireActiveSubscription, requireVoiceEnabled, dialerRoutes);
+app.use("/api/numbers", authenticateUser, loadSubscription, requireActiveSubscription, numberRoutes);
+app.use("/api/numbers", authenticateUser, loadSubscription, requireActiveSubscription, telnyxNumbersRoutes);
+app.use("/api/calls", authenticateUser, loadSubscription, requireActiveSubscription, requireVoiceEnabled, transcriptRoutes); // post-call transcripts (VPS disk only)
 app.use("/api/transcripts", authenticateUser, createStandaloneTranscriptRouter()); // dedicated transcripts list/read/generate/delete (VPS disk only)
 app.use("/api/recordings", authenticateUser, recordingRoutes);
 app.get("/api/otovoice/connectors/google-calendar/callback", googleCalendarCallbackHandler);
@@ -586,9 +589,9 @@ app.use("/api/billing", authenticateUser, otovoiceBillingRouter); // OTO Voice S
 app.use("/api/otovoice/billing", authenticateUser, otovoiceBillingRouter);
 app.use("/api/otovoice", authenticateUser, otovoiceRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
 startRecordingCleanup();
-app.use("/api/calls", authenticateUser, loadSubscription, requireVoiceEnabled, callRoutes);
+app.use("/api/calls", authenticateUser, loadSubscription, requireActiveSubscription, requireVoiceEnabled, callRoutes);
 console.log("[CALL ROUTES MOUNTED] POST/GET /api/calls → authenticateUser + loadSubscription + callRoutes");
-app.use("/api/sms", authenticateUser, loadSubscription, smsRoutes);
+app.use("/api/sms", authenticateUser, loadSubscription, requireActiveSubscription, smsRoutes);
 app.use(
   "/api/campaign",
   authenticateUser,
@@ -601,8 +604,8 @@ app.use("/api/messages", authenticateUser, loadSubscription, messageRoutes);
 app.use("/api/contacts", authenticateUser, contactRoutes);
 app.use("/api/push", pushRoutes);
 app.use("/api/mobile", authenticateUser, mobileRoutes); // native Android app: FCM devices + decline
-app.use("/api/webrtc", authenticateUser, loadSubscription, requireVoiceEnabled, webrtcRoutes);
-app.use("/api/conference", authenticateUser, loadSubscription, requireVoiceEnabled, conferenceRoutes);
+app.use("/api/webrtc", authenticateUser, loadSubscription, requireActiveSubscription, requireVoiceEnabled, webrtcRoutes);
+app.use("/api/conference", authenticateUser, loadSubscription, requireActiveSubscription, requireVoiceEnabled, conferenceRoutes);
 app.use("/api/usage", authenticateUser, loadSubscription, usageStatisticsRoutes);
 app.use("/api/support", supportRoutes); // Support routes (authenticateUser is in the route file)
 app.use("/api/blog", blogRoutes); // Blog routes (public and admin routes inside)

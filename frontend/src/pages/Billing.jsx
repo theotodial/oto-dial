@@ -7,6 +7,7 @@ import { trackSubscription } from '../utils/analytics';
 import { trackBeginCheckout } from '../utils/analyticsClient';
 import DialerUsageCard from '../components/billing/DialerUsageCard';
 import useDialerUsage from '../components/billing/useDialerUsage';
+import ProductLockCard, { ProductBadges } from '../components/ProductLockCard';
 
 /**
  * OTO DIAL billing: Basic + Super with transparent fair-use terms, the two add-ons
@@ -283,9 +284,15 @@ export default function Billing() {
           </button>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl dark:text-white">Billing</h1>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Two simple plans. Unlimited calling. No hidden fees.</p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">OTO DIAL (Team Phone System) is billed separately from OTO Voice.</p>
+            <div className="mt-3">
+              <ProductBadges dialerActive={hasActivePlan} voiceActive={false} />
+            </div>
           </div>
         </header>
+        {!hasActivePlan && isAuthenticated && (
+          <ProductLockCard product="otodial" />
+        )}
 
         {success && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200">{success}</div>}
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-200">{error}</div>}

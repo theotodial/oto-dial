@@ -6,6 +6,8 @@ import OtoVoiceStripeEvent from "../../../models/otovoice/OtoVoiceStripeEvent.js
 import { PLANS, buildPriceMap, resolvePrice } from "./config.js";
 import OtoVoiceNumber from "../../../models/otovoice/OtoVoiceNumber.js";
 import { provisionNumber, releaseNumber } from "../numbers/provisioning.js";
+import { stripeInvoiceIsSettled } from "../../../utils/paidEntitlement.js";
+import { isAdminPanelStripeObject } from "../../adminStripeSyncService.js";
 
 /**
  * POST /api/otovoice/webhooks/stripe — OTO Voice's own Stripe endpoint (signing secret STRIPE_WEBHOOK_SECRET_OTOVOICE).
@@ -103,7 +105,7 @@ async function processNumberAddonEvent(event, deps = {}) {
     case "checkout.session.completed": {
       const meta = obj.metadata || {};
       if (!isOid(meta.otovoiceNumberId) || !isOid(meta.otovoiceUserId)) return { skipped: "no_number" };
-      if (obj.payment_status && !["paid", "no_payment_required"].includes(obj.payment_status)) return { skipped: "not_paid" };
+      if (obj.payment_status !== "paid") return { skipped: "not_paid" };
       const doc = await N.findOneAndUpdate(
         { _id: meta.otovoiceNumberId, userId: meta.otovoiceUserId, status: { $in: ["pending_payment", "failed"] } },
         { $set: { stripeSubscriptionId: subIdOf(obj.subscription), status: "provisioning", error: "" } },
@@ -120,6 +122,7 @@ async function processNumberAddonEvent(event, deps = {}) {
       return { numberPastDue: true };
     }
     case "invoice.paid": {
+      if (!stripeInvoiceIsSettled(obj) && obj.paid !== true && obj.status !== "paid") return { skipped: "invoice_not_settled" };
       const sub = invoiceSubscriptionId(obj);
       if (sub) await N.updateOne({ stripeSubscriptionId: sub, status: "past_due" }, { $set: { status: "active", error: "" } });
       return { numberPaid: true };
@@ -180,6 +183,8 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
     }
 
     case "invoice.paid": {
+      if (isAdminPanelStripeObject(obj)) return { skipped: "admin_panel_invoice" };
+      if (!stripeInvoiceIsSettled(obj)) return { skipped: "invoice_not_settled" };
       const subscriptionId = invoiceSubscriptionId(obj);
       if (!subscriptionId) return { skipped: "not_subscription_invoice" };
       const meta = invoiceSubscriptionMeta(obj);
@@ -206,7 +211,7 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
         $set: {
           plan: plan.key, subscriptionStatus: "active", billingMode: "subscription", stripeSubscriptionId: subscriptionId,
           ...(obj.customer ? { stripeCustomerId: String(obj.customer) } : {}),
-          includedMinutesRemaining: plan.includedMinutes, includedMinutesTotal: plan.includedMinutes, includedNumbersQuota: plan.includedNumbers,
+          includedMinutesRemaining: plan.includedMinutes, includedMinutesTotal: plan.includedMinutes, includedNumbersQuota: Number(wallet.numberLimitOverride || 0) > 0 ? Number(wallet.numberLimitOverride) : 1,
           cycleStart: toDate(period.start) || new Date(), cycleEnd: toDate(period.end), lastInvoiceId: obj.id, aiRoutingPaused: false,
         },
       });
@@ -245,7 +250,7 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
       // Only an already-active plan that changed tier is re-scoped here; first activation waits for invoice.paid.
       if (wallet.plan !== "none" && wallet.plan !== plan.key && ["active", "trialing"].includes(wallet.subscriptionStatus)) {
         const used = Math.max(0, Number(wallet.includedMinutesTotal || 0) - Number(wallet.includedMinutesRemaining || 0));
-        Object.assign(set, { plan: plan.key, includedMinutesTotal: plan.includedMinutes, includedMinutesRemaining: Math.max(0, plan.includedMinutes - used), includedNumbersQuota: plan.includedNumbers });
+        Object.assign(set, { plan: plan.key, includedMinutesTotal: plan.includedMinutes, includedMinutesRemaining: Math.max(0, plan.includedMinutes - used), includedNumbersQuota: Number(wallet.numberLimitOverride || 0) > 0 ? Number(wallet.numberLimitOverride) : 1 });
         await L.create({ userId: wallet.userId, type: "subscription_change", plan: plan.key, stripeEventId: event.id, stripeObjectId: obj.id, note: `Plan changed ${wallet.plan} -> ${plan.key}; ${used} min already used this cycle` });
       }
       await W.updateOne({ _id: wallet._id }, { $set: set });

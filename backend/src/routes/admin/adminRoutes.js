@@ -19,6 +19,7 @@ import adminChaosForensics from "./adminChaosForensics.js";
 import adminLiveBillingHealth from "./adminLiveBillingHealth.js";
 import adminUsers from "./adminUsers.js";
 import adminActions from "./adminActions.js";
+import adminProductRoutes from "./adminProductRoutes.js";
 import adminCalls from "./adminCalls.js";
 import adminSms from "./adminSms.js";
 import adminSmsApproval from "./adminSmsApproval.js";
@@ -72,6 +73,7 @@ router.use("/users", adminUsersUpdate);
 
 // Admin actions (subscription, telnyx controls)
 router.use("/actions", adminActions);
+router.use("/", adminProductRoutes);
 router.use("/system-health", adminSystemHealth);
 router.use("/live-activity", adminLiveActivity);
 router.use("/telnyx", adminTelnyx);

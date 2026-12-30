@@ -21,6 +21,8 @@ import {
   parseLoadedCreditsInput
 } from "../../services/subscriptionAddonCreditService.js";
 import { applyUserEntitlementsForPlan } from "../../services/userPlanEntitlementsService.js";
+import AdminAuditLog from "../../models/AdminAuditLog.js";
+import { createPaidOutOfBandInvoice, ensureStripeCustomer } from "../../services/adminStripeSyncService.js";
 
 const router = express.Router();
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
@@ -78,7 +80,6 @@ async function performAdminAssignSubscription({ userId, planId, loadedCreditsInp
 
   const effectivePlanPriceId = getCanonicalPlanPriceId(plan);
   const hasStripePlanConfig = Boolean(plan.stripeProductId && effectivePlanPriceId);
-  const shouldUseStripe = Boolean(stripe && hasStripePlanConfig);
 
   if (hasStripePlanConfig && plan.stripePriceId !== effectivePlanPriceId) {
     plan.stripePriceId = effectivePlanPriceId;
@@ -87,61 +88,8 @@ async function performAdminAssignSubscription({ userId, planId, loadedCreditsInp
 
   await Subscription.updateMany({ userId }, { status: "cancelled" });
 
+  // Admin grants never create a charging Stripe subscription. Accounting is a paid_out_of_band invoice.
   let stripeSubscriptionId = null;
-  if (shouldUseStripe && user.stripeCustomerId) {
-    try {
-      const existingSubscriptions = await stripe.subscriptions.list({
-        customer: user.stripeCustomerId,
-        status: "active"
-      });
-
-      for (const sub of existingSubscriptions.data) {
-        await stripe.subscriptions.cancel(sub.id);
-      }
-
-      const stripeSubscription = await stripe.subscriptions.create({
-        customer: user.stripeCustomerId,
-        items: [{ price: effectivePlanPriceId }],
-        metadata: {
-          userId: userId.toString(),
-          planId: planId.toString(),
-          planName: plan.name
-        }
-      });
-
-      stripeSubscriptionId = stripeSubscription.id;
-      console.log(`✅ Created Stripe subscription ${stripeSubscriptionId} for user ${userId}`);
-    } catch (stripeErr) {
-      console.error("Stripe subscription creation error:", stripeErr);
-    }
-  } else if (!user.stripeCustomerId && shouldUseStripe) {
-    try {
-      const customer = await stripe.customers.create({
-        email: user.email,
-        metadata: {
-          userId: userId.toString(),
-          planId: planId.toString()
-        }
-      });
-      user.stripeCustomerId = customer.id;
-      await user.save();
-
-      const stripeSubscription = await stripe.subscriptions.create({
-        customer: customer.id,
-        items: [{ price: effectivePlanPriceId }],
-        metadata: {
-          userId: userId.toString(),
-          planId: planId.toString(),
-          planName: plan.name
-        }
-      });
-
-      stripeSubscriptionId = stripeSubscription.id;
-      console.log(`✅ Created Stripe customer and subscription for user ${userId}`);
-    } catch (stripeErr) {
-      console.error("Stripe customer/subscription creation error:", stripeErr);
-    }
-  }
 
   const now = new Date();
   const periodEnd = parseAdminPeriodEnd(body, now);
@@ -163,7 +111,9 @@ async function performAdminAssignSubscription({ userId, planId, loadedCreditsInp
     userId,
     planId,
     stripeSubscriptionId: stripeSubscriptionId,
-    stripePriceId: shouldUseStripe ? effectivePlanPriceId : null,
+    stripePriceId: hasStripePlanConfig ? effectivePlanPriceId : null,
+    adminGranted: true,
+    autoRenew: true,
     planKey: plan.name,
     planName: plan.planName || plan.name,
     status: "active",
@@ -265,11 +215,49 @@ router.post("/subscription/assign", requireAdmin, async (req, res) => {
       });
     }
 
+    const reason = String(req.body?.reason || "Admin assigned dialer plan").slice(0, 500);
+    let stripeInvoiceId = "";
+    try {
+      const user = await User.findById(userId);
+      const customer = await ensureStripeCustomer({
+        stripe,
+        email: user?.email,
+        name: user?.name,
+        existingId: user?.stripeCustomerId,
+        metadata: { userId: String(userId), app: "otodial" },
+      });
+      if (customer.created && user) {
+        user.stripeCustomerId = customer.customerId;
+        await user.save();
+      }
+      const invoice = await createPaidOutOfBandInvoice({
+        stripe,
+        customerId: customer.customerId,
+        amountUsd: Number((await Plan.findById(planId).lean())?.price || 0),
+        description: "Admin assigned OTO DIAL plan",
+        metadata: { origin: "admin_panel", product: "otodial", adminId: String(req.user?._id || req.userId), reason, userId: String(userId), kind: "plan_grant" },
+      });
+      stripeInvoiceId = invoice.invoiceId || "";
+    } catch (stripeErr) {
+      console.error("Admin assign Stripe sync error:", stripeErr.message);
+    }
+    await AdminAuditLog.create({
+      adminId: req.user?._id || req.userId,
+      targetUserId: userId,
+      product: "otodial",
+      action: "assign_plan",
+      amountUsd: 0,
+      stripeInvoiceId,
+      reason,
+      payload: { planId, via: "legacy_assign" },
+    }).catch(() => {});
+
     res.json({
       success: true,
       message: "Subscription assigned successfully",
       subscription: result.subscription,
-      loadedCredits: result.loadedCredits
+      loadedCredits: result.loadedCredits,
+      stripeInvoiceId,
     });
   } catch (err) {
     console.error("Assign subscription error:", err);
@@ -722,9 +710,24 @@ router.post("/subscription/set-trial", requireAdmin, async (req, res) => {
     subscription.planKey = "Trial";
     subscription.planName = "Trial";
     subscription.stripePriceId = null;
+    subscription.isAdminTrial = true;
+    subscription.trialEndsAt = periodEnd;
+    subscription.autoRenew = false;
+    subscription.adminGranted = true;
     await subscription.save();
 
     await applyUserEntitlementsForPlan(userId, trialPlan);
+
+    const reason = String(req.body?.reason || `Admin trial ${trialDays} days`).slice(0, 500);
+    await AdminAuditLog.create({
+      adminId: req.user?._id || req.userId,
+      targetUserId: userId,
+      product: "otodial",
+      action: "grant_trial",
+      amountUsd: 0,
+      reason,
+      payload: { trialDays, trialEndsAt: periodEnd, via: "legacy_trial" },
+    }).catch(() => {});
 
     res.json({
       success: true,

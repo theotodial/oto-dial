@@ -3,6 +3,7 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import API from '../../api';
 import { notifySubscriptionChanged } from '../../utils/subscriptionSync';
 import { SUPPORTED_COUNTRIES } from '../../utils/supportedCountries';
+import AdminUserProductPanel from './AdminUserProductPanel';
 
 function AdminUserDetail() {
   const navigate = useNavigate();
@@ -109,12 +110,12 @@ function AdminUserDetail() {
       }
       if (response.data?.success) {
         const list = response.data.plans || [];
+        const sellable = list.filter((p) => {
+          const n = String(p.name || p.planName || '').toLowerCase();
+          return n.includes('basic') || n.includes('super');
+        });
         setAvailablePlans(
-          [...list].sort((a, b) => {
-            const an = String(a.name || '').toLowerCase();
-            const bn = String(b.name || '').toLowerCase();
-            if (an.includes('1700 sms')) return -1;
-            if (bn.includes('1700 sms')) return 1;
+          [...(sellable.length ? sellable : list)].sort((a, b) => {
             return Number(a.price || 0) - Number(b.price || 0);
           })
         );
@@ -774,6 +775,9 @@ function AdminUserDetail() {
 
       {user && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="mb-6">
+            <AdminUserProductPanel userId={id} />
+          </div>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Main Info */}
             <div className="lg:col-span-2 space-y-6">

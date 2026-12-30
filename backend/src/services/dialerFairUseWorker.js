@@ -114,7 +114,13 @@ export function startDialerFairUseWorker() {
   });
   const t9 = setInterval(runOrphanRecon, 24 * 60 * 60000);
   setTimeout(runOrphanRecon, 120000).unref?.();
-  [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9].forEach((t) => t.unref?.());
+  const runTrialExpiry = safe("admin trial expiry", async () => {
+    const { expireAdminTrials } = await import("./productAccessService.js");
+    return expireAdminTrials();
+  });
+  const t10 = setInterval(runTrialExpiry, 5 * 60000);
+  setTimeout(runTrialExpiry, 30000).unref?.();
+  [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10].forEach((t) => t.unref?.());
   setTimeout(safe("cycle reconciliation", reconcileFairUseCycles), 60000).unref?.();
   console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m, SMS capability 5m)");
 }

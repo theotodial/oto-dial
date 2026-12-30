@@ -56,10 +56,10 @@ export const PLANS = Object.freeze({
     priceEnv: "STRIPE_PRICE_ELITE_299",
     monthlyUsd: 299,
     includedMinutes: 3000,
-    includedNumbers: 2,
+    includedNumbers: 1,
     coveredTiers: Object.freeze(["standard", "cartesia"]),
     overage: Object.freeze({ standard: 0.07, cartesia: 0.1 }),
-    features: Object.freeze(["2 dedicated US numbers", "3,000 minutes / month, Cartesia voices included", "Overage $0.07 Standard / $0.10 Cartesia"]),
+    features: Object.freeze(["1 dedicated US number", "3,000 minutes / month, Cartesia voices included", "Overage $0.07 Standard / $0.10 Cartesia"]),
   }),
 });
 

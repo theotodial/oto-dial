@@ -28,6 +28,7 @@ export function stripeCheckoutIsPaid(session) {
 
 export function hasPaidDialerAccess(sub) {
   if (!sub || typeof sub !== "object") return false;
+  if (sub.isAdminTrial && sub.trialEndsAt && new Date(sub.trialEndsAt).getTime() <= Date.now()) return false;
   const status = String(sub.status || "");
   if (PAID_ENTITLED_STATUSES.includes(status)) return true;
   return sub.active === true && status === "active";

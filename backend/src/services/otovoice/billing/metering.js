@@ -50,6 +50,20 @@ export function affordableSeconds(wallet, tier = "standard") {
 export function preCallCheck(wallet, tier = "standard", { free = false } = {}) {
   const balanceUsd = round4(wallet?.balanceUsd || 0);
   if (free) return { allowed: true, reason: "test_mode", balanceUsd };
+  const live = Boolean(activePlan(wallet) || Number(wallet?.completedPaygDeposits || 0) > 0 || balanceUsd >= MIN_WALLET_FOR_CALL_USD);
+  const trialExpired = Boolean(wallet?.isAdminTrial && wallet?.trialEndsAt && new Date(wallet.trialEndsAt).getTime() <= Date.now());
+  if (!live || wallet?.adminSuspended || wallet?.blocked || trialExpired) {
+    return {
+      allowed: false,
+      reason: "otovoice_plan_required",
+      code: "OTOVOICE_PLAN_REQUIRED",
+      balanceUsd,
+      requiredUsd: MIN_WALLET_FOR_CALL_USD,
+      tier: tier === "cartesia" ? "cartesia" : "standard",
+      topUpUrl: TOP_UP_PATH,
+      message: "OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.",
+    };
+  }
   const q = quote(wallet, tier);
   if (q.covered && q.includedRemaining >= 1) return { allowed: true, reason: "included_minutes", balanceUsd, includedRemaining: q.includedRemaining };
   const requiredUsd = Math.max(MIN_WALLET_FOR_CALL_USD, q.rateUsd);
@@ -70,7 +84,12 @@ export function preCallCheck(wallet, tier = "standard", { free = false } = {}) {
 
 /** Extra Telnyx numbers beyond the plan quota need an add-on; nothing is provisioned without quota. */
 export function canProvisionNumber(wallet, ownedCount = 0) {
-  const quota = activePlan(wallet) ? Math.max(0, Number(wallet?.includedNumbersQuota || 0)) : 0;
+  const override = Number(wallet?.numberLimitOverride || 0);
+  const cap = override > 0 ? Math.floor(override) : 1;
+  if (Number(ownedCount) >= cap) {
+    return { allowed: false, reason: "number_quota_reached", quota: cap, topUpUrl: TOP_UP_PATH, message: "OTO Voice allows 1 active number unless an admin raises the limit." };
+  }
+  const quota = activePlan(wallet) ? Math.min(cap, Math.max(0, Number(wallet?.includedNumbersQuota || 0))) : 0;
   if (Number(ownedCount) < quota) return { allowed: true, reason: "within_quota", quota };
   return { allowed: false, reason: quota ? "number_quota_reached" : "no_plan", quota, topUpUrl: TOP_UP_PATH, message: quota ? `Your plan includes ${quota} number${quota > 1 ? "s" : ""}. Upgrade your plan in Billing to add more.` : "Choose an OTO Voice plan in Billing to get a dedicated number." };
 }

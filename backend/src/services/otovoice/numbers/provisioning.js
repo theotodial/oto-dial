@@ -114,6 +114,29 @@ export async function provisionNumber(numberId, deps = {}) {
     return { ok: false, error: "number_taken" };
   }
   await N.updateOne({ _id: doc._id }, { $set: { status: "provisioning", error: "" } });
+
+  let lock = deps.lock || null;
+  if (!lock && deps.acquireLock === true) {
+    try {
+      const { acquireOtoVoiceNumberLock, loadWalletForCap } = await import("./provisioningLock.js");
+      const wallet = deps.wallet || (await loadWalletForCap(doc.userId).catch(() => null));
+      const acquired = await (deps.acquireOtoVoiceNumberLock || acquireOtoVoiceNumberLock)({
+        tenantId: doc.userId,
+        idempotencyKey: deps.idempotencyKey,
+        phoneNumber: doc.phoneNumber,
+        wallet,
+      });
+      lock = acquired.lock;
+    } catch (err) {
+      if (err?.status === 409) {
+        await N.updateOne({ _id: doc._id }, { $set: { status: "failed", error: err.message } });
+        return { ok: false, error: err.code || "purchase_in_flight", status: 409 };
+      }
+      // Tests without Mongo still provision; production acquire failures other than duplicate are rethrown.
+      if (process.env.NODE_ENV !== "test" && deps.requireLock) throw err;
+    }
+  }
+
   const order = await telnyx("POST", "/number_orders", {
     apiKey: cfg.apiKey,
     fetchImpl: deps.fetchImpl,
@@ -122,6 +145,10 @@ export async function provisionNumber(numberId, deps = {}) {
   if (!order.ok) {
     const reason = errText(order.data);
     await N.updateOne({ _id: doc._id }, { $set: { status: "failed", error: "The carrier could not reserve this number (" + reason + "). Pick another one." } });
+    if (lock?._id) {
+      const { releaseOtoVoiceNumberLock } = await import("./provisioningLock.js");
+      await releaseOtoVoiceNumberLock(lock._id, "rolled_back", reason).catch(() => {});
+    }
     console.warn("[OtoVoice Numbers] order failed number=" + doc.phoneNumber + " reason=" + reason);
     return { ok: false, error: "order_failed", detail: reason };
   }
@@ -134,15 +161,35 @@ export async function provisionNumber(numberId, deps = {}) {
     numberRecordId = String(look?.data?.data?.[0]?.id || "");
   }
   const country = doc.countryCode === "CA" ? { country: "Canada", countryCode: "CA", countryName: "Canada" } : { country: "United States", countryCode: "US", countryName: "United States" };
-  await P.findOneAndUpdate(
-    { phoneNumber: doc.phoneNumber },
-    { $set: { userId: doc.userId, status: "active", isActive: true, telnyxPhoneNumberId: numberRecordId || orderId, releasedAt: null, releasedReason: null, ...country, monthlyCost: doc.monthlyCostUsd || 0 } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
-  await N.updateOne({ _id: doc._id }, { $set: { status: "active", telnyxOrderId: orderId, telnyxPhoneNumberId: numberRecordId, connectionId: cfg.connectionId, activatedAt: new Date(), error: "" } });
-  if (doc.agentId) {
-    await I.findOneAndUpdate({ userId: doc.userId }, { $pull: { numberRoutes: { phoneNumber: doc.phoneNumber } } }, { upsert: true });
-    await I.findOneAndUpdate({ userId: doc.userId }, { $push: { numberRoutes: { phoneNumber: doc.phoneNumber, agentId: doc.agentId, direction: "both", enabled: true, updatedAt: new Date() } } }, { upsert: true });
+  try {
+    if (deps.persistFail) throw new Error("simulated_db_error");
+    await P.findOneAndUpdate(
+      { phoneNumber: doc.phoneNumber },
+      { $set: { userId: doc.userId, status: "active", isActive: true, telnyxPhoneNumberId: numberRecordId || orderId, releasedAt: null, releasedReason: null, ...country, monthlyCost: doc.monthlyCostUsd || 0 } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    await N.updateOne({ _id: doc._id }, { $set: { status: "active", telnyxOrderId: orderId, telnyxPhoneNumberId: numberRecordId, connectionId: cfg.connectionId, activatedAt: new Date(), error: "" } });
+    if (doc.agentId) {
+      await I.findOneAndUpdate({ userId: doc.userId }, { $pull: { numberRoutes: { phoneNumber: doc.phoneNumber } } }, { upsert: true });
+      await I.findOneAndUpdate({ userId: doc.userId }, { $push: { numberRoutes: { phoneNumber: doc.phoneNumber, agentId: doc.agentId, direction: "both", enabled: true, updatedAt: new Date() } } }, { upsert: true });
+    }
+    if (lock?._id) {
+      const { completeOtoVoiceNumberLock } = await import("./provisioningLock.js");
+      await completeOtoVoiceNumberLock(lock._id, numberRecordId).catch(() => {});
+    }
+  } catch (persistErr) {
+    const { rollbackFailedOtoVoiceNumberPurchase } = await import("./provisioningLock.js");
+    const rolled = await (deps.rollbackFailedOtoVoiceNumberPurchase || rollbackFailedOtoVoiceNumberPurchase)({
+      lock,
+      phoneNumber: doc.phoneNumber,
+      telnyxPhoneNumberId: numberRecordId,
+      reason: persistErr.message || "local_persist_failed",
+      tenantId: doc.userId,
+      env: deps.env,
+      fetchImpl: deps.fetchImpl || fetch,
+    }).catch(() => ({ released: false, quarantined: true }));
+    await N.updateOne({ _id: doc._id }, { $set: { status: rolled.quarantined ? "orphan_quarantine" : "failed", error: "Purchase rolled back after a save error.", telnyxOrderId: orderId, telnyxPhoneNumberId: numberRecordId } }).catch(() => {});
+    return { ok: false, error: "persist_failed", rolledBack: Boolean(rolled.released), quarantined: Boolean(rolled.quarantined) };
   }
   console.log("[OtoVoice Numbers] provisioned number=" + doc.phoneNumber + " source=" + doc.source);
   return { ok: true, orderId, telnyxPhoneNumberId: numberRecordId };

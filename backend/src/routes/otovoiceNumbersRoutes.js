@@ -7,6 +7,8 @@ import { searchNumbers, confirmAvailable, provisionNumber, releaseNumber, planNu
 import { canProvisionNumber } from '../services/otovoice/billing/metering.js';
 import { NUMBER_ADDONS, priceIdFor } from '../services/otovoice/billing/config.js';
 import { otovoiceLimits } from '../services/otovoice/utils/rateLimits.js';
+import { hasOtoVoiceLiveAccess, otoVoiceLockPayload } from '../services/productAccessService.js';
+import { acquireOtoVoiceNumberLock, countOccupiedOtoVoiceNumbers, otoVoiceNumberCap, releaseOtoVoiceNumberLock } from '../services/otovoice/numbers/provisioningLock.js';
 
 /**
  * OTO Voice phone numbers (mounted in /api/otovoice behind authenticateUser):
@@ -81,6 +83,15 @@ export function createNumbersRouter(deps = {}) {
       if (!agent) return res.status(404).json({ error: 'agent_not_found' });
       agentId = agent._id;
     }
+    const walletForCap = await W.findOne({ userId }).lean();
+    if (!hasOtoVoiceLiveAccess(walletForCap)) {
+      return res.status(402).json(otoVoiceLockPayload(walletForCap));
+    }
+    const occupied = await (deps.countOccupiedOtoVoiceNumbers || countOccupiedOtoVoiceNumbers)(userId, N);
+    const cap = otoVoiceNumberCap(walletForCap);
+    if (occupied >= cap) {
+      return res.status(409).json({ error: 'OTOVOICE_NUMBER_LIMIT', code: 'OTOVOICE_NUMBER_LIMIT', message: 'OTO Voice allows 1 active number unless an admin raises the limit.' });
+    }
     const pending = await N.countDocuments({ userId, status: { $in: ['provisioning', 'pending_payment'] }, createdAt: { $gte: new Date(Date.now() - 30 * 60 * 1000) } });
     if (pending >= 3) return res.status(429).json({ error: 'too_many_pending', message: 'Finish or cancel your pending number purchases first.' });
     const available = await confirm(phoneNumber, { country, type });
@@ -88,11 +99,31 @@ export function createNumbersRouter(deps = {}) {
     const o = await offer(userId);
     if (!o.enabled) return res.status(503).json({ error: 'numbers_not_configured', message: 'Number purchase is not available right now.' });
 
+    let lock = null;
+    try {
+      const acquired = await (deps.acquireOtoVoiceNumberLock || acquireOtoVoiceNumberLock)({
+        tenantId: userId,
+        idempotencyKey: req.body?.idempotencyKey || req.headers['idempotency-key'],
+        phoneNumber,
+        wallet: walletForCap,
+        NumberModel: N,
+        ...(deps.Lock ? { Lock: deps.Lock } : {}),
+      });
+      lock = acquired.lock;
+    } catch (err) {
+      if (err?.status) return res.status(err.status).json({ error: err.code, code: err.code, message: err.message });
+      if (!deps.Lock && process.env.NODE_ENV === 'test') lock = null;
+      else throw err;
+    }
+
     if (o.includedAvailable) {
       const doc = await N.create({ userId, phoneNumber, numberType: type, countryCode: country, source: 'plan', status: 'provisioning', region: available.region, agentId });
-      const r = await provision(doc._id);
+      const r = await provision(doc._id, { lock, acquireLock: false });
       const fresh = await N.findById(doc._id).lean();
-      if (!r.ok) return res.status(502).json({ error: r.error, message: fresh?.error || 'Could not buy that number. Pick another one.', number: fresh ? numberView(fresh) : null });
+      if (!r.ok) {
+        if (lock?._id) await (deps.releaseOtoVoiceNumberLock || releaseOtoVoiceNumberLock)(lock._id, 'rolled_back', r.error).catch(() => {});
+        return res.status(r.status || 502).json({ error: r.error, message: fresh?.error || 'Could not buy that number. Pick another one.', number: fresh ? numberView(fresh) : null });
+      }
       return res.json({ ok: true, included: true, number: numberView(fresh) });
     }
 
@@ -100,7 +131,8 @@ export function createNumbersRouter(deps = {}) {
     const priceId = priceIdFor(addon.priceEnv, env);
     const stripe = getStripe();
     if (!priceId || !stripe) {
-      return res.status(402).json({ error: o.includedQuota ? 'number_quota_reached' : 'no_plan', message: o.includedQuota ? `Your plan includes ${o.includedQuota} number${o.includedQuota > 1 ? 's' : ''}. Upgrade your plan in Billing to add more.` : 'Choose an OTO Voice plan in Billing to get a number.' });
+      if (lock?._id) await (deps.releaseOtoVoiceNumberLock || releaseOtoVoiceNumberLock)(lock._id, 'rolled_back', 'no_plan').catch(() => {});
+      return res.status(402).json({ error: o.includedQuota ? 'number_quota_reached' : 'OTOVOICE_PLAN_REQUIRED', code: o.includedQuota ? 'OTOVOICE_NUMBER_LIMIT' : 'OTOVOICE_PLAN_REQUIRED', message: o.includedQuota ? `Your plan includes ${o.includedQuota} number${o.includedQuota > 1 ? 's' : ''}. Upgrade your plan in Billing to add more.` : 'OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.' });
     }
     const wallet = await W.findOneAndUpdate({ userId }, { $setOnInsert: { userId, balanceUsd: 0, billingMode: 'payg' } }, { new: true, upsert: true });
     let customerId = wallet.stripeCustomerId;
@@ -130,6 +162,7 @@ export function createNumbersRouter(deps = {}) {
       return res.json({ ok: true, included: false, checkoutUrl: session.url, number: numberView({ ...doc.toObject(), stripeCheckoutSessionId: session.id }) });
     } catch (err) {
       await N.updateOne({ _id: doc._id }, { $set: { status: 'failed', error: 'Checkout could not start.' } });
+      if (lock?._id) await (deps.releaseOtoVoiceNumberLock || releaseOtoVoiceNumberLock)(lock._id, 'rolled_back', 'checkout_failed').catch(() => {});
       console.error('[OtoVoice Numbers] checkout failed:', err.message);
       return res.status(502).json({ error: 'checkout_failed', message: 'Could not start checkout. Please try again.' });
     }

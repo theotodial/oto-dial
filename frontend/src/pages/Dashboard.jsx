@@ -11,6 +11,7 @@ import CallMediaMenuCard from '../components/CallMediaMenuCard';
 import AnalyticsDashboardCard from '../components/AnalyticsDashboardCard';
 import DialerUsageCard from '../components/billing/DialerUsageCard';
 import useDialerUsage from '../components/billing/useDialerUsage';
+import ProductLockCard, { ProductBadges } from '../components/ProductLockCard';
 import '../styles/dashboard.css';
 
 function CopyNotification({ show, onClose }) {
@@ -101,6 +102,7 @@ function Dashboard() {
   const [buyingAddonId, setBuyingAddonId] = useState(null);
   const [activationIssue, setActivationIssue] = useState(null);
   const [addonsDrawerOpen, setAddonsDrawerOpen] = useState(false);
+  const [productAccess, setProductAccess] = useState(null);
   // Old credit/SMS add-ons are retired from the UI (Basic/Super use fair use + prepaid wallet).
   const showLegacyAddons = false;
   const { usage: dialerUsage } = useDialerUsage();
@@ -156,10 +158,12 @@ function Dashboard() {
     setError('');
     setSuccess('');
     try {
-      const [numbersRes, addonsRes] = await Promise.all([
+      const [numbersRes, addonsRes, accessRes] = await Promise.all([
         API.get('/api/numbers'),
         API.get('/api/subscription/addons').catch(() => ({ error: true })),
+        API.get('/api/product-access').catch(() => ({ error: true })),
       ]);
+      if (!accessRes.error) setProductAccess(accessRes.data);
 
       if (numbersRes.error) {
         console.warn('Failed to load numbers:', numbersRes.error);
@@ -330,6 +334,9 @@ function Dashboard() {
             <p className="oto-muted mt-2 text-sm">
               Your plan, number, call media, and activity in one calm workspace.
             </p>
+            <div className="mt-3">
+              <ProductBadges dialerActive={Boolean(productAccess?.otodial?.active)} voiceActive={Boolean(productAccess?.otovoice?.active)} />
+            </div>
           </div>
           <button
             type="button"
@@ -442,6 +449,12 @@ function Dashboard() {
         <div className="mb-4">
           <AnalyticsDashboardCard />
         </div>
+
+        {productAccess && !productAccess.otodial?.active && (
+          <div className="mb-4">
+            <ProductLockCard product="otodial" />
+          </div>
+        )}
 
         {activationIssue && (
           <div className="mb-4 rounded-[24px] border border-amber-200 bg-amber-50 p-5 dark:border-amber-700 dark:bg-amber-900/20">

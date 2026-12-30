@@ -405,16 +405,14 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
     }
 
     const subscription = (await getCachedUserSubscription(userId)) || null;
-    if (!subscription || !(subscription.id || subscription._id)) {
-      return { ok: false, error: "No subscription found", status: 403, retryable: false };
-    }
-    if (subscription.status !== "active" && subscription.status !== "custom_override") {
+    if (!subscription || !(subscription.id || subscription._id) || (subscription.status !== "active" && subscription.status !== "custom_override")) {
       return {
         ok: false,
-        error: "Payment is required before SMS can be sent.",
+        error: "OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.",
         status: 402,
         retryable: false,
-        code: "SUBSCRIPTION_UNPAID",
+        code: "DIALER_PLAN_REQUIRED",
+        product: "otodial",
       };
     }
 

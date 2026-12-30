@@ -125,6 +125,10 @@ const subscriptionSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    trialEndsAt: { type: Date, default: null },
+    isAdminTrial: { type: Boolean, default: false },
+    autoRenew: { type: Boolean, default: true },
+    adminGranted: { type: Boolean, default: false },
 
     limits: {
       minutesTotal: { type: Number, required: true },

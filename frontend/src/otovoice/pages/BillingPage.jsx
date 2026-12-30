@@ -15,8 +15,8 @@ const STATIC_PLANS = [
     features: ["1 US phone number", "200 Standard voice minutes / month", "Cartesia voice calls from wallet at $0.11/min", "Overage $0.08/min Standard"] },
   { key: "pro", name: "Pro", monthlyUsd: 99.99, includedMinutes: 900, includedNumbers: 1, popular: true, tagline: "Premium Cartesia voices included",
     features: ["1 dedicated US phone number", "900 minutes / month, Cartesia voices included", "Overage $0.08/min Standard, $0.11/min Cartesia"] },
-  { key: "elite", name: "Elite", monthlyUsd: 299, includedMinutes: 3000, includedNumbers: 2, tagline: "High volume teams",
-    features: ["2 dedicated US phone numbers", "3,000 minutes / month, Cartesia voices included", "Overage $0.07/min Standard, $0.10/min Cartesia"] },
+  { key: "elite", name: "Elite", monthlyUsd: 299, includedMinutes: 3000, includedNumbers: 1, tagline: "High volume teams",
+    features: ["1 dedicated US phone number", "3,000 minutes / month, Cartesia voices included", "Overage $0.07/min Standard, $0.10/min Cartesia"] },
 ];
 const STATIC_TOPUPS = [
   { key: "payg_15", amountUsd: 15, firstDeposit: true },
@@ -125,7 +125,7 @@ export default function BillingPage() {
           <div style={{ minWidth: 0 }}>
             <div className="flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--ov-accent)" }}><CreditCard size={14} /> Billing &amp; Plans</div>
             <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.02em", marginTop: 6 }}>Choose a plan or add funds</h1>
-            <p className="ov-text-muted" style={{ fontSize: 14, marginTop: 4, lineHeight: 1.5 }}>Pay securely with Stripe. Plans include minutes every month; the wallet covers pay-as-you-go calls and overage. Browser Test Lab calls are always free.</p>
+            <p className="ov-text-muted" style={{ fontSize: 14, marginTop: 4, lineHeight: 1.5 }}>OTO Voice (AI Receptionist) wallet and plans are separate from OTO DIAL. Pay securely with Stripe. Browser Test Lab calls are always free.</p>
           </div>
           <button type="button" className="ov-btn-secondary" onClick={portal} disabled={!w.hasBillingAccount || !!busy} title={w.hasBillingAccount ? "Invoices, payment methods, plan changes, cancel" : "Available after your first payment"}>
             {spin("portal") || <ExternalLink />} Manage Billing

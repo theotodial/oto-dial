@@ -15,30 +15,20 @@ export default function requireActiveSubscription(req, res, next) {
   if (isCallsApiRequest(req)) {
     logMiddlewareEnter("requireActiveSubscription", req);
   }
-  if (!hasSubscriptionRecord(req.subscription)) {
-    console.warn("[CALL FLOW] requireActiveSubscription BLOCK (no subscription row)", {
-      path: req.originalUrl || req.path,
-      userId: req.userId ? String(req.userId) : null,
-    });
+  if (!hasSubscriptionRecord(req.subscription) || !hasPaidDialerAccess(req.subscription)) {
     const body = {
       success: false,
-      error: "No subscription found",
+      error: "OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.",
+      code: "DIALER_PLAN_REQUIRED",
+      product: "otodial",
+      status: req.subscription?.status || null,
     };
-    logMiddlewareBlock("requireActiveSubscription", req, {
-      status: 403,
-      reason: "no_subscription_row",
-      body,
-    });
-    return res.status(403).json(body);
-  }
-
-  if (!hasPaidDialerAccess(req.subscription)) {
-    const body = {
-      success: false,
-      error: "Payment is required before this account can use the dialer.",
-      code: "SUBSCRIPTION_UNPAID",
-      status: req.subscription.status || null,
-    };
+    if (!hasSubscriptionRecord(req.subscription)) {
+      console.warn("[CALL FLOW] requireActiveSubscription BLOCK (no paid dialer plan)", {
+        path: req.originalUrl || req.path,
+        userId: req.userId ? String(req.userId) : null,
+      });
+    }
     logMiddlewareBlock("requireActiveSubscription", req, {
       status: 402,
       reason: "subscription_unpaid",

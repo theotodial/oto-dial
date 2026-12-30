@@ -80,6 +80,21 @@ test("provisioning orders onto the AI connection, creates the PhoneNumber and ro
   assert.equal((await provisionNumber(doc._id, { OtoVoiceNumber: N, PhoneNumber: P, OtoVoiceIntegration: I, env: ENV, fetchImpl: t.fetchImpl })).already, true);
 });
 
+test("a Mongo save error after Telnyx success rolls the number back", async () => {
+  const N = memNumbers();
+  const P = { findOne: () => q(null), findOneAndUpdate: async () => { throw new Error("mongo_save_failed"); } };
+  const doc = await N.create({ userId: UID, phoneNumber: "+14155550111", countryCode: "US", source: "plan", status: "provisioning" });
+  const t = telnyxFake();
+  const r = await provisionNumber(doc._id, {
+    OtoVoiceNumber: N, PhoneNumber: P, env: ENV, fetchImpl: t.fetchImpl, lookupDelayMs: 0, persistFail: true,
+    rollbackFailedOtoVoiceNumberPurchase: async () => ({ released: true, quarantined: false }),
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "persist_failed");
+  assert.equal(r.rolledBack, true);
+  assert.ok(t.calls.some((c) => c.url.endsWith("/number_orders")));
+});
+
 test("a carrier order failure marks the number failed without creating a PhoneNumber", async () => {
   const N = memNumbers();
   let created = false;
@@ -124,13 +139,16 @@ function routerRig({ wallet = {}, stripe = null } = {}) {
     OtoVoiceAgent: { findOne: () => q(null) },
     env: ENV, numbersEnabled: () => true, getStripe: () => stripe,
     confirmAvailable: async (num) => (num === "+14155550111" ? { phoneNumber: num, region: "San Francisco, CA" } : null),
+    acquireOtoVoiceNumberLock: async () => ({ lock: { _id: "lock1" } }),
+    releaseOtoVoiceNumberLock: async () => ({}),
+    countOccupiedOtoVoiceNumbers: async (userId, N) => N.countDocuments({ userId, status: { $in: ["pending_payment", "provisioning", "active", "past_due"] } }),
     provisionNumber: async (id) => { provisioned.push(id); const d = N.docs.find((x) => x._id === String(id)); d.status = "active"; return { ok: true }; },
     releaseNumber: async (id) => { const d = N.docs.find((x) => x._id === String(id)); d.status = "released"; return { ok: true }; },
   });
   return { N, router, provisioned };
 }
 
-test("plan-included number is bought immediately; quota then moves extra numbers to the paid add-on", async () => {
+test("plan-included number is bought immediately; a second number is rejected before Telnyx", async () => {
   const sessions = [];
   const stripe = { customers: { create: async () => ({ id: "cus_1" }) }, checkout: { sessions: { create: async (p) => { sessions.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; } } }, subscriptions: { cancel: async () => ({}) } };
   const rig = routerRig({ wallet: { plan: "pro", subscriptionStatus: "active", includedNumbersQuota: 1, stripeCustomerId: "cus_1" }, stripe });
@@ -139,20 +157,18 @@ test("plan-included number is bought immediately; quota then moves extra numbers
   assert.equal(first.body.included, true);
   assert.equal(rig.provisioned.length, 1);
   const second = await call(rig.router, "POST", "/numbers/purchase", { phoneNumber: "+14155550111", type: "local" });
-  assert.equal(second.status, 200);
-  assert.equal(second.body.checkoutUrl, "https://checkout.stripe.com/x");
-  assert.equal(sessions[0].line_items[0].price, "price_nl");
-  assert.equal(sessions[0].metadata.kind, "number_addon");
-  assert.equal(sessions[0].subscription_data.metadata.kind, "number_addon");
-  assert.equal(rig.N.docs[1].status, "pending_payment");
-  assert.equal(rig.provisioned.length, 1); // nothing ordered before payment
+  assert.equal(second.status, 409);
+  assert.equal(second.body.code, "OTOVOICE_NUMBER_LIMIT");
+  assert.equal(sessions.length, 0);
+  assert.equal(rig.provisioned.length, 1);
 });
 
 test("no plan and no add-on price: purchase refused with a clear message; unavailable number is 409", async () => {
-  const rig = routerRig({ wallet: { plan: "none" }, stripe: null });
-  const r = await call(rig.router, "POST", "/numbers/purchase", { phoneNumber: "+14155550111" });
+  const locked = routerRig({ wallet: { plan: "none" }, stripe: null });
+  const r = await call(locked.router, "POST", "/numbers/purchase", { phoneNumber: "+14155550111" });
   assert.equal(r.status, 402);
-  assert.equal(r.body.error, "no_plan");
+  assert.equal(r.body.code, "OTOVOICE_PLAN_REQUIRED");
+  const rig = routerRig({ wallet: { plan: "pro", subscriptionStatus: "active", includedNumbersQuota: 1 }, stripe: null });
   assert.equal((await call(rig.router, "POST", "/numbers/purchase", { phoneNumber: "+14155550999" })).status, 409);
   assert.equal((await call(rig.router, "POST", "/numbers/purchase", { phoneNumber: "+923001234567" })).status, 400);
 });

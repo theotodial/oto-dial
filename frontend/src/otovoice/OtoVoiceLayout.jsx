@@ -22,6 +22,8 @@ import { BarChart3, Code2,
 import "./otovoice.css";
 import logo from "../assets/otodial-logo.png";
 import { getProviderStatus, setTestMode as apiSetTestMode } from "./api";
+import ProductLockCard from "../components/ProductLockCard";
+import API from "../api";
 
 const navGroups = [
   {
@@ -90,12 +92,18 @@ export default function OtoVoiceLayout({ children }) {
   const [resolvedTheme, setResolvedTheme] = useState(theme === "system" ? "dark" : theme);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("otovoice_sidebar") === "collapsed");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [voiceLocked, setVoiceLocked] = useState(false);
 
   const refreshStatus = useCallback(() => {
     getProviderStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
 
   useEffect(refreshStatus, [refreshStatus]);
+  useEffect(() => {
+    API.get("/api/product-access")
+      .then((res) => setVoiceLocked(res?.data?.otovoice?.active !== true))
+      .catch(() => setVoiceLocked(false));
+  }, [location.pathname]);
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
   useEffect(() => {
@@ -249,7 +257,14 @@ export default function OtoVoiceLayout({ children }) {
 
           <main className="ov-main">
             <div key={location.pathname} className="ov-main-inner ov-page">
-              {children}
+              {voiceLocked && !["/otovoice/test-lab", "/otovoice/billing"].includes(location.pathname.replace(/\/+$/, "") || "/otovoice") && location.pathname !== "/otovoice/test-lab" ? (
+                <div style={{ marginBottom: 16 }}>
+                  <div className="ov-card" style={{ padding: 12, marginBottom: 12, fontSize: 13 }}>
+                    <strong>OTO Voice (AI Receptionist)</strong> is billed separately from OTO DIAL (Team Phone System). Test Lab stays free.
+                  </div>
+                  {["/otovoice/campaigns"].some((p) => location.pathname.startsWith(p)) ? <ProductLockCard product="otovoice" /> : children}
+                </div>
+              ) : children}
             </div>
           </main>
         </div>

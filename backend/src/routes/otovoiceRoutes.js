@@ -368,6 +368,9 @@ const SNAPSHOT_OMIT = new Set(['_id', 'id', 'userId', 'versions', 'publishedVers
 const agentSnapshot = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([k]) => !SNAPSHOT_OMIT.has(k)));
 
 router.post('/agents/:id/publish', asyncHandler(async (req, res) => {
+  const wallet = await OtoVoiceWallet.findOne({ userId: req.userId }).lean();
+  const { hasOtoVoiceLiveAccess, otoVoiceLockPayload } = await import('../services/productAccessService.js');
+  if (!hasOtoVoiceLiveAccess(wallet)) return res.status(402).json(otoVoiceLockPayload(wallet));
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Agent not found' });
   const agent = await OtoVoiceAgent.findOne({ _id: req.params.id, userId: req.userId }).lean();
   if (!agent) return res.status(404).json({ error: 'Agent not found' });

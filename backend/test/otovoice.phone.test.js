@@ -67,7 +67,7 @@ test("Call my phone refuses spoofed caller ID, DNC, non-NANP, daily cap and empt
   assert.equal((await startPhoneCall({ userId: "u", agentId: id, toNumber: "+14155552671" }, fakes({ dnc: true }).deps)).error, "number_on_dnc");
   assert.equal((await startPhoneCall({ userId: "u", agentId: id, toNumber: "+14155552671" }, fakes({ testCallsToday: 2 }).deps)).error, "daily_test_call_limit");
   const broke = await startPhoneCall({ userId: "u", agentId: id, toNumber: "+14155552671", kind: "outbound" }, fakes({ testMode: false, balance: 0 }).deps);
-  assert.equal(broke.error, "insufficient_balance");
+  assert.equal(broke.error, "otovoice_plan_required");
   assert.equal((await startPhoneCall({ userId: "u", agentId: id, toNumber: "+14155552671" }, fakes({ owned: [] }).deps)).error, "no_number_on_account");
 });
 

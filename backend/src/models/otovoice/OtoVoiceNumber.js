@@ -13,7 +13,7 @@ const OtoVoiceNumberSchema = new Schema(
     countryCode: { type: String, enum: ["US", "CA"], default: "US" },
     numberType: { type: String, enum: ["local", "toll_free"], default: "local" },
     source: { type: String, enum: ["plan", "addon"], required: true },
-    status: { type: String, enum: ["pending_payment", "provisioning", "active", "failed", "released", "past_due"], default: "provisioning", index: true },
+    status: { type: String, enum: ["pending_payment", "pending_order", "provisioning", "active", "failed", "released", "past_due", "orphan_quarantine"], default: "provisioning", index: true },
     region: { type: String, default: "" },
     telnyxOrderId: { type: String, default: "" },
     telnyxPhoneNumberId: { type: String, default: "" },

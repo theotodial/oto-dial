@@ -406,8 +406,8 @@ function BuyNumber() {
 
         {!canUseService && (
           <div className="mb-6 p-4 bg-yellow-50 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 text-yellow-700 dark:text-yellow-300 rounded-xl">
-            <p className="font-semibold mb-2">Subscription Required</p>
-            <p className="text-sm mb-3">You need a subscription on your account to buy a phone number.</p>
+            <p className="font-semibold mb-2">OTO DIAL (Team Phone System)</p>
+            <p className="text-sm mb-3">OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.</p>
             <button
               onClick={() => navigate('/billing')}
               className="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-lg text-sm font-medium transition-colors"

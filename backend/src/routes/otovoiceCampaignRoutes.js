@@ -7,6 +7,15 @@ import {
 } from '../models/otovoice/index.js';
 import { prepareCampaignLeads } from '../services/otovoice/campaigns/csvImport.js';
 import { getCampaignStats, tickCampaignScheduler } from '../services/otovoice/campaigns/runner.js';
+import OtoVoiceWallet from '../models/otovoice/OtoVoiceWallet.js';
+import { hasOtoVoiceLiveAccess, otoVoiceLockPayload } from '../services/productAccessService.js';
+
+async function rejectWithoutVoicePlan(req, res) {
+  const wallet = await OtoVoiceWallet.findOne({ userId: getUserId(req) }).lean();
+  if (hasOtoVoiceLiveAccess(wallet)) return false;
+  res.status(402).json(otoVoiceLockPayload(wallet));
+  return true;
+}
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
@@ -113,6 +122,7 @@ router.post('/campaigns/:id/import', upload.single('file'), async (req, res, nex
 
 router.post('/campaigns/:id/start', async (req, res, next) => {
   try {
+    if (await rejectWithoutVoicePlan(req, res)) return;
     const campaign = await OtoVoiceCampaign.findOneAndUpdate(
       { _id: req.params.id, userId: getUserId(req) },
       { $set: { status: 'running', startedAt: new Date() } },
@@ -140,6 +150,7 @@ router.post('/campaigns/:id/pause', async (req, res, next) => {
 
 router.post('/campaigns/:id/resume', async (req, res, next) => {
   try {
+    if (await rejectWithoutVoicePlan(req, res)) return;
     const campaign = await OtoVoiceCampaign.findOneAndUpdate(
       { _id: req.params.id, userId: getUserId(req) },
       { $set: { status: 'running' } },

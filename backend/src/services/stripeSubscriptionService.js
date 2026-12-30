@@ -1217,6 +1217,14 @@ export async function processInvoicePaymentSucceeded(event, stripe) {
   }
 
   const metadata = mergeInvoiceMetadata(invoice);
+  if (metadata.origin === "admin_panel" || invoice?.metadata?.origin === "admin_panel") {
+    return {
+      success: true,
+      invoiceId: invoice.id,
+      skippedActivation: true,
+      skippedAdminPanel: true,
+    };
+  }
   const linePriceIds = Array.isArray(invoice?.lines?.data)
     ? invoice.lines.data.map((line) => line?.price?.id).filter(Boolean)
     : [];

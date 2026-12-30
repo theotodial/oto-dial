@@ -30,14 +30,11 @@ const numberSearchLimit = createRateLimiter({
 });
 
 function rejectUnpaidNumberAccess(req, res) {
-  if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
-    res.status(403).json({ error: "No subscription found" });
-    return true;
-  }
-  if (!hasPaidDialerAccess(req.subscription)) {
+  if (!req.subscription || !(req.subscription.id || req.subscription._id) || !hasPaidDialerAccess(req.subscription)) {
     res.status(402).json({
-      error: "Payment is required before buying or searching numbers.",
-      code: "SUBSCRIPTION_UNPAID",
+      error: "OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.",
+      code: "DIALER_PLAN_REQUIRED",
+      product: "otodial",
     });
     return true;
   }

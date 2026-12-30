@@ -27,6 +27,13 @@ const OtoVoiceWalletSchema = new Schema(
     cycleEnd: { type: Date, default: null },
     lastInvoiceId: { type: String, default: "" },
     aiRoutingPaused: { type: Boolean, default: false },
+    trialEndsAt: { type: Date, default: null },
+    isAdminTrial: { type: Boolean, default: false },
+    autoRenew: { type: Boolean, default: true },
+    adminGranted: { type: Boolean, default: false },
+    adminSuspended: { type: Boolean, default: false },
+    blocked: { type: Boolean, default: false },
+    numberLimitOverride: { type: Number, default: 0 },
   },
   { collection: "otovoice_wallets", timestamps: true }
 );
