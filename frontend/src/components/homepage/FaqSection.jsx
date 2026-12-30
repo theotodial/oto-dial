@@ -35,7 +35,7 @@ const FAQS = [
   },
   {
     q: 'Can I send SMS using my US virtual number?',
-    a: 'Yes. Messages are billed per segment as reported by the carrier (160 characters, or 70 with emoji/Unicode). Super includes 250 segments each cycle; after that, and on Basic, texts are $0.02/segment from your prepaid wallet.',
+    a: 'Yes. Messages are billed per segment as reported by the carrier (160 characters, or 70 with emoji/Unicode). Super includes 250 segments each cycle, counting sent and received texts; after that, texts are $0.02/segment from your prepaid wallet. SMS is not included on Basic.',
   },
   {
     q: 'Does OTODIAL work in the browser?',

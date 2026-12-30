@@ -273,14 +273,12 @@ test("SMS: Super uses 250 included first then wallet; Basic wallet only; GSM vs 
   assert.equal((await freshSub(sup.subId)).fairUse.includedSmsSegmentsRemaining, 1);
 
   const bas = await makeAccount({ plan: "basic" });
-  await assert.rejects(S.fu.holdSmsSegments({ userId: bas.userId, key: "b1", parts: 1 }), (e) => e.code === "SMS_BALANCE_EXHAUSTED" && /Basic plan/.test(e.message));
+  // Basic has no SMS: blocked even with wallet funds.
+  await assert.rejects(S.fu.holdSmsSegments({ userId: bas.userId, key: "b1", parts: 1 }), (e) => e.code === "SMS_NOT_IN_PLAN");
   await S.wallet.creditWallet({ userId: bas.userId, amountMills: 100, idempotencyKey: "bas-topup" });
   S.fu.invalidateFairUseCache(bas.userId);
-  const b1 = await S.fu.holdSmsSegments({ userId: bas.userId, key: "b2", parts: uni });
-  assert.equal(b1.hold.fromIncluded, 0);
-  assert.equal(await balance(bas.userId), 60);
-  await S.fu.releaseSmsHold("b2");
-  assert.equal(await balance(bas.userId), 100, "failed send refunds the wallet");
+  await assert.rejects(S.fu.holdSmsSegments({ userId: bas.userId, key: "b2", parts: uni }), (e) => e.code === "SMS_NOT_IN_PLAN");
+  assert.equal(await balance(bas.userId), 100, "blocked Basic send does not touch the wallet");
 });
 
 test("cycle reset: paid renewal resets once; failed payment and old invoices never reset; reconciliation covers missed webhook", { skip }, async () => {
@@ -415,4 +413,91 @@ test("plan cleanup migration: dry run changes nothing, apply keeps Basic/Super +
   assert.equal(await db.collection("plans").countDocuments(), 5);
   assert.equal(String((await db.collection("users").findOne({ _id: u1 })).currentPlanId), String(ids.unlimited));
   assert.equal(String((await db.collection("subscriptions").findOne({ _id: subA })).planId), String(ids.sms));
+});
+
+
+test("inbound SMS: Basic dropped, Super counts inbound against 250 then wallet, $0 beyond quota not delivered", { skip }, async () => {
+  const inbound = await import("../src/services/dialerInboundSmsService.js");
+  const remaining = async (subId) => (await freshSub(subId)).fairUse.includedSmsSegmentsRemaining;
+
+  const bas = await makeAccount({ plan: "basic", walletUsd: 5 });
+  const rb = await inbound.authorizeInboundSms({ userId: bas.userId, telnyxId: "in-b1", text: "hello", carrierParts: 1 });
+  assert.equal(rb.deliver, false);
+  assert.equal(rb.reason, "basic_no_sms");
+  assert.equal(await balance(bas.userId), 5000, "Basic inbound never charges");
+
+  const sup = await makeAccount({ plan: "super" });
+  assert.equal(await remaining(sup.subId), 250);
+  const r1 = await inbound.authorizeInboundSms({ userId: sup.userId, telnyxId: "in-s1", text: "hello", carrierParts: 2 });
+  assert.equal(r1.deliver, true);
+  assert.equal(await remaining(sup.subId), 248, "inbound uses included quota");
+  const dup = await inbound.authorizeInboundSms({ userId: sup.userId, telnyxId: "in-s1", text: "hello", carrierParts: 2 });
+  assert.equal(dup.duplicate, true);
+  assert.equal(await remaining(sup.subId), 248, "duplicate webhook not charged twice");
+
+  // Outbound and inbound share the same quota.
+  await S.fu.holdSmsSegments({ userId: sup.userId, key: "mix-out", parts: 3 });
+  assert.equal(await remaining(sup.subId), 245);
+
+  await M.Subscription.collection.updateOne({ _id: sup.subId }, { $set: { "fairUse.includedSmsSegmentsRemaining": 1 } });
+  const r2 = await inbound.authorizeInboundSms({ userId: sup.userId, telnyxId: "in-s2", text: "x", carrierParts: 3 });
+  assert.equal(r2.deliver, false, "beyond quota with $0 wallet is not delivered");
+  assert.equal(await remaining(sup.subId), 1, "included segment returned when rejected");
+
+  await S.wallet.creditWallet({ userId: sup.userId, amountMills: 40, idempotencyKey: "sup-in-topup" });
+  const r3 = await inbound.authorizeInboundSms({ userId: sup.userId, telnyxId: "in-s3", text: "x", carrierParts: 3 });
+  assert.equal(r3.deliver, true);
+  assert.equal(await remaining(sup.subId), 0);
+  assert.equal(await balance(sup.userId), 0, "2 segments from wallet at $0.02");
+
+  // Concurrent inbound beyond quota cannot overspend the wallet.
+  await S.wallet.creditWallet({ userId: sup.userId, amountMills: 20, idempotencyKey: "sup-in-topup2" });
+  const rs = await Promise.all([1, 2, 3, 4].map((i) => inbound.authorizeInboundSms({ userId: sup.userId, telnyxId: "in-c" + i, text: "x", carrierParts: 1 })));
+  assert.equal(rs.filter((r) => r.deliver).length, 1);
+  assert.equal(await balance(sup.userId), 0);
+});
+
+test("messaging profile sync: Basic and cancelled detached, Super attached", { skip }, async () => {
+  const svc = await import("../src/services/dialerMessagingProfileService.js");
+  const PhoneNumber = (await import("../src/models/PhoneNumber.js")).default;
+  const bas = await makeAccount({ plan: "basic" });
+  const sup = await makeAccount({ plan: "super" });
+  const gone = await makeAccount({ plan: "super" });
+  await M.Subscription.collection.updateOne({ _id: gone.subId }, { $set: { status: "cancelled" } });
+  await PhoneNumber.collection.insertMany([
+    { phoneNumber: "+12025550101", userId: bas.userId, status: "active" },
+    { phoneNumber: "+12025550102", userId: sup.userId, status: "active" },
+    { phoneNumber: "+12025550103", userId: gone.userId, status: "active" },
+  ]);
+  assert.equal(await svc.desiredMessagingEnabled(bas.userId), false);
+  assert.equal(await svc.desiredMessagingEnabled(sup.userId), true);
+  assert.equal(await svc.desiredMessagingEnabled(gone.userId), false);
+  const state = { "+12025550101": "prof-main", "+12025550102": null, "+12025550103": "prof-main" };
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  process.env.TELNYX_API_KEY = process.env.TELNYX_API_KEY || "test";
+  process.env.TELNYX_MESSAGING_PROFILE_ID = "prof-main";
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("/phone_numbers?page")) {
+      return new Response(JSON.stringify({ data: Object.keys(state).map((n) => ({ id: "id" + n.slice(-1), phone_number: n, messaging_profile_id: state[n] })) }), { status: 200 });
+    }
+    const m = u.match(/phone_numbers\/id(\d)\/messaging/);
+    const num = Object.keys(state).find((n) => n.endsWith(m[1]));
+    const body = JSON.parse(opts.body);
+    state[num] = body.messaging_profile_id;
+    calls.push([num, body.messaging_profile_id]);
+    return new Response(JSON.stringify({ data: {} }), { status: 200 });
+  };
+  try {
+    const out = await svc.syncMessagingProfiles();
+    assert.equal(out.errors.length, 0, JSON.stringify(out.errors));
+    assert.equal(state["+12025550101"], null);
+    assert.equal(state["+12025550102"], "prof-main");
+    assert.equal(state["+12025550103"], null);
+    const again = await svc.syncMessagingProfiles();
+    assert.equal(again.changes.length, 0, "idempotent");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

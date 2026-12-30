@@ -143,7 +143,7 @@ export default function AnalyticsDashboardCard() {
                     SMS segments left <span className="oto-title font-semibold">{Number(dialerUsage.sms?.remaining || 0).toLocaleString('en-US')}</span>
                   </>
                 ) : (
-                  <>SMS from wallet ($0.02/seg)</>
+                  <>SMS not included</>
                 )}
               </p>
               ) : (

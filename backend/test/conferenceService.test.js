@@ -34,6 +34,7 @@ function make(opts = {}) {
     reserveCreditsForOutboundCall: async () => ({ ok: true }),
     releaseUnusedCallReservation: async () => ({ ok: true }),
     randomId: () => "abcd1234",
+    checkOutboundCallAllowed: async () => opts.dialerGate ?? ({ ok: true, fairUse: false }),
   });
   return { svc, esl, created, updates };
 }
@@ -161,5 +162,23 @@ test("routes: id validation and error mapping", async () => {
   } finally {
     server.closeAllConnections?.();
     await new Promise((r) => server.close(r));
+  }
+});
+
+test("addParticipant applies dialer guardrails and blocks non-US/Canada +1 destinations", async () => {
+  {
+    const { svc, esl, created } = make({ dialerGate: { ok: false, httpStatus: 429, code: "DAILY_CALL_CAP", error: "paused" } });
+    await svc.createOrMergeConference(U, { callId: CALL });
+    esl.cmds.length = 0;
+    await rejectsWith(svc.addParticipant(U, ROOM, { to: "+12025550199" }), 429);
+    assert.equal(esl.cmds.length, 0);
+    assert.equal(created.length, 0);
+  }
+  for (const to of ["+18765550100", "+19005550100", "+18095550100"]) {
+    const { svc, esl } = make();
+    await svc.createOrMergeConference(U, { callId: CALL });
+    esl.cmds.length = 0;
+    await rejectsWith(svc.addParticipant(U, ROOM, { to }), 403);
+    assert.equal(esl.cmds.length, 0);
   }
 });

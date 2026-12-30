@@ -60,6 +60,11 @@ export async function runSdcSweep({ now = new Date(), notify = true } = {}) {
     if (newlyFlagged) {
       set["dialerGuard.sdc.flaggedAt"] = now;
       flagged += 1;
+      // Auto-block outbound calling until an admin reviews (admin unpause clears dialerGuard.pausedAt).
+      if (!user.dialerGuard?.pausedAt) {
+        set["dialerGuard.pausedAt"] = now;
+        set["dialerGuard.pausedReason"] = "sdc_auto";
+      }
     }
     await User.collection.updateOne({ _id: uid }, { $set: set });
     if (newlyFlagged && notify) {

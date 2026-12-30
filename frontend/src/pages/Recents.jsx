@@ -308,6 +308,8 @@ function Recents() {
   const [projectedAvailableCredits, setProjectedAvailableCredits] = useState(null);
   const { usage: dialerUsage } = useDialerUsage({ pollMs: 60000 });
   const fairUseDialLabel = dialerUsage?.fairUse ? 'Unlimited calling' : null;
+  // Basic has no SMS: lock the composer (the backend also refuses every send path).
+  const smsNotInPlan = dialerUsage?.planKey === 'basic';
 
   // Mobile navigation state
   const [expandedRecentId, setExpandedRecentId] = useState(null); // mobile: row tapped to reveal actions
@@ -1284,6 +1286,7 @@ function Recents() {
   const handleSendMessage = async (e) => {
     e?.preventDefault();
     if (!inputMessage.trim() || !selectedChat || smsSendLockRef.current) return;
+    if (smsNotInPlan) return;
 
     suppressChatAutoScrollRef.current = false;
 
@@ -2130,10 +2133,11 @@ function Recents() {
               <div className={`px-2 py-2 flex-shrink-0 ${IOS_COMPOSER}`}>
                 <form onSubmit={handleSendMessage} className="flex items-end gap-2">
                   <textarea
-                    value={inputMessage}
+                    value={smsNotInPlan ? '' : inputMessage}
+                    disabled={smsNotInPlan}
                     onChange={(e) => setInputMessage(e.target.value)}
                     onKeyDown={handleMessageComposerKeyDown}
-                    placeholder="Message"
+                    placeholder={smsNotInPlan ? 'SMS is not included on your plan' : 'Message'}
                     title={
                       isLgDesktopVoice
                         ? 'Shift+Enter new line · Enter to send'
@@ -2144,7 +2148,7 @@ function Recents() {
                   />
                   <button
                     type="submit"
-                    disabled={!inputMessage.trim()}
+                    disabled={smsNotInPlan || !inputMessage.trim()}
                     className="mb-0.5 h-9 w-9 shrink-0 rounded-full bg-[#4F46E5] text-white flex items-center justify-center shadow-sm hover:bg-[#0066DB] disabled:bg-[#C7C7CC] dark:disabled:bg-[#48484A] disabled:cursor-not-allowed transition-colors"
                     title="Send"
                   >
@@ -2448,10 +2452,11 @@ function Recents() {
               <div className={`flex-shrink-0 px-2 py-2 ${IOS_COMPOSER}`}>
                 <form onSubmit={handleSendMessage} className="flex items-end gap-2">
                   <textarea
-                    value={inputMessage}
+                    value={smsNotInPlan ? '' : inputMessage}
+                    disabled={smsNotInPlan}
                     onChange={(e) => setInputMessage(e.target.value)}
                     onKeyDown={handleMessageComposerKeyDown}
-                    placeholder="Message"
+                    placeholder={smsNotInPlan ? 'SMS is not included on your plan' : 'Message'}
                     title={
                       isLgDesktopVoice
                         ? 'Shift+Enter new line · Enter to send'
@@ -2462,7 +2467,7 @@ function Recents() {
                   />
                   <button
                     type="submit"
-                    disabled={!inputMessage.trim()}
+                    disabled={smsNotInPlan || !inputMessage.trim()}
                     className="mb-0.5 h-9 w-9 shrink-0 rounded-full bg-[#4F46E5] text-white flex items-center justify-center shadow-sm hover:bg-[#0066DB] disabled:bg-[#C7C7CC] dark:disabled:bg-[#48484A] disabled:cursor-not-allowed transition-colors"
                     title="Send"
                   >

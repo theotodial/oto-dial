@@ -95,7 +95,8 @@ router.post("/", async (req, res) => {
       }
     }
 
-    if (!toNumber || !fromNumber || !messageText) {
+    const inboundMedia = Array.isArray(payload.media) ? payload.media : [];
+    if (!toNumber || !fromNumber || (!messageText && inboundMedia.length === 0)) {
       console.warn("SMS webhook missing required fields:", { toNumber, fromNumber, messageText: !!messageText });
       return res.json({ received: true });
     }
@@ -125,6 +126,30 @@ router.post("/", async (req, res) => {
 
     const phoneNumber = ownerMatches[0];
     const userId = phoneNumber.userId;
+
+    // Plan gate: Basic (no SMS) and accounts without an active plan never receive texts.
+    // Super: inbound segments use the monthly quota, then the prepaid wallet ($0.02/segment).
+    let inboundCharge = null;
+    if (userId) {
+      try {
+        const { authorizeInboundSms } = await import("../../services/dialerInboundSmsService.js");
+        inboundCharge = await authorizeInboundSms({
+          userId,
+          telnyxId,
+          text: messageText || "",
+          carrierParts: payload.parts,
+          mediaCount: inboundMedia.length,
+          messageType: payload.type,
+        });
+      } catch (gateErr) {
+        console.warn("[INBOUND SMS] plan gate failed; dropping", gateErr?.message || gateErr);
+        inboundCharge = { deliver: false, reason: "gate_error" };
+      }
+      if (inboundCharge && inboundCharge.deliver === false) {
+        console.log("[INBOUND SMS] dropped", { to: ownedNumber, reason: inboundCharge.reason });
+        return res.json({ received: true, dropped: true });
+      }
+    }
 
     // Format numbers consistently for storage
     const formatPhone = (n) => n.startsWith("+") ? n : `+${n}`;

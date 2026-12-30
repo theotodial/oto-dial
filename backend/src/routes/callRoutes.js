@@ -20,6 +20,7 @@ import { emitAdminCallDebugEvent } from "../services/adminLiveEventsService.js";
 import { queueOutboundCallSelfRepair } from "../services/callSelfRepairService.js";
 import { evaluateFraudEvent } from "../services/fraudDetectionService.js";
 import { enforceTelecomPolicy } from "../services/telecomPolicyService.js";
+import { checkDialerDestination } from "../utils/dialerDestinationPolicy.js";
 import { enforceUsageRateLimit } from "../services/usageRateLimitService.js";
 import {
   CALL_STATES,
@@ -330,6 +331,15 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
           error: policyCheck.error,
           ...(policyCheck.countryRestricted ? { countryRestricted: true } : {}),
         });
+      }
+
+      // Anti-bleed: block non-US/Canada +1 destinations, premium 900/976 and special service codes.
+      if (direction === "outbound") {
+        const destGuard = checkDialerDestination(destE164);
+        if (!destGuard.allowed) {
+          await persistFailedCallAttempt(req, { phoneNumber: destE164, fromNumber, toNumber: destE164 }, "DESTINATION_BLOCKED");
+          return res.status(403).json({ success: false, error: destGuard.error, code: "DESTINATION_BLOCKED" });
+        }
       }
 
       if (!isCallMinimalMode()) {

@@ -24,7 +24,7 @@ const PLAN_COPY = {
       '1 US local number included',
       'Unlimited US/Canada calling',
       '1 call per second',
-      'SMS from your wallet at $0.02/segment',
+      'SMS not included',
     ],
   },
   super: {

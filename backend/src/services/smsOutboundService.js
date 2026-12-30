@@ -514,6 +514,9 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
       reserveResult = await reserveSmsCredits(userId, smsParts, reservationKey);
     } catch (guardErr) {
       reservationKeyForRelease = null;
+      if (guardErr instanceof SmsGuardError && guardErr.code === "SMS_NOT_IN_PLAN") {
+        return { ok: false, error: guardErr.message, status: 403, retryable: false, code: "SMS_NOT_IN_PLAN" };
+      }
       if (guardErr instanceof SmsGuardError && guardErr.code === "INSUFFICIENT_SMS_CREDITS") {
         console.warn("[smsGuard] blocked send (credits)", { userId: String(userId), smsParts });
         return { ok: false, error: guardErr.message, status: 403, retryable: false };
@@ -791,6 +794,9 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
     if (err instanceof SmsGuardError) {
       if (err.code === "INSUFFICIENT_SMS_CREDITS") {
         return { ok: false, error: err.message, status: 403, retryable: false };
+      }
+      if (err.code === "SMS_NOT_IN_PLAN") {
+        return { ok: false, error: err.message, status: 403, retryable: false, code: "SMS_NOT_IN_PLAN" };
       }
       if (err.code === "RATE_LIMIT_EXCEEDED") {
         return { ok: false, error: err.message, status: 429, retryable: true };

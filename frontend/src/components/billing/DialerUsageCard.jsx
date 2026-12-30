@@ -48,7 +48,7 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
         <Tile label="Today's Calls" footer={`${calls.active}/${calls.maxConcurrent} line${calls.maxConcurrent === 1 ? '' : 's'} in use`}>
           <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{fmt(calls.today)}</p>
         </Tile>
-        <Tile label="SMS Credits" footer={sms.included > 0 ? 'Resets each billing cycle, then $0.02/segment from wallet' : 'Texts are billed from your wallet'}>
+        <Tile label="SMS Credits" footer={sms.included > 0 ? 'Resets each billing cycle, then $0.02/segment from wallet' : 'SMS is not included on your plan'}>
           {sms.included > 0 ? (
             <>
               <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
@@ -58,7 +58,7 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
             </>
           ) : (
             <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-              0 included <span className="text-sm font-medium text-gray-500 dark:text-gray-400">($0.02/seg)</span>
+              Not included
             </p>
           )}
         </Tile>

@@ -2,6 +2,7 @@ import { getEsl, setConferenceHangupHook } from './freeswitch/fsTelephonyService
 import Call from '../models/Call.js';
 import PhoneNumber from '../models/PhoneNumber.js';
 import { isFreeswitchEnabledForUser, normalizeNanpE164 } from './freeswitch/fsSettings.js';
+import { checkDialerDestination } from '../utils/dialerDestinationPolicy.js';
 import { enforceTelecomPolicy } from './telecomPolicyService.js';
 import crypto from 'crypto';
 import { assertUserHasOutboundDialCredits } from './telecomCreditGuard.js';
@@ -56,6 +57,7 @@ export function createConferenceService(deps = {}) {
     releaseUnusedCallReservation: releaseReservation = releaseUnusedCallReservation,
     now = Date.now,
     randomId = () => crypto.randomBytes(4).toString('hex'),
+    checkOutboundCallAllowed: checkDialerCallAllowed = null,
     store = new Map()
   } = deps;
 
@@ -192,6 +194,22 @@ export function createConferenceService(deps = {}) {
     const policy = await enforcePolicy({ userId, channel: 'call', destinationNumber: normalizedTo });
     if (!policy?.allowed) {
       throw new ConferenceError(policy?.error || 'This destination is not allowed for your account', 403, 'policy_denied');
+    }
+
+    const destGuard = checkDialerDestination(normalizedTo);
+    if (!destGuard.allowed) {
+      throw new ConferenceError(destGuard.error, 403, 'destination_blocked');
+    }
+
+    // Fair-use guardrails (Basic/Super): pause, over-cap wallet, concurrency, 1 CPS, daily attempt cap.
+    let fairUseGate = null;
+    {
+      const checkOutboundCallAllowed =
+        checkDialerCallAllowed || (await import('./dialerFairUseService.js')).checkOutboundCallAllowed;
+      fairUseGate = await checkOutboundCallAllowed({ accountUserId: userId, actorUserId: userId });
+      if (!fairUseGate.ok) {
+        throw new ConferenceError(fairUseGate.error, fairUseGate.httpStatus || 429, fairUseGate.code || 'dialer_guard');
+      }
     }
 
     const guard = await getGuardrails(userId).catch(() => null);

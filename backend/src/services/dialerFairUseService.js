@@ -519,9 +519,15 @@ async function returnIncludedSegments(subscriptionId, n, planKey, extraUserSeats
  * wallet at $0.02/segment. All-or-nothing; throws { code: "SMS_BALANCE_EXHAUSTED" } when neither covers it.
  * Idempotent on key (re-holding the same key returns the existing hold).
  */
+export const SMS_NOT_IN_PLAN_MESSAGE = "SMS is not included on your plan. Upgrade to Super ($29.99/mo) to send and receive texts.";
+
 export async function holdSmsSegments({ userId, key, parts, encoding = null }) {
   const ctx = await getFairUseContext(userId, { fresh: true });
   if (!ctx) return { fairUse: false };
+  // Basic has no SMS at all (inbound or outbound).
+  if (ctx.planKey === "basic" || !(ctx.limits.includedSmsSegments > 0) && ctx.planKey !== "super") {
+    throw Object.assign(new Error(SMS_NOT_IN_PLAN_MESSAGE), { code: "SMS_NOT_IN_PLAN" });
+  }
   const n = Math.max(1, Math.floor(Number(parts) || 1));
   const holdKey = String(key);
   try {

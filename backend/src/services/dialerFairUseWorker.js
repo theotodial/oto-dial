@@ -68,9 +68,43 @@ export function startDialerFairUseWorker() {
     }),
     30 * 60000
   );
-  [t1, t2, t3, t4, t5, t6].forEach((t) => t.unref?.());
+  // Messaging profile sync: Basic / cancelled numbers are detached on Telnyx so inbound SMS is not accepted or billed.
+  const runMsgSync = safe("messaging profile sync", async () => {
+    const { syncMessagingProfiles } = await import("./dialerMessagingProfileService.js");
+    return syncMessagingProfiles();
+  });
+  const t7 = setInterval(runMsgSync, 5 * 60000);
+  setTimeout(runMsgSync, 20000).unref?.();
+  // Max call duration (anti-bleed): hang up any outbound call still active after DIALER_MAX_CALL_MINUTES (default 120).
+  const t8 = setInterval(safe("max duration sweep", runMaxDurationSweep), 60000);
+  [t1, t2, t3, t4, t5, t6, t7, t8].forEach((t) => t.unref?.());
   setTimeout(safe("cycle reconciliation", reconcileFairUseCycles), 60000).unref?.();
   console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m)");
 }
 
 export default { startDialerFairUseWorker, runMeteringSweep };
+
+export async function runMaxDurationSweep({ now = new Date() } = {}) {
+  const maxMin = Math.max(5, Number(process.env.DIALER_MAX_CALL_MINUTES || 120));
+  const cutoff = new Date(now.getTime() - maxMin * 60000);
+  const rows = await Call.collection
+    .find({
+      direction: "outbound",
+      status: { $in: ["answered", "in-progress"] },
+      createdAt: { $lte: cutoff },
+    })
+    .limit(100)
+    .toArray();
+  let hung = 0;
+  for (const c of rows) {
+    try {
+      const { hangupFsCall } = await import("./freeswitch/fsTelephonyService.js");
+      await hangupFsCall(c, "ALLOTTED_TIMEOUT");
+      hung += 1;
+      console.warn("[FAIR USE] max call duration reached, hung up", { callId: String(c._id), maxMin });
+    } catch (err) {
+      console.warn("[FAIR USE] max duration hangup failed", err?.message || err);
+    }
+  }
+  return { checked: rows.length, hung };
+}
