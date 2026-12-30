@@ -6,8 +6,8 @@ const FAQS = [
     a: 'It is a real US telephone number hosted in OTODIAL instead of a SIM card. Every paid OTODIAL plan currently includes one free US virtual number you use for outbound calling and SMS directly in the browser, with activation that favors individuals and remote teams—not hidden multi-country inventories.',
   },
   {
-    q: 'How does fair-use billing work?',
-    a: 'Basic ($19.99/mo) includes 1,500 minutes and Super ($29.99/mo) 2,500 minutes of US/Canada calling each month, rounded up per connected call and reset after each monthly payment. Past the cap, calls continue at $0.015/min from your prepaid wallet; with an empty wallet, new outbound calls pause until you top up. Basic allows 150 outbound calls/day and Super 300/day.',
+    q: 'Is calling really unlimited?',
+    a: 'Yes. Both Basic ($19.99/mo) and Super ($29.99/mo) include unlimited calling to US and Canada numbers for one flat monthly price.',
   },
   {
     q: 'Does OTODIAL require a VPN?',
@@ -19,7 +19,7 @@ const FAQS = [
   },
   {
     q: 'Is OTODIAL a Google Voice alternative?',
-    a: 'Many teams adopt OTODIAL as a Google Voice alternative for outbound work: browser-based dialing, unlimited US/Canada calling under clear fair-use limits, and a US virtual number included with every plan.',
+    a: 'Many teams adopt OTODIAL as a Google Voice alternative for outbound work: browser-based dialing, unlimited US/Canada calling, and a US virtual number included with every plan.',
   },
   {
     q: 'Is OTODIAL a TextNow alternative?',
@@ -27,7 +27,7 @@ const FAQS = [
   },
   {
     q: 'Can I use OTODIAL for cold calling?',
-    a: 'Yes. OTODIAL is built as cold calling software: keypad-first flows, 150 (Basic) or 300 (Super) outbound calls per day, unlimited US/Canada minutes under fair use, and SMS follow-ups from the same number. Calls are paced at 1 per second per user.',
+    a: 'Yes. OTODIAL is built as cold calling software: keypad-first flows, unlimited US/Canada calling, and SMS follow-ups from the same number. Calls are paced at 1 per second per user.',
   },
   {
     q: 'Does every plan include a free US virtual number?',
@@ -133,7 +133,7 @@ function FaqSection() {
             Answers revenue teams skim before subscribing
           </h2>
           <p className="text-base md:text-lg text-gray-600 dark:text-gray-400 leading-relaxed max-w-2xl mx-auto">
-            Plain-language clarity on fair-use plans, free US virtual numbering, outbound calling allowances, comparisons
+            Plain-language clarity on our plans, free US virtual numbering, outbound calling allowances, comparisons
             versus Google Voice and TextNow alternatives, plus how OTODIAL behaves internationally without inventing fake
             country inventory.
           </p>

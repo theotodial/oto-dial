@@ -307,10 +307,7 @@ function Recents() {
   const isCallBusy = calling || isInCall;
   const [projectedAvailableCredits, setProjectedAvailableCredits] = useState(null);
   const { usage: dialerUsage } = useDialerUsage({ pollMs: 60000 });
-  const fairUseDialLabel =
-    dialerUsage?.fairUse && dialerUsage.voice
-      ? `${Number(dialerUsage.voice.used || 0).toLocaleString('en-US')} / ${Number(dialerUsage.voice.cap || 0).toLocaleString('en-US')} min`
-      : null;
+  const fairUseDialLabel = dialerUsage?.fairUse ? 'Unlimited calling' : null;
 
   // Mobile navigation state
   const [expandedRecentId, setExpandedRecentId] = useState(null); // mobile: row tapped to reveal actions

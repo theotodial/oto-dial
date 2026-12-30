@@ -66,7 +66,7 @@ const PRINCIPLES = [
   '1 telecom credit is not the same as 1 minute — credits flex with real telephony usage so outbound call billing stays affordable.',
   'Short or rejected attempts consume fewer resources; connected inbound and outbound calls consume credits as conversations progress.',
   'Designed for cold callers and outbound teams who place hundreds of US attempts per day without surprise carrier-style surcharges.',
-  'Smarter than fixed minute bundles, with fair-use billing that avoids expensive hidden telecom fee patterns common on rigid plans.',
+  'Smarter than fixed minute bundles, with simple unlimited plans that avoid expensive hidden telecom fee patterns common on rigid plans.',
 ];
 
 function TelecomCreditsSection() {
@@ -148,7 +148,7 @@ function TelecomCreditsSection() {
                 Illustrative day
               </div>
               <span className="text-[11px] uppercase tracking-wide font-semibold text-emerald-800 dark:text-emerald-50 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-500/20 ring-1 ring-emerald-600/25 dark:ring-emerald-300/35">
-                Fair-use snapshot
+                Today's snapshot
               </span>
             </div>
 

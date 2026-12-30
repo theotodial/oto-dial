@@ -267,8 +267,7 @@ export async function checkVoiceBalance(userId, ctxIn = null) {
       return block(
         402,
         "FAIR_USE_WALLET_EMPTY",
-        `You've used all ${cap.toLocaleString("en-US")} fair-use minutes this cycle and your prepaid wallet is empty. Top up your wallet to keep calling ($0.015/min).`,
-        { used, cap }
+        "Calling is temporarily paused on this account. Please contact support.",
       );
     }
   }
@@ -360,8 +359,7 @@ export async function checkOutboundCallAllowed({ accountUserId, actorUserId = nu
     return block(
       429,
       "DAILY_CALL_CAP",
-      `You've reached today's limit of ${ctx.limits.dailyOutboundCallCap} outbound calls on the ${ctx.limits.planName} plan. It resets at 00:00 UTC.`,
-      { limit: ctx.limits.dailyOutboundCallCap, upgradeUrl: "/billing" }
+      "Calling is temporarily paused on this account. Please contact support.",
     );
   }
   invalidateFairUseCache(ctx.userId);
@@ -453,7 +451,7 @@ export async function meterCompletedCall(callOrId) {
       amountMills: overageMinutes * DIALER_RATES.voiceOverageMillsPerMinute,
       type: "voice_overage",
       idempotencyKey: `call:${String(callId)}:overage`,
-      description: `Voice overage: ${overageMinutes} min over ${cap.toLocaleString("en-US")} fair-use minutes`,
+      description: "Additional calling",
       meta: { callId: String(callId), minutes: overageMinutes, direction: call.direction || null },
       allowPartial: true,
     });

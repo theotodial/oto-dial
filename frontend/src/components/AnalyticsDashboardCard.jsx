@@ -136,8 +136,7 @@ export default function AnalyticsDashboardCard() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               {fairUse ? (
               <p className="oto-muted text-sm">
-                Fair-use minutes left{' '}
-                <span className="oto-title font-semibold">{Number(dialerUsage.voice?.remaining || 0).toLocaleString('en-US')}</span>
+                <span className="oto-title font-semibold">Unlimited calling</span>
                 {' · '}
                 {Number(dialerUsage.sms?.included || 0) > 0 ? (
                   <>

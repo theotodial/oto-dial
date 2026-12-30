@@ -1,4 +1,5 @@
 import express from "express";
+import { resolveDialerPlanKey } from "../config/dialerPlans.js";
 import Subscription from "../models/Subscription.js";
 import Plan from "../models/Plan.js";
 import StripeInvoice from "../models/StripeInvoice.js";
@@ -19,6 +20,23 @@ const router = express.Router();
 /**
  * GET /api/subscription and GET /api/subscription/current
  */
+
+/** Basic/Super are marketed as unlimited: hide internal minute caps from the user's own subscription payload. */
+function hideDialerCaps(subscription) {
+  if (!subscription || !resolveDialerPlanKey(subscription)) return subscription;
+  const s = typeof subscription.toObject === "function" ? subscription.toObject() : { ...subscription };
+  if (s.limits) {
+    const lim = typeof s.limits.toObject === "function" ? s.limits.toObject() : { ...s.limits };
+    delete lim.minutesTotal;
+    delete lim.creditsTotal;
+    s.limits = lim;
+  }
+  delete s.monthlyMinutesLimit;
+  delete s.monthlyCreditsLimit;
+  delete s.dailyMinutesLimit;
+  return s;
+}
+
 const getSubscriptionHandler = async (req, res) => {
   try {
     const userId = req.userId;
@@ -53,7 +71,7 @@ const getSubscriptionHandler = async (req, res) => {
           periodStart: subscription.periodStart,
           isManuallyEnabled: Boolean(subscription.isManuallyEnabled),
         }
-      : subscription;
+      : hideDialerCaps(subscription);
 
     res.json({
       planName: subscription.planName || "Active Plan",
@@ -79,9 +97,9 @@ const getSubscriptionHandler = async (req, res) => {
       periodStart: subscription.periodStart,
       limits: unlimited
         ? { numbersTotal: Number(subscription.limits?.numbersTotal ?? 0) }
-        : subscription.limits,
-      totalMinutes: unlimited ? null : Number(subscription.limits?.minutesTotal ?? 0),
-      totalCredits: unlimited
+        : hideDialerCaps(subscription)?.limits ?? subscription.limits,
+      totalMinutes: unlimited || resolveDialerPlanKey(subscription) ? null : Number(subscription.limits?.minutesTotal ?? 0),
+      totalCredits: unlimited || resolveDialerPlanKey(subscription)
         ? null
         : Number(subscription.limits?.creditsTotal ?? subscription.limits?.minutesTotal ?? 0),
       totalSMS: unlimited ? null : Number(subscription.limits?.smsTotal ?? 0),

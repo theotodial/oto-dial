@@ -24,17 +24,14 @@ function Tile({ label, children, footer, className = '' }) {
 }
 
 /**
- * Fair-use usage for Basic/Super: Voice (fair use), Today's calls, SMS credits, Prepaid wallet.
+ * Usage for Basic/Super: Unlimited calling, Today's calls, SMS credits, Prepaid wallet.
  * Renders nothing for accounts that are not on Basic/Super.
  */
 export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
   const navigate = useNavigate();
   if (!usage?.fairUse) return null;
   const { voice, calls, sms, wallet, guard, planKey } = usage;
-  const voiceTone = voice.used >= voice.cap ? 'red' : voice.percent >= 80 ? 'amber' : 'green';
-  const callTone = calls.today >= calls.dailyCap ? 'red' : calls.today / Math.max(1, calls.dailyCap) >= 0.8 ? 'amber' : 'green';
-  const walletEmpty = Number(wallet?.balanceMills || 0) < 15;
-  const overCapNoFunds = voice.used >= voice.cap && walletEmpty;
+  const walletEmpty = Number(wallet?.balanceMills || 0) <= 0;
   const topUp = onTopUp || (() => navigate('/billing#wallet'));
 
   return (
@@ -44,36 +41,12 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
           Outbound calling is paused on this account for a compliance review. Please contact support.
         </div>
       )}
-      {overCapNoFunds && !guard?.paused && (
-        <div className="mb-3 flex flex-col gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-200">
-          <span>You've used all {fmt(voice.cap)} fair-use minutes this cycle and your wallet is empty. Top up to keep calling ($0.015/min).</span>
-          <button type="button" onClick={(e) => { e.stopPropagation(); topUp(); }} className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700">
-            Top up wallet
-          </button>
-        </div>
-      )}
-      {!overCapNoFunds && voice.percent >= 80 && (
-        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-          {voice.used >= voice.cap
-            ? `You're past your ${fmt(voice.cap)} fair-use minutes. Extra minutes are billed from your wallet at $0.015/min.`
-            : `You've used ${Math.round(voice.percent)}% of your ${fmt(voice.cap)} fair-use minutes this cycle.`}
-        </div>
-      )}
       <div className={`grid gap-3 ${compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4'}`}>
-        <Tile label="Voice (Fair Use)" footer="Unlimited US/Canada (fair use)">
-          <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-            {fmt(voice.used)} <span className="text-sm font-medium text-gray-500 dark:text-gray-400">/ {fmt(voice.cap)} min</span>
-          </p>
-          <Bar percent={voice.percent} tone={voiceTone} />
-          {voice.overageMinutes > 0 && (
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{fmt(voice.overageMinutes)} overage min billed at $0.015/min</p>
-          )}
+        <Tile label="Voice" footer="Unlimited US/Canada calling">
+          <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">Unlimited calling</p>
         </Tile>
-        <Tile label="Today's Calls" footer={`Resets 00:00 UTC · ${calls.active}/${calls.maxConcurrent} line${calls.maxConcurrent === 1 ? '' : 's'} in use`}>
-          <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">
-            {fmt(calls.today)} <span className="text-sm font-medium text-gray-500 dark:text-gray-400">/ {fmt(calls.dailyCap)}</span>
-          </p>
-          <Bar percent={(calls.today / Math.max(1, calls.dailyCap)) * 100} tone={callTone} />
+        <Tile label="Today's Calls" footer={`${calls.active}/${calls.maxConcurrent} line${calls.maxConcurrent === 1 ? '' : 's'} in use`}>
+          <p className="mt-1 text-xl font-semibold text-gray-900 dark:text-white">{fmt(calls.today)}</p>
         </Tile>
         <Tile label="SMS Credits" footer={sms.included > 0 ? 'Resets each billing cycle, then $0.02/segment from wallet' : 'Texts are billed from your wallet'}>
           {sms.included > 0 ? (
@@ -89,7 +62,7 @@ export default function DialerUsageCard({ usage, compact = false, onTopUp }) {
             </p>
           )}
         </Tile>
-        <Tile label="Prepaid Wallet" footer="For SMS, extra numbers & overages">
+        <Tile label="Prepaid Wallet" footer="For SMS & extra numbers">
           <div className="mt-1 flex items-center justify-between gap-2">
             <p className={`text-xl font-semibold ${walletEmpty ? 'text-rose-600 dark:text-rose-400' : 'text-gray-900 dark:text-white'}`}>{usd(wallet?.balanceUsd)}</p>
             {!usage?.viewer?.teamMember && (

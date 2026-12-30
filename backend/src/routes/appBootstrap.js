@@ -1,4 +1,5 @@
 import express from "express";
+import { resolveDialerPlanKey } from "../config/dialerPlans.js";
 import User from "../models/User.js";
 import Plan from "../models/Plan.js";
 import { getLatestSubscription } from "../services/subscriptionService.js";
@@ -106,12 +107,20 @@ router.get("/bootstrap", async (req, res) => {
         Number(rawLimits.minutesTotal ?? 0) > 0;
       const uiFlags = getSubscriptionUsageDisplayFlags(latestSub);
 
+      const dialerFairUsePlan = Boolean(resolveDialerPlanKey(latestSub));
+      const bootstrapLimits = (() => {
+        if (!dialerFairUsePlan || !latestSub.limits) return latestSub.limits ?? null;
+        const lim = typeof latestSub.limits.toObject === "function" ? latestSub.limits.toObject() : { ...latestSub.limits };
+        delete lim.minutesTotal;
+        delete lim.creditsTotal;
+        return lim;
+      })();
       subscription = {
         id: latestSub._id,
         status: latestSub.status,
         planName:
           latestSub.planName ?? latestSub.planType ?? latestSub.planKey ?? null,
-        limits: latestSub.limits ?? null,
+        limits: bootstrapLimits,
         hasSubscription: true,
         isActive: latestSub.status === "active",
         isManuallyEnabled,
@@ -154,8 +163,8 @@ router.get("/bootstrap", async (req, res) => {
           creditSnapshot?.totalCreditsUsed ?? latestSub.totalCreditsUsed ?? 0
         ),
         smsLimit: canonical.smsLimit,
-        minutesLimit: canonical.minutesLimit,
-        creditsLimit: Number(
+        minutesLimit: dialerFairUsePlan ? null : canonical.minutesLimit,
+        creditsLimit: dialerFairUsePlan ? null : Number(
           latestSub.monthlyCreditsLimit ??
             latestSub.limits?.creditsTotal ??
             latestSub.limits?.minutesTotal ??

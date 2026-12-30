@@ -1,14 +1,14 @@
-/** Homepage: how fair use, daily limits, SMS segments and the prepaid wallet work. */
+/** Homepage: unlimited calling, SMS segments and the prepaid wallet. */
 const ITEMS = [
-  ['Unlimited US/Canada, fair use', 'Basic includes 1,500 min/mo and Super 2,500 min/mo (+1,000 per extra seat). Minutes round up per connected call and reset after each monthly payment.'],
-  ['Past the cap? Keep calling.', 'Extra minutes are $0.015/min from your prepaid wallet. We notify you at 80% and 100%. With an empty wallet, new outbound calls pause until you top up.'],
-  ['Daily limits & pacing', 'Basic: 150 outbound calls/day, 1 active call. Super: 300/day, 2 active calls. 1 call per second per user. Limits reset at 00:00 UTC.'],
+  ['Unlimited US/Canada calling', 'Both Basic and Super include unlimited calling to US and Canada numbers.'],
+  ['Simple monthly pricing', 'One flat monthly price per plan. No credits to count and no per-minute charges for your calls.'],
+  ['Users & lines', 'Basic: 1 user, 1 active call. Super: 2 users, 2 active calls. Add more on Super with the Extra Team User + Concurrent Line ($12/mo).'],
   ['SMS by segment', '160 characters per segment (70 with emoji/Unicode). Super includes 250 segments each cycle; after that, and on Basic, texts are $0.02/segment from the wallet.'],
 ];
 
 export default function FairUseSection() {
   return (
-    <section id="fair-use" className="scroll-mt-24 border-y border-indigo-100 bg-indigo-50/60 px-4 py-20 md:py-24 dark:border-slate-800 dark:bg-slate-950/40">
+    <section id="how-billing-works" className="scroll-mt-24 border-y border-indigo-100 bg-indigo-50/60 px-4 py-20 md:py-24 dark:border-slate-800 dark:bg-slate-950/40">
       <div className="mx-auto max-w-6xl">
         <div className="mx-auto mb-10 max-w-2xl text-center">
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-indigo-600 dark:text-indigo-400">How billing works</p>

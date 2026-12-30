@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import API from '../api';
 
-const SEAT_COPY = 'Extra Team User + Concurrent Line: $12/mo (+1 user, +1 active call, +1,000 fair-use mins/mo, +150 calls/day)';
+const SEAT_COPY = 'Extra Team User + Concurrent Line: $12/mo (+1 user, +1 concurrent line)';
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
 const dateFmt = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
@@ -149,7 +149,7 @@ export default function Team() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Team</p>
             <h1 className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">Users & seats</h1>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Teammates log in with their own email and share your numbers, wallet and fair-use limits.</p>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Teammates log in with their own email and share your numbers and wallet.</p>
           </div>
           <div className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-gray-200 dark:bg-slate-800 dark:text-white dark:ring-slate-700" data-testid="seats-used">
             {seatsUsed} / {maxUsers} seats used
@@ -169,7 +169,7 @@ export default function Team() {
           <Card className="text-center">
             <p className="text-base font-semibold text-gray-900 dark:text-white">1 user max — upgrade to Super to add team seats</p>
             <p className="mx-auto mt-2 max-w-lg text-sm text-gray-600 dark:text-gray-400">
-              Super includes 2 users and 2 concurrent calls, 2,500 fair-use minutes and 250 SMS segments a month. Add more users any time with an Extra Team User + Concurrent Line ($12/mo).
+              Super includes 2 users, 2 concurrent calls, unlimited calling and 250 SMS segments a month. Add more users any time with an Extra Team User + Concurrent Line ($12/mo).
             </p>
             <button type="button" onClick={() => navigate('/billing#plans')} className="mt-4 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
               {team?.planKey === 'basic' ? 'Upgrade to Super ($29.99/mo)' : 'Choose a plan'}
@@ -189,11 +189,9 @@ export default function Team() {
                   <div className={`h-full rounded-full ${seatsUsed >= maxUsers ? 'bg-amber-500' : 'bg-indigo-600'}`} style={{ width: `${seatPct}%` }} />
                 </div>
                 {team?.limits ? (
-                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
                     <div><dt className="text-gray-500 dark:text-gray-400">Users</dt><dd className="font-semibold text-gray-900 dark:text-white">{fmt(team.limits.maxUsers)}</dd></div>
                     <div><dt className="text-gray-500 dark:text-gray-400">Active calls</dt><dd className="font-semibold text-gray-900 dark:text-white">{fmt(team.limits.maxConcurrentCalls)}</dd></div>
-                    <div><dt className="text-gray-500 dark:text-gray-400">Fair-use mins/mo</dt><dd className="font-semibold text-gray-900 dark:text-white">{fmt(team.limits.monthlyFairUseMinutes)}</dd></div>
-                    <div><dt className="text-gray-500 dark:text-gray-400">Calls/day</dt><dd className="font-semibold text-gray-900 dark:text-white">{fmt(team.limits.dailyOutboundCallCap)}</dd></div>
                   </dl>
                 ) : null}
               </div>
@@ -324,7 +322,7 @@ export default function Team() {
         busy={busy === 'confirm'}
         onCancel={() => setConfirm(null)}
         onConfirm={runConfirm}
-        body={<p>You'll lose 1 user, 1 active call, 1,000 fair-use mins/mo and 150 calls/day right away. Unused time is credited on your next invoice.</p>}
+        body={<p>You'll lose 1 user and 1 concurrent line right away. Unused time is credited on your next invoice.</p>}
       />
       <ConfirmDialog
         open={confirm?.kind === 'member'}

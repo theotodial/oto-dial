@@ -155,7 +155,9 @@ test("Basic: 1 concurrent call, 1 CPS, 150 calls/day", { skip }, async () => {
   S.fu.invalidateFairUseCache(userId);
   const daily = await S.fu.checkOutboundCallAllowed({ accountUserId: userId, actorUserId: userId });
   assert.equal(daily.code, "DAILY_CALL_CAP");
-  assert.match(daily.error, /150 outbound calls.*00:00 UTC/);
+  assert.match(daily.error, /temporarily paused on this account/);
+  assert.doesNotMatch(daily.error, /150|limit/);
+  assert.equal(daily.limit, undefined);
 });
 
 test("concurrency race: post-create slot check keeps only the oldest N active calls; daily reservation released", { skip }, async () => {

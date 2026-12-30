@@ -2,7 +2,7 @@ const AUDIENCES = [
   {
     title: 'Cold Callers',
     description:
-      'Run high-volume outbound dials from your browser. Unlimited US/Canada calling (fair use) and fast call setup keep you in flow all day.',
+      'Run high-volume outbound dials from your browser. Unlimited US/Canada calling and fast call setup keep you in flow all day.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 3L4 14h7l-1 7 9-11h-7l1-7z" />

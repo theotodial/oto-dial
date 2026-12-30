@@ -72,7 +72,7 @@ const REASONS = [
   {
     title: 'Affordable Calling',
     description:
-      'Two simple plans with unlimited US/Canada calling under clear fair-use limits, and a prepaid wallet only for extras. No credits to count, no surprise bills.',
+      'Two simple plans with unlimited US/Canada calling, and a prepaid wallet only for extras. No credits to count, no surprise bills.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v8m-4-4h8M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />

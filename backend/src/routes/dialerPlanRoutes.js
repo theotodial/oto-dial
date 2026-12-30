@@ -13,6 +13,40 @@ import { getStripe } from "../../config/stripe.js";
 
 const router = express.Router();
 
+/**
+ * Remove internal cap values (monthly fair-use minutes, daily call cap, overage details) from
+ * responses sent to normal users. Enforcement is unchanged; admin views keep the numbers.
+ */
+function stripTeamCaps(team) {
+  if (!team || typeof team !== "object") return team;
+  const t = { ...team };
+  if (t.limits) {
+    const { monthlyFairUseMinutes, dailyOutboundCallCap, ...rest } = t.limits;
+    t.limits = rest;
+  }
+  if (t.seatBenefits) {
+    const { minutes, dailyCalls, ...rest } = t.seatBenefits;
+    t.seatBenefits = rest;
+  }
+  return t;
+}
+function stripUsageCaps(snapshot) {
+  if (!snapshot || !snapshot.fairUse) return snapshot;
+  const s = { ...snapshot };
+  if (s.limits) {
+    const { monthlyFairUseMinutes, dailyOutboundCallCap, rates, ...rest } = s.limits;
+    s.limits = rates ? { ...rest, rates: (({ voiceOverageUsdPerMinute, ...rr }) => rr)(rates) } : rest;
+  }
+  if (s.voice) {
+    s.voice = { used: s.voice.used, label: "Unlimited calling" };
+  }
+  if (s.calls) {
+    const { dailyCap, ...rest } = s.calls;
+    s.calls = rest;
+  }
+  return s;
+}
+
 function frontendUrl(req) {
   const env = String(process.env.FRONTEND_URL || "").trim();
   if (env) return env;
@@ -56,7 +90,7 @@ router.get("/usage", async (req, res) => {
         numbers = null;
       }
     }
-    res.json({ success: true, ...snapshot, team, numbers, viewer: { teamMember: Boolean(req.teamMember), actorUserId: String(req.actorUserId || req.userId) } });
+    res.json({ success: true, ...stripUsageCaps(snapshot), team: stripTeamCaps(team), numbers, viewer: { teamMember: Boolean(req.teamMember), actorUserId: String(req.actorUserId || req.userId) } });
   } catch (err) {
     console.error("[dialer-plan] usage failed", err?.message || err);
     res.status(500).json({ success: false, error: "Failed to load usage" });
@@ -138,7 +172,7 @@ router.get("/team", async (req, res) => {
     const summary = await getTeamSummary(req.userId);
     res.json({
       success: true,
-      team: summary,
+      team: stripTeamCaps(summary),
       viewer: { role: req.teamMember ? "member" : "owner", userId: String(req.actorUserId || req.userId) },
     });
   } catch (err) {
@@ -187,7 +221,7 @@ router.post("/team/seats", requireAccountOwner, async (req, res) => {
     const { changeExtraSeats, getTeamSummary } = await import("../services/dialerTeamService.js");
     const out = await changeExtraSeats({ ownerId: req.userId, seats: req.body?.seats, confirm: req.body?.confirm, stripe: getStripe() });
     const team = await getTeamSummary(req.userId);
-    res.json({ success: true, ...out, team });
+    res.json({ success: true, ...out, team: stripTeamCaps(team) });
   } catch (err) {
     teamError(res, err, "Could not change seats.");
   }

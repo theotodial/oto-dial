@@ -89,9 +89,9 @@ const FEATURES = [
     ),
   },
   {
-    title: 'Transparent Fair Use',
+    title: 'Unlimited Calling',
     description:
-      'See minutes used, today\'s calls, SMS segments and wallet balance at a glance. Clear caps, 80%/100% alerts, and no surprise charges.',
+      'Unlimited US/Canada calling on both plans. See today\'s calls, SMS segments and wallet balance at a glance, with no surprise charges.',
     icon: (
       <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v8m-4-4h8M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />

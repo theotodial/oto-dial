@@ -22,23 +22,21 @@ const PLAN_COPY = {
     features: [
       '1 user · 1 active call at a time',
       '1 US local number included',
-      'Unlimited US/Canada calling — fair use 1,500 min/mo',
-      '150 outbound calls/day · 1 call per second',
+      'Unlimited US/Canada calling',
+      '1 call per second',
       'SMS from your wallet at $0.02/segment',
-      'Over the fair-use cap: $0.015/min from your wallet',
     ],
   },
   super: {
     name: 'Super',
     price: 29.99,
-    tagline: 'For two callers sharing numbers, wallet and caps.',
+    tagline: 'For two callers sharing numbers and wallet.',
     features: [
       '2 users · 2 active calls at a time',
       '1 US local number included',
-      'Unlimited US/Canada calling — fair use 2,500 min/mo',
-      '300 outbound calls/day · 1 call per second per user',
+      'Unlimited US/Canada calling',
+      '1 call per second per user',
       '250 SMS segments/mo included, then $0.02/segment',
-      'Over the fair-use cap: $0.015/min from your wallet',
       'Add team seats: $12/mo each',
     ],
   },
@@ -286,7 +284,7 @@ export default function Billing() {
           </button>
           <div>
             <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl dark:text-white">Billing</h1>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Two simple plans. Transparent fair use. No hidden fees.</p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Two simple plans. Unlimited calling. No hidden fees.</p>
           </div>
         </header>
 
@@ -402,7 +400,7 @@ export default function Billing() {
                 <p className="text-sm font-semibold text-gray-900 dark:text-white">$12<span className="font-normal text-gray-500">/mo</span></p>
               </div>
               <p className="mt-2 flex-1 text-sm text-gray-600 dark:text-gray-400">
-                Extra Team User + Concurrent Line: $12/mo (+1 user, +1 active call, +1,000 fair-use mins/mo, +150 calls/day). Super only, billed with your Super subscription.
+                Extra Team User + Concurrent Line: $12/mo (+1 user, +1 concurrent line). Super only, billed with your Super subscription.
               </p>
               {currentKey === 'super' ? (
                 <button
@@ -424,7 +422,7 @@ export default function Billing() {
 
         <Section id="wallet" kicker="Prepaid wallet" title={wallet ? `Balance ${usd(wallet.balanceUsd)}` : 'Prepaid wallet'}>
           <p className="-mt-2 mb-4 text-sm text-gray-600 dark:text-gray-400">
-            Your wallet pays for SMS beyond any included segments ($0.02/segment), extra numbers ($3.99/mo) and minutes beyond your fair-use cap ($0.015/min). It is never charged automatically from your card.
+            Your wallet pays for SMS beyond any included segments ($0.02/segment), and extra numbers ($3.99/mo). It is never charged automatically from your card.
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {TOPUPS.map((amt) => (
@@ -461,12 +459,10 @@ export default function Billing() {
           )}
         </Section>
 
-        <Section kicker="Fair use" title="Transparent terms">
+        <Section kicker="Plan details" title="Good to know">
           <dl className="grid gap-4 text-sm sm:grid-cols-2">
             {[
-              ['What does “unlimited (fair use)” mean?', 'Calls to US and Canada numbers are included up to 1,500 min/mo on Basic and 2,500 min/mo on Super (+1,000 per extra seat). Minutes are rounded up per connected call and reset after each successful monthly payment.'],
-              ['What happens at the cap?', 'You can keep calling: extra minutes are billed from your prepaid wallet at $0.015/min. If your wallet is empty, new outbound calls pause until you top up. We email you at 80% and 100%.'],
-              ['Daily call limits', 'Basic: 150 outbound calls/day. Super: 300/day (+150 per extra seat). Limits reset at 00:00 UTC. Dialing is limited to 1 call per second per user.'],
+              ['Calling', 'Unlimited calling to US and Canada numbers on both Basic and Super. Dialing is paced at 1 call per second per user.'],
               ['SMS', 'Billed per segment as reported by the carrier: 160 characters (GSM-7) or 70 with emoji/Unicode; longer messages split into 153/67-character segments. Super includes 250 segments each cycle.'],
               ['Short-call protection', 'If more than 15% of an account’s connected outbound calls in 7 days last 6 seconds or less (min. 50 calls), we review the account and may pause outbound calling to protect our numbers.'],
               ['Concurrent calls', 'Basic: 1 active call. Super: 2 active calls (+1 per extra seat), shared by the account’s users.'],

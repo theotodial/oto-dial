@@ -40,7 +40,7 @@ export function buildNotice(kind, { used = 0, cap = 0, planName = "", ratio = nu
       return {
         subject: "OTO DIAL: your prepaid wallet is empty",
         title: "Your prepaid wallet is empty",
-        text: "Your prepaid wallet has run out. New outbound calls beyond your fair-use minutes and texts billed from the wallet are paused until you top up.",
+        text: "Your prepaid wallet has run out. Texts and extras billed from the wallet are paused until you top up.",
         cta: { label: "Top up wallet", href: `${SITE()}/billing#wallet` },
       };
     case "sdc_flag":
@@ -63,6 +63,8 @@ export function buildNotice(kind, { used = 0, cap = 0, planName = "", ratio = nu
 }
 
 export async function sendFairUseNotice(userId, opts = {}) {
+  // Usage-threshold notices would reveal the internal monthly cap, so they are not sent to users.
+  if (opts.kind === "voice_80" || opts.kind === "voice_100") return { ok: true, skipped: true };
   const notice = buildNotice(opts.kind, opts);
   if (!notice) return { ok: false };
   try {

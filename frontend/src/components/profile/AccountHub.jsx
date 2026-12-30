@@ -106,7 +106,7 @@ export default function AccountHub({ profilePicture }) {
   const remaining = fairUseVoice ? Number(fairUseVoice.used || 0) : Number(usage?.creditsRemaining ?? usage?.telecomCredits ?? 0) || 0;
   const total = fairUseVoice ? Number(fairUseVoice.cap || 0) : Number(usage?.creditsLimit ?? subscription?.limits?.creditsTotal ?? 0) || 0;
   const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 0;
-  const meterLabel = fairUseVoice ? 'Voice (fair use) min' : 'Credits';
+  const meterLabel = fairUseVoice ? 'Voice' : 'Credits';
   const active = Boolean(subscription?.isActive ?? subscription?.active);
 
   return (
@@ -146,6 +146,13 @@ export default function AccountHub({ profilePicture }) {
             {active ? 'Active' : 'Inactive'}
           </span>
         </div>
+        {fairUseVoice ? (
+        <div className="mt-3 flex items-baseline justify-between">
+          <p className="text-sm text-oto-soft dark:text-oto-night-soft">Voice</p>
+          <p className="text-sm font-semibold text-oto-ink dark:text-oto-night-ink">Unlimited calling</p>
+        </div>
+        ) : (
+        <>
         <div className="mt-3 flex items-baseline justify-between">
           <p className="text-sm text-oto-soft dark:text-oto-night-soft">{meterLabel}</p>
           <p className="text-sm font-semibold text-oto-ink dark:text-oto-night-ink">
@@ -153,9 +160,11 @@ export default function AccountHub({ profilePicture }) {
             {total > 0 ? <span className="text-oto-muted dark:text-oto-night-muted font-normal"> / {total.toLocaleString()}</span> : null}
           </p>
         </div>
-        <div className="mt-1.5 h-2 rounded-full bg-oto-card-alt dark:bg-oto-night-card-alt overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={fairUseVoice ? 'Fair-use minutes used' : 'Credits remaining'}>
+        <div className="mt-1.5 h-2 rounded-full bg-oto-card-alt dark:bg-oto-night-card-alt overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={fairUseVoice ? 'Unlimited calling' : 'Credits remaining'}>
           <div className="h-full rounded-full bg-oto-brand dark:bg-oto-night-brand transition-all" style={{ width: `${pct}%` }} />
         </div>
+        </>
+        )}
         <div className="mt-3 flex gap-2">
           <button type="button" onClick={() => navigate('/billing')} className="flex-1 h-10 rounded-xl bg-oto-brand hover:bg-indigo-700 text-white text-sm font-semibold transition-colors">
             {active ? 'Manage plan' : 'Choose a plan'}

@@ -33,7 +33,7 @@ function NewFooter() {
               <li>· <PrefetchLink to="/free-us-virtual-number" className="hover:text-gray-300 transition-colors">Free US Virtual Number Plan</PrefetchLink></li>
               <li>· <PrefetchLink to="/" className="hover:text-gray-300 transition-colors">Browser-based softphone &amp; cloud dialer</PrefetchLink></li>
               <li>· <PrefetchLink to="/" className="hover:text-gray-300 transition-colors">Outbound calling &amp; online SMS platform</PrefetchLink></li>
-              <li>· <PrefetchLink to="/billing" className="hover:text-gray-300 transition-colors">Pricing &amp; fair use</PrefetchLink></li>
+              <li>· <PrefetchLink to="/billing" className="hover:text-gray-300 transition-colors">Pricing</PrefetchLink></li>
             </ul>
             <div className="flex space-x-3">
               <a

@@ -203,7 +203,8 @@ export async function listWalletLedger(userId, { limit = 50 } = {}) {
     amountUsd: millsToUsd(r.amountMills),
     shortfallUsd: millsToUsd(r.shortfallMills || 0),
     balanceAfterUsd: r.balanceAfterMills == null ? null : millsToUsd(r.balanceAfterMills),
-    description: r.description || "",
+    // Older voice-overage rows named the internal monthly cap; show a neutral label instead.
+    description: r.type === "voice_overage" ? "Additional calling" : r.description || "",
     createdAt: r.createdAt,
   }));
 }

@@ -6,7 +6,7 @@ const PANELS = [
   {
     title: 'Google Voice alternative for outbound teams',
     body:
-      'OTODIAL is a VoIP dialer and cloud calling platform with a virtual US number, outbound calling software workflows, fair-use unlimited US/Canada calling, and a sales dialer experience that survives real cold calling volumes.',
+      'OTODIAL is a VoIP dialer and cloud calling platform with a virtual US number, outbound calling software workflows, unlimited US/Canada calling, and a sales dialer experience that survives real cold calling volumes.',
     href: '/signup',
     cta: 'Try OTODIAL',
     isHash: false,

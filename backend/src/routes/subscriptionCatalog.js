@@ -35,7 +35,6 @@ router.get("/plans", async (req, res) => {
       success: true,
       extras: {
         extraNumberUsdPerMonth: millsToUsd(DIALER_RATES.extraNumberMillsPerMonth),
-        voiceOverageUsdPerMinute: millsToUsd(DIALER_RATES.voiceOverageMillsPerMinute),
         smsUsdPerSegment: millsToUsd(DIALER_RATES.smsMillsPerSegment),
         walletTopupsUsd: WALLET_TOPUP_AMOUNTS_USD,
         extraSeat: {
@@ -43,13 +42,24 @@ router.get("/plans", async (req, res) => {
           usdPerMonth: DIALER_EXTRA_SEAT.priceUsd,
           users: DIALER_EXTRA_SEAT.usersPerSeat,
           concurrentCalls: DIALER_EXTRA_SEAT.concurrentPerSeat,
-          minutes: DIALER_EXTRA_SEAT.minutesPerSeat,
-          dailyCalls: DIALER_EXTRA_SEAT.dailyCallsPerSeat,
           plans: ["super"],
           available: Boolean(getExtraSeatPriceId()),
         },
       },
-      plans: dialerPlans.map((plan) => ({
+      plans: dialerPlans.map((plan) => {
+        const key = resolveDialerPlanKey(plan);
+        const eff = computeEffectiveLimits(key, 0);
+        // Basic/Super are marketed as unlimited: internal minute/daily caps are not exposed to users.
+        const stripLimits = (lim) => {
+          if (!key || !lim) return lim;
+          const { minutesTotal, creditsTotal, ...rest } = lim.toObject ? lim.toObject() : lim;
+          return rest;
+        };
+        const publicEff = eff ? (({ monthlyFairUseMinutes, dailyOutboundCallCap, rates, ...rest }) => ({
+          ...rest,
+          ...(rates ? { rates: (({ voiceOverageUsdPerMinute, ...rr }) => rr)(rates) } : {}),
+        }))(eff) : eff;
+        return {
         _id: plan._id,
         name: plan.name,
         planName: plan.planName || null,
@@ -57,8 +67,8 @@ router.get("/plans", async (req, res) => {
         displayUnlimited: Boolean(plan.displayUnlimited),
         price: plan.price,
         currency: plan.currency,
-        limits: plan.limits,
-        creditsIncluded: Number(
+        limits: stripLimits(plan.limits),
+        creditsIncluded: key ? null : Number(
           plan.limits?.creditsTotal ?? plan.monthlyCreditsLimit ?? plan.limits?.minutesTotal ?? 0
         ),
         stripeProductId: plan.stripeProductId,
@@ -66,9 +76,10 @@ router.get("/plans", async (req, res) => {
         smsCampaignPlan: Boolean(plan.smsCampaignPlan),
         comingSoon: isComingSoonPlan(plan),
         temporarilyUnavailable: isTemporarilyUnavailablePlan(plan),
-        planKey: resolveDialerPlanKey(plan),
-        fairUse: computeEffectiveLimits(resolveDialerPlanKey(plan), 0),
-      })),
+        planKey: key,
+        fairUse: publicEff,
+      };
+      }),
     });
   } catch (err) {
     console.error("Fetch plans error:", err);
