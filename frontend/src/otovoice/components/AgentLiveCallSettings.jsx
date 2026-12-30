@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Plus, Trash2, Rocket, History, RotateCcw, Loader2, PhoneForwarded, Gauge, Voicemail, ListChecks, Upload, Play } from "lucide-react";
+import { Plus, Trash2, Rocket, History, RotateCcw, Loader2, PhoneForwarded, Gauge, Voicemail, ListChecks, Upload, Play, Users } from "lucide-react";
 import { Field, errMsg } from "./ui";
 import ComplianceSettings from "./ComplianceSettings";
 import { listAgentVersions, publishAgent, restoreAgentVersion, uploadVoicemailAudio, previewVoicemail } from "../api";
@@ -215,7 +215,58 @@ export function VoicemailDropSettings({ form, handleChange, agentId }) {
   );
 }
 
-export default function AgentLiveCallSettings({ form, handleChange, agentId }) {
+/** Agent-to-agent handoff: other agents on this account that can take over a live call, keeping the conversation. */
+export function HandoffSettings({ form, handleChange, agentId, agents = [] }) {
+  const targets = Array.isArray(form.handoffTargets) ? form.handoffTargets : [];
+  const others = agents.filter((a) => String(a?._id || a?.id || "") && String(a?._id || a?.id) !== String(agentId || ""));
+  const byId = new Map(targets.map((t) => [String(t.agentId), t]));
+  const toggle = (a, on) => {
+    const id = String(a._id || a.id);
+    if (on) handleChange("handoffTargets", [...targets.filter((t) => String(t.agentId) !== id), { agentId: id, name: String(a.name || "").slice(0, 40), description: "" }].slice(0, 5));
+    else handleChange("handoffTargets", targets.filter((t) => String(t.agentId) !== id));
+  };
+  const patch = (id, p) => handleChange("handoffTargets", targets.map((t) => (String(t.agentId) === id ? { ...t, ...p } : t)));
+  return (
+    <div className="ov-card-alt flex flex-col gap-3" style={{ padding: 12 }}>
+      <div className="flex items-center gap-2" style={{ fontWeight: 700 }}><Users size={16} /> Hand off to another AI agent</div>
+      <p className="ov-text-muted" style={{ margin: 0, fontSize: 12.5 }}>
+        Let this agent bring in a specialist agent mid-call (for example receptionist to billing). The caller stays on the same line, the
+        specialist hears the whole conversation and continues in its own voice, prompt and tools. Phone calls use the specialist's published
+        version; the Test Lab uses its draft. Up to 5 specialists, 3 handoffs per call.
+      </p>
+      {!others.length ? (
+        <p className="ov-text-muted" style={{ margin: 0, fontSize: 12.5 }}>Create another agent first; it will show up here.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {others.map((a) => {
+            const id = String(a._id || a.id);
+            const t = byId.get(id);
+            return (
+              <div key={id} className="flex flex-col gap-2" style={{ borderTop: "1px solid var(--ov-border)", paddingTop: 8 }}>
+                <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+                  <input type="checkbox" checked={Boolean(t)} disabled={!t && targets.length >= 5} onChange={(e) => toggle(a, e.target.checked)} />
+                  <b>{a.name}</b>{a.publishedVersion ? <span className="ov-text-muted"> · v{a.publishedVersion} live</span> : <span className="ov-text-muted"> · not published (phone calls need a published version)</span>}
+                </label>
+                {t && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3" style={{ paddingLeft: 22 }}>
+                    <Field label="Name the agent uses" help="What this agent calls the specialist, e.g. Billing.">
+                      <input className="ov-input" maxLength={40} value={t.name || ""} onChange={(e) => patch(id, { name: e.target.value })} placeholder="Billing" />
+                    </Field>
+                    <Field label="When to hand off" help="Plain words, e.g. invoices, refunds, payment plans.">
+                      <input className="ov-input" maxLength={200} value={t.description || ""} onChange={(e) => patch(id, { description: e.target.value })} placeholder="invoices, refunds, payment plans" />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AgentLiveCallSettings({ form, handleChange, agentId, agents = [] }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -232,6 +283,7 @@ export default function AgentLiveCallSettings({ form, handleChange, agentId }) {
         <span><b>Remember callers across calls</b><br /><span className="ov-text-muted">After each phone call the agent saves a short note per phone number (outcome, key facts, objections, next step) and uses it on the next call, so callers never repeat themselves. Saved callers are greeted by name.</span></span>
       </label>
       <TransferSettings form={form} handleChange={handleChange} />
+      <HandoffSettings form={form} handleChange={handleChange} agentId={agentId} agents={agents} />
       <VoicemailDropSettings form={form} handleChange={handleChange} agentId={agentId} />
       <ComplianceSettings form={form} handleChange={handleChange} />
       <AnalysisFieldsEditor value={form.analysisFields} onChange={(v) => handleChange("analysisFields", v)} />

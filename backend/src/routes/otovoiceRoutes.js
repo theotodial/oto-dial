@@ -49,6 +49,7 @@ import { numberTrust } from '../services/otovoice/numbers/provisioning.js';
 import otovoiceCustomToolsRoutes from './otovoiceCustomToolsRoutes.js';
 import otovoiceNumbersRoutes from './otovoiceNumbersRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
+import { normalizeHandoffTargets, ownedHandoffTargets } from '../services/otovoice/handoff/handoff.js';
 const stateSecret = () => {
   const s = process.env.JWT_SECRET;
   if (!s) throw Object.assign(new Error('Server auth secret is not configured'), { status: 503 });
@@ -225,6 +226,7 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     data.transferTimeoutSecs = Math.round(v);
   }
   if (body.analysisFields !== undefined) data.analysisFields = sanitizeAnalysisFields(body.analysisFields);
+  if (body.handoffTargets !== undefined) data.handoffTargets = normalizeHandoffTargets(body.handoffTargets);
 
   if (data.silenceThresholdMs !== undefined) {
     const v = Number(data.silenceThresholdMs);
@@ -334,6 +336,7 @@ router.post('/agents', asyncHandler(async (req, res) => {
   const result = normalizeAgentInput(req.body);
   if (result.error) return res.status(400).json({ error: result.error });
   if (!(await agentUrlsSafe(result.data))) return res.status(400).json({ error: 'Webhook URL must be a public http(s) address' });
+  if (result.data.handoffTargets) result.data.handoffTargets = await ownedHandoffTargets(result.data.handoffTargets, { userId: req.userId, AgentModel: OtoVoiceAgent });
   const agent = await OtoVoiceAgent.create({ ...result.data, voice: result.data.voice || 'aura-2-thalia-en', userId: req.userId });
   res.status(201).json(serializeAgent(agent));
 }));
@@ -342,6 +345,9 @@ router.put('/agents/:id', asyncHandler(async (req, res) => {
   const result = normalizeAgentInput(req.body, { isUpdate: true });
   if (result.error) return res.status(400).json({ error: result.error });
   if (!(await agentUrlsSafe(result.data))) return res.status(400).json({ error: 'Webhook URL must be a public http(s) address' });
+  if (result.data.handoffTargets) {
+    result.data.handoffTargets = await ownedHandoffTargets(result.data.handoffTargets.filter((t) => t.agentId !== String(req.params.id)), { userId: req.userId, AgentModel: OtoVoiceAgent });
+  }
   const agent = await OtoVoiceAgent.findOneAndUpdate(
     { _id: req.params.id, userId: req.userId },
     { $set: result.data },

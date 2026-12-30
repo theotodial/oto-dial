@@ -178,6 +178,7 @@ export default function TestLabPage() {
 
   const socketRef = useRef(null);
   const engineRef = useRef(null);
+  const speakerRef = useRef(""); // agent name after an agent-to-agent handoff
   const engineStatusRef = useRef(null);
   useEffect(() => {
     getEngineStatus().then((s) => {
@@ -551,6 +552,7 @@ export default function TestLabPage() {
             setCallId(null);
             setDirection("inbound");
             setTranscript([]);
+            speakerRef.current = "";
             setTelemetry({ sttMs: 0, llmMs: 0, llmTtftMs: 0, ttsMs: 0, ragOrToolMs: 0, totalMs: 0, micStopToAudioStartMs: 0, toolEvents: [] });
             if (timerRef.current) clearInterval(timerRef.current);
             timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
@@ -568,7 +570,7 @@ export default function TestLabPage() {
               const last = prev[prev.length - 1];
               if (last?.role === "agent" && !last.closed) return [...prev.slice(0, -1), { ...last, text: `${last.text} ${evt.text}` }];
               const closedPrev = last?.role === "user" ? [...prev.slice(0, -1), { ...last, closed: true }] : prev;
-              return [...closedPrev, { role: "agent", text: evt.text }];
+              return [...closedPrev, { role: "agent", text: evt.text, ...(speakerRef.current ? { who: speakerRef.current } : {}) }];
             });
           } else if (evt.type === "bot_started") {
             setSpeaking(true);
@@ -607,6 +609,9 @@ export default function TestLabPage() {
               }
               return next;
             });
+          } else if (evt.type === "handoff") {
+            speakerRef.current = evt.agent || "";
+            setTranscript((prev) => [...prev.map((t) => ({ ...t, closed: true })), { role: "system", text: `${evt.agent || "Specialist"} joined the call (handoff)`, closed: true }]);
           } else if (evt.type === "tts_fallback") {
             setVoiceError(evt.provider === "deepgram" ? "Cartesia voice hiccup: this call switched to Aura-2 automatically." : "");
           } else if (evt.type === "timing") {
@@ -1013,8 +1018,9 @@ export default function TestLabPage() {
                     </div>
                   ) : (
                     transcript.map((t, i) => (
+                      t.role === "system" ? <div key={i} className="ov-text-muted" style={{ textAlign: "center", fontSize: 12, fontWeight: 600 }}>{t.text}</div> :
                       <div key={i} className={`flex flex-col ${t.role === "user" ? "items-end" : "items-start"}`}>
-                        <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 600, margin: "0 6px 4px" }}>{t.role === "user" ? "Caller" : selectedAgent?.name || "Agent"}</span>
+                        <span className="ov-text-muted" style={{ fontSize: 11, fontWeight: 600, margin: "0 6px 4px" }}>{t.role === "user" ? "Caller" : t.who || selectedAgent?.name || "Agent"}</span>
                         <div className={`ov-chat-bubble ${t.role === "user" ? "user" : "agent"}`}>{t.text}</div>
                         <TimingBar timing={t.timing || legacyTiming(t.latency)} />
                         {t.bargeIn && (

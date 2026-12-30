@@ -23,6 +23,8 @@ const OtoVoiceCallSchema = new Schema(
     voicemail: { type: Schema.Types.Mixed, default: null },
     // Transfers: { mode (cold | warm), to, status (dialing | briefing | bridged | no_answer | failed), reason, summary, at, bridgedAt }
     transfer: { type: Schema.Types.Mixed, default: null },
+    // Agent-to-agent handoffs on this call: [{ fromAgentId, fromName, toAgentId, toName, label, summary, at }]
+    handoffs: { type: [Schema.Types.Mixed], default: undefined },
     // { disclosureRequired, disclosureGiven, recordingNotice, identityVerificationRequired, piiRedacted, retentionDays }
     compliance: { type: Schema.Types.Mixed, default: null },
     retentionPurgedAt: { type: Date },

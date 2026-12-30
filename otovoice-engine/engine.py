@@ -34,6 +34,7 @@ logger.remove()
 logger.add(lambda msg: _sys.stderr.write(str(msg)), level=os.getenv("OTOVOICE_ENGINE_LOG_LEVEL", "INFO"), colorize=False)
 
 from pipecat.frames.frames import (
+    ManuallySwitchServiceFrame,
     InputAudioRawFrame,
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
@@ -1193,6 +1194,52 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
     asyncio.create_task(llm.warm(_sys_text))
     for _name, _handler in (meta.get("functions") or {}).items():
         llm.register_function(_name, _handler, cancel_on_interruption=False)
+    state["aura_voice"] = voice
+    state["cartesia_voice"] = cartesia_voice if use_cartesia else ""
+
+    async def apply_handoff(new_cfg: dict, params=None, agent_name: str = ""):
+        """Agent-to-agent handoff in place: new system prompt, tools and voice; history (the conversation) is kept."""
+        new_sys = build_messages(new_cfg, state["tts_provider"])[0]["content"]
+        msgs = list(context.get_messages())
+        for i, m in enumerate(msgs):
+            if isinstance(m, dict) and m.get("role") == "system":
+                msgs[i] = {**m, "content": new_sys}
+                break
+        context.set_messages(msgs)
+        build = meta.get("build_tools")
+        if build is not None:
+            new_tools, new_functions = build(new_cfg.get("phoneTools"), meta)
+            if new_tools is not None:
+                context.set_tools(new_tools)
+                for fn_name, fn in new_functions.items():
+                    llm.register_function(fn_name, fn, cancel_on_interruption=False)
+        frames = []
+        want_c = str(new_cfg.get("cartesiaVoiceId") or "").strip() if str(new_cfg.get("ttsProvider") or "") == "cartesia" else ""
+        aura = str(new_cfg.get("voiceId") or "")
+        if not aura.startswith("aura-"):
+            fb = str(new_cfg.get("fallbackVoice") or "")
+            aura = fb if fb.startswith("aura-") else DEFAULT_VOICE
+        if state.get("tts_provider") == "cartesia" and want_c:
+            if want_c != state.get("cartesia_voice"):
+                frames.append(TTSUpdateSettingsFrame(delta=CartesiaTTSService.Settings(voice=want_c)))
+                state["cartesia_voice"] = want_c
+        elif state.get("tts_provider") == "cartesia":
+            frames.append(ManuallySwitchServiceFrame(service=deepgram_tts))
+            frames.append(TTSUpdateSettingsFrame(delta=DeepgramTTSService.Settings(voice=aura)))
+            state["aura_voice"] = aura
+        elif aura != state.get("aura_voice"):
+            frames.append(TTSUpdateSettingsFrame(delta=DeepgramTTSService.Settings(voice=aura)))
+            state["aura_voice"] = aura
+        for f in frames:
+            if params is not None and getattr(params, "llm", None) is not None:
+                await params.llm.push_frame(f)  # downstream of the LLM, so it reaches TTS before the new agent speaks
+            else:
+                await task.queue_frame(f)
+        state["agent_name"] = agent_name
+        logger.info(f"[OtoVoice Engine] handoff applied voiceChange={bool(frames)} tools={'yes' if build else 'no'}")
+        await send({"type": "handoff", "agent": agent_name[:80], "ts": now_ms()})
+
+    meta["apply_handoff"] = apply_handoff
     vad = await asyncio.to_thread(lambda: SileroVADAnalyzer(params=VADParams(start_secs=barge_in_s, stop_secs=VAD_STOP)))
     turn_stop = BoundedSmartTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_PAUSE)), max_pause=TURN_MAX_PAUSE, vad_stop_secs=VAD_STOP)
     aggregators = LLMContextAggregatorPair(
@@ -1374,7 +1421,15 @@ async def offer(request: Request):
             return JSONResponse({"error": "engine_missing_keys"}, status_code=503)
         if ACTIVE["sessions"] >= MAX_SESSIONS:
             return JSONResponse({"error": "engine_busy"}, status_code=429)
-    meta = {k: data.get(k) for k in ("sessionId", "callbackUrl", "callbackToken")}
+    meta = {k: data.get(k) for k in ("sessionId", "callbackUrl", "callbackToken", "actionUrl")}
+    if not str(meta.get("actionUrl") or "").startswith("http://127.0.0.1:"):
+        meta["actionUrl"] = None
+    if new_call and isinstance(cfg.get("phoneTools"), dict) and meta.get("actionUrl"):
+        # Test Lab tools (handoff_to_agent): same builder as phone calls, Node acts on loopback with the session token.
+        _tools, _functions = phone.build_call_tools(cfg.get("phoneTools"), meta)
+        if _tools is not None:
+            meta["tools"], meta["functions"] = _tools, _functions
+        meta["build_tools"] = phone.build_call_tools
 
     async def on_connection(connection):
         t = asyncio.create_task(run_session(connection, cfg, meta))

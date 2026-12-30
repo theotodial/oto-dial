@@ -87,6 +87,61 @@ class PhoneTransportTests(unittest.TestCase):
         self.assertEqual(t.properties["destination"]["enum"], ["Billing", "Dispatch"])
         self.assertEqual(t.required, ["destination"])
 
+    def test_handoff_tool_names_only_and_applies_config(self):
+        calls = []
+
+        class _Params:
+            arguments = {"agent": "Billing", "summary": "Wants a refund on invoice 22"}
+            llm = None
+
+            async def result_callback(self, out):
+                calls.append(("result", out))
+
+        meta = {"actionUrl": "http://127.0.0.1:5000/x", "sessionId": "s", "callbackToken": "t"}
+        tools, fns = phone.build_call_tools({"handoff": [{"name": "Billing", "description": "refunds and invoices"}, {"name": "Sales"}]}, meta)
+        t = [x for x in tools.standard_tools if x.name == "handoff_to_agent"][0]
+        self.assertEqual(t.properties["agent"]["enum"], ["Billing", "Sales"])
+        self.assertEqual(t.required, ["agent"])
+        self.assertNotIn("agentId", json.dumps(t.properties))
+
+        async def fake_act_post(*_a, **_k):
+            raise AssertionError("no network in tests")
+
+        async def apply(cfg, params, name):
+            calls.append(("apply", cfg["systemPrompt"], name))
+
+        meta["apply_handoff"] = apply
+        orig = phone.httpx.AsyncClient
+
+        class _Resp:
+            status_code = 200
+
+            def json(self):
+                return {"ok": True, "agentName": "Sam", "config": {"systemPrompt": "You are Sam"}}
+
+        class _Client:
+            def __init__(self, *a, **k):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def post(self, url, json=None):
+                calls.append(("post", json["action"], json["agent"]))
+                return _Resp()
+
+        phone.httpx.AsyncClient = _Client
+        try:
+            asyncio.run(fns["handoff_to_agent"](_Params()))
+        finally:
+            phone.httpx.AsyncClient = orig
+        self.assertEqual(calls[0], ("post", "handoff", "Billing"))
+        self.assertEqual(calls[1], ("apply", "You are Sam", "Sam"))
+        self.assertTrue(calls[2][1]["ok"])
+
     def test_serializer_available(self):
         self.assertIsNotNone(phone.TelnyxFrameSerializer, phone.PHONE_IMPORT_ERROR)
 

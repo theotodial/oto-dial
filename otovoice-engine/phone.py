@@ -149,6 +149,39 @@ def build_call_tools(phone_tools: dict, meta: dict):
             await params.result_callback({"ok": bool(out.get("ok")), "note": "Keys sent; stay quiet and listen for the next prompt." if out.get("ok") else "Could not press those keys."})
 
         handlers["press_digits"] = _dtmf
+    # Agent-to-agent handoff: another AI agent on the same account takes over this call (same line, same
+    # conversation). Node resolves the name to an agent it owns and returns that agent's config; the engine
+    # swaps prompt, voice and tools in place (meta["apply_handoff"], set by run_session).
+    targets = [t for t in (phone_tools.get("handoff") or []) if isinstance(t, dict) and t.get("name")][:5]
+    if targets:
+        names = [str(t.get("name"))[:40] for t in targets]
+        detail = "; ".join(f"{t.get('name')}: {t.get('description')}" if t.get("description") else str(t.get("name")) for t in targets)
+        schemas.append(FunctionSchema(
+            name="handoff_to_agent",
+            description="Hand this live call to another AI specialist on your team. The caller stays on the same line and the specialist continues the conversation. Tell the caller in one short line first.",
+            properties={
+                "agent": {"type": "string", "enum": names, "description": "Who takes over. " + detail[:400]},
+                "summary": {"type": "string", "description": "One sentence for the specialist: who the caller is and what they need."},
+            },
+            required=["agent"],
+        ))
+
+        async def _handoff(params):
+            args = params.arguments or {}
+            out = await _act("handoff", "", {"agent": str(args.get("agent") or "")[:60], "summary": str(args.get("summary") or "")[:400]}, timeout=10)
+            apply = meta.get("apply_handoff")
+            if out.get("ok") and isinstance(out.get("config"), dict) and apply is not None:
+                try:
+                    await apply(out["config"], params, str(out.get("agentName") or ""))
+                except Exception as err:  # noqa: BLE001
+                    logger.warning(f"[OtoVoice Engine] handoff apply failed: {type(err).__name__}")
+                    await params.result_callback({"ok": False, "note": "That specialist isn't available right now. Keep helping the caller yourself."})
+                    return
+                await params.result_callback({"ok": True, "note": f"You are now {out.get('agentName') or 'the specialist'}. Introduce yourself in one short line and continue helping the caller from where the conversation left off."})
+            else:
+                await params.result_callback({"ok": False, "note": "That specialist isn't available right now. Keep helping the caller yourself and don't mention a handoff again."})
+
+        handlers["handoff_to_agent"] = _handoff
     # Customer business tools: Node holds the URL + secret headers and makes the HTTPS call; the LLM only
     # sees the name, description and argument schema.
     for spec in (phone_tools.get("custom") or [])[:10]:
@@ -199,6 +232,7 @@ def register(app, run_session, missing_keys, has_capacity):
         tools, functions = build_call_tools(cfg.get("phoneTools"), meta)
         if tools is not None:
             meta["tools"], meta["functions"] = tools, functions
+        meta["build_tools"] = build_call_tools
         PENDING[token] = {"cfg": cfg, "meta": meta, "exp": time.time() + TOKEN_TTL_S}
         return {"ok": True}
 

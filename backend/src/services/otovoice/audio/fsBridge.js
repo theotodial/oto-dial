@@ -82,6 +82,7 @@ export async function settleAndAnalyzeCall({
   complianceAgent = null,
   contactPhone = "",
   liveAgent = null,
+  tier: tierOverride = null,
 } = {}) {
   // Regulated-industry controls: disclosure check on the raw transcript, then PII redaction before anything is stored.
   const compAgent = complianceAgent || (agentId && !models && OtoVoiceAgent.db?.readyState === 1
@@ -104,7 +105,7 @@ export async function settleAndAnalyzeCall({
     const agentDoc = agentId && typeof AgentModel.findById === "function"
       ? await Promise.resolve(AgentModel.findById(agentId)).then((q) => (q && typeof q.lean === "function" ? q.lean() : q)).catch(() => null)
       : null;
-    const tier = voiceTierFor(agentDoc, integration);
+    const tier = tierOverride === "cartesia" || tierOverride === "standard" ? tierOverride : voiceTierFor(agentDoc, integration);
     const charge = await applyCallCharge({ WalletModel, LedgerModel, userId, callId: String(callId || ""), minutes: billedMinutes, tier, mode });
     costUsd = charge.costUsd;
     if (!charge.duplicate) {

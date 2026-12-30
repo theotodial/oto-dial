@@ -50,6 +50,8 @@ const OtoVoiceAgentSchema = new Schema(
     transferTimeoutSecs: { type: Number, default: 25 },
     // AI IVR / dispatch: named departments the agent can route to (transfer_call "destination").
     transferDestinations: [{ _id: false, id: String, name: String, number: String, description: { type: String, default: "" } }],
+    // Agent-to-agent handoff: other agents on this account that can take over a live call (handoff_to_agent tool).
+    handoffTargets: [{ _id: false, agentId: String, name: String, description: { type: String, default: "" } }],
     // Custom post-call extraction fields (boolean / text / number / selector).
     analysisFields: [
       {

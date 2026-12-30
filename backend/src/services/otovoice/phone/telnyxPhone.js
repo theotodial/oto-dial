@@ -24,6 +24,7 @@ import { amdDialParams, isMachineResult, prepareVoicemailAudio, voicemailAction 
 import { engineToolSchemas, executeCustomTool } from "../tools/customTools.js";
 import { getCallerMemory } from "../memory/contacts.js";
 import OtoVoiceNumber from "../../../models/otovoice/OtoVoiceNumber.js";
+import { MAX_HANDOFFS_PER_CALL, handoffEngineConfig, handoffPromptLine, handoffToolSpec, publicHandoff, resolveHandoffTarget, takeoverNote } from "../handoff/handoff.js";
 
 /**
  * Cross-call memory + caller-ID match: tell the agent what happened on earlier calls with this number,
@@ -91,7 +92,7 @@ export function phoneStatus(env = process.env) {
 }
 
 /** Live calls run the published version when one exists (Test Lab keeps using the draft). */
-export function liveAgent(agent) {
+export function liveAgent(agent, _opts = {}) {
   const v = Number(agent?.publishedVersion) || 0;
   const snap = v ? (agent.versions || []).find((x) => Number(x.version) === v)?.snapshot : null;
   return snap ? { ...agent, ...snap, _id: agent._id, userId: agent.userId, publishedVersion: v } : agent;
@@ -108,6 +109,7 @@ function phoneSessionConfig(agent, base, cfg) {
     destinations: destinations.map((d) => ({ name: d.name, description: d.description || "" })),
     dtmf: Boolean(agent.tools?.dtmf),
     custom: engineToolSchemas(agent.customTools),
+    handoff: handoffToolSpec(agent),
   };
   const warm = agent.transferMode === "warm";
   base.systemPrompt = String(base.systemPrompt || "") + "\n\nThis is a real phone call. When the caller is finished, say one short goodbye and then call end_call." +
@@ -118,7 +120,8 @@ function phoneSessionConfig(agent, base, cfg) {
       : " If the caller asks for a person, offer to take a message; you cannot transfer this call.") +
     (destinations.length ? " Departments you can transfer to (pass the name as destination): " + destinations.map((d) => d.name + (d.description ? " (" + d.description + ")" : "")).join("; ") + "." : "") +
     (base.phoneTools.dtmf ? " If you reach an automated phone menu, listen to the options and call press_digits with the right key(s); never press keys while a person is talking." : "") +
-    (base.phoneTools.custom.length ? " You also have these business tools: " + base.phoneTools.custom.map((t) => t.name).join(", ") + ". Use them when the caller needs that information or action, and answer from what they return; never invent results." : "");
+    (base.phoneTools.custom.length ? " You also have these business tools: " + base.phoneTools.custom.map((t) => t.name).join(", ") + ". Use them when the caller needs that information or action, and answer from what they return; never invent results." : "") +
+    handoffPromptLine(agent);
   return base;
 }
 
@@ -414,11 +417,14 @@ async function maybeSettle(s, deps = {}) {
     "carrier.hangupCause": s.hangupCause,
     turnLatencies: timings.map((t, i) => ({ turn: i + 1, totalTurnLatencyMs: Number(t.ttfaMs) || undefined, ts: new Date() })),
   });
+  const owner = s.originAgent || s.agent;
+  const tiers = [owner, ...(s.handoffAgents || [])].filter(Boolean).map((a) => voiceTierFor(a, s.integration));
   try {
     const settled = await (deps.settle || settleAndAnalyzeCall)({
       callId: s.callId,
       userId: s.userId,
-      agentId: s.agent?._id,
+      agentId: owner?._id,
+      ...(s.handoffAgents?.length ? { tier: tiers.includes("cartesia") ? "cartesia" : "standard" } : {}),
       mode: s.free ? "phone_test" : s.inbound ? "phone_inbound" : "phone_outbound",
       rawDurationSeconds: seconds,
       transcript,
@@ -426,9 +432,9 @@ async function maybeSettle(s, deps = {}) {
       latencies: avg ? { totalTurnLatencyMs: avg, totalMs: avg } : {},
       integration: s.integration,
       forcedOutcome: s.forcedOutcome || null,
-      complianceAgent: s.agent || null,
+      complianceAgent: owner || null,
       contactPhone: s.inbound ? s.callerNumber : s.remoteNumber,
-      liveAgent: s.agent || null,
+      liveAgent: owner || null,
     });
     if (!deps.skipWebhook) {
       // Post-call analysis runs in the background: wait (max ~30 s) so the webhook carries summary + extracted fields.
@@ -439,7 +445,7 @@ async function maybeSettle(s, deps = {}) {
           call = await Call.findById(s.callId).lean();
           if (call?.summary || (call?.outcome && !["neutral", "unknown"].includes(call.outcome))) break;
         }
-        if (call) await dispatchCallWebhook({ userId: s.userId, call, agent: s.agent });
+        if (call) await dispatchCallWebhook({ userId: s.userId, call, agent: owner });
       })().catch(() => {});
     }
     console.log("[OtoVoice Phone] settled callId=" + s.callId + " seconds=" + seconds + " billedMin=" + settled.billedMinutes + " turns=" + timings.length);
@@ -854,6 +860,40 @@ export async function transferFallback(s, why, deps = {}) {
   console.log("[OtoVoice Phone] warm transfer fallback callId=" + s.callId + " why=" + why + " -> " + t.fallback);
 }
 
+/**
+ * Agent-to-agent handoff on a live phone call: same carrier leg, same engine session. Node builds the target
+ * agent's published config (its prompt, voice, tools, live data, caller memory) and the engine swaps it in.
+ */
+export async function performPhoneHandoff(s, { name = "", summary = "" } = {}, deps = {}) {
+  if ((s.handoffs || []).length >= MAX_HANDOFFS_PER_CALL) return { ok: false, error: "handoff_limit" };
+  const t = resolveHandoffTarget(s.agent, name);
+  if (!t) return { ok: false, error: "unknown_target" };
+  const Agent = deps.OtoVoiceAgent || OtoVoiceAgent;
+  const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  const draft = await Agent.findOne({ _id: t.agentId, userId: s.userId }).lean();
+  if (!draft || draft.active === false) return { ok: false, error: "target_not_found" };
+  const target = liveAgent(draft, { ab: false });
+  const cfg = deps.config || phoneConfig();
+  const tz = resolveCallTimezone(target, "");
+  const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent: target, userId: s.userId, timezone: tz });
+  const vars = s.inbound && s.callerNumber ? { caller_phone: s.callerNumber } : {};
+  const next = await addCallerContext(
+    phoneSessionConfig(target, buildEngineSessionConfig({ agent: target, variables: vars, timezone: tz, messages: [], live: liveData }), cfg),
+    { agent: target, userId: s.userId, phone: s.inbound ? s.callerNumber : s.remoteNumber, inbound: Boolean(s.inbound) },
+    deps,
+  );
+  next.systemPrompt = String(next.systemPrompt || "") + takeoverNote({ fromAgent: s.agent, target, summary, label: t.name });
+  const rec = publicHandoff({ fromAgentId: s.agent?._id, fromName: s.agent?.name, toAgentId: target._id, toName: target.name, label: t.name, summary, at: new Date() });
+  s.originAgent ||= s.agent;
+  (s.handoffAgents ||= []).push(target);
+  s.agent = target;
+  s.sessionCfg = next;
+  (s.handoffs ||= []).push(rec);
+  (s.toolCalls ||= []).push({ name: "handoff_to_agent", mode: "phone", args: { to: t.name }, result: { ok: true, agent: target.name }, ts: new Date() });
+  await Call.findByIdAndUpdate(s.callId, { handoffs: s.handoffs }).catch(() => {});
+  return { ok: true, agentName: target.name, config: handoffEngineConfig(next) };
+}
+
 export async function handlePhoneAction(req, res, deps = {}) {
   const addr = String(req.socket?.remoteAddress || "");
   if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(addr) || req.headers["x-forwarded-for"] || req.headers["x-real-ip"]) {
@@ -884,6 +924,11 @@ export async function handlePhoneAction(req, res, deps = {}) {
     (s.toolCalls ||= []).push({ name: tool.name, mode: "custom", args: out.args, result: out.ok ? out.result : { error: out.error || "http_" + out.status }, ms: out.ms, ts: new Date() });
     if (s.toolCalls.length > 50) s.toolCalls.shift();
     return res.json({ ok: out.ok, status: out.status, result: out.ok ? out.result : null, error: out.ok ? undefined : out.error || "http_" + out.status });
+  }
+  if (body.action === "handoff") {
+    const out = await performPhoneHandoff(s, { name: body.agent, summary: String(body.summary || "").slice(0, 400) }, deps).catch((err) => ({ ok: false, error: "handoff_failed", detail: err.message }));
+    console.log("[OtoVoice Phone] handoff callId=" + s.callId + " ok=" + Boolean(out.ok) + (out.ok ? " to=" + out.agentName : " error=" + out.error));
+    return res.json(out);
   }
   if (body.action === "send_dtmf") {
     const digits = String(body.digits || "").replace(/\s+/g, "");

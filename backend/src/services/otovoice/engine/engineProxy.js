@@ -11,6 +11,7 @@ import OtoVoiceIntegration from "../../../models/otovoice/OtoVoiceIntegration.js
 import { resolveSheetConfig, readSheetRecords, formatSheetContext, calendarTokensFromIntegration } from "../connectors/googleSheets.js";
 import { checkCalendarAvailability } from "../connectors/googleCalendar.js";
 import { runPostCallLearning } from "../learning/selfLearning.js";
+import { MAX_HANDOFFS_PER_CALL, handoffEngineConfig, handoffPromptLine, handoffToolSpec, publicHandoff, resolveHandoffTarget, takeoverNote } from "../handoff/handoff.js";
 import { CARTESIA_VOICES, cartesiaEnabled, cartesiaFallbackVoice, cartesiaVoiceUuid, isCartesiaVoice, normalizeEmotion } from "../providers/tts/cartesia.js";
 
 export const ENGINE_LLM_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
@@ -45,6 +46,7 @@ export function resolveEngineTts(agent, integration = null) {
 
 export const ENGINE_OFFER_PATH = "/api/otovoice/engine/offer";
 export const ENGINE_REPORT_PATH = "/api/otovoice-engine-internal/call-report";
+export const ENGINE_ACTION_PATH = "/api/otovoice-engine-internal/lab-action";
 
 export function pipecatEngineEnabled() {
   return String(process.env.USE_PIPECAT_ENGINE || "").trim().toLowerCase() === "true";
@@ -184,7 +186,7 @@ export function buildEngineSessionConfig({ agent, variables = {}, timezone = "",
   }, agent);
 }
 
-async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), transcript: rawTranscript, timings, integration = null, deps = {} }) {
+async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), transcript: rawTranscript, timings, integration = null, handoffs = null, deps = {} }) {
   if (!rawTranscript.some((t) => t.role === "user")) return null;
   const compliance = complianceReport(agent, rawTranscript);
   const transcript = agent?.compliance?.redactPii ? redactTranscript(rawTranscript) : rawTranscript;
@@ -222,8 +224,9 @@ async function saveEngineCall({ userId, agent, startedAt, endedAt = Date.now(), 
       ts: new Date(t.ts || Date.now()),
     })),
     transcript,
-    toolCalls: [],
+    toolCalls: (handoffs || []).map((h) => ({ name: "handoff_to_agent", mode: "webrtc_test", args: { to: h.label || h.toName }, result: { ok: true, agent: h.toName }, ts: h.at })),
     compliance,
+    ...(handoffs?.length ? { handoffs } : {}),
   });
   if (deps.skipAnalysis) return call;
   (async () => {
@@ -281,9 +284,18 @@ function allowOffer(userId, now = Date.now()) {
   return true;
 }
 
-export function callbackUrl() {
+export function callbackUrl(path = ENGINE_REPORT_PATH) {
   const port = Number(process.env.PORT) || 5000;
-  return "http://127.0.0.1:" + port + ENGINE_REPORT_PATH;
+  return "http://127.0.0.1:" + port + path;
+}
+
+/** Add the handoff_to_agent tool (names only) + prompt line when this agent lists handoff targets. */
+export function withHandoffTools(config, agent) {
+  const spec = handoffToolSpec(agent);
+  if (!spec.length) return config;
+  config.phoneTools = { ...(config.phoneTools || {}), handoff: spec };
+  config.systemPrompt = String(config.systemPrompt || "") + handoffPromptLine(agent);
+  return config;
 }
 
 /** coturn use-auth-secret (TURN REST API) credentials: short-lived, per user, nothing stored. */
@@ -309,7 +321,7 @@ export function iceServersFor(userId, { now = Date.now() } = {}) {
   return servers;
 }
 
-async function forwardToEngine(method, body, timeoutMs = 15000) {
+export async function forwardToEngine(method, body, timeoutMs = 15000) {
   const res = await fetch(engineBaseUrl() + "/api/offer", {
     method,
     headers: { "Content-Type": "application/json" },
@@ -363,17 +375,17 @@ export async function handleEngineOffer(req, res, deps = {}) {
   const variables = rd.variables && typeof rd.variables === "object" ? rd.variables : {};
   const tz = resolveCallTimezone(agent, String(rd.timezone || ""));
   const live = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
-  const config = buildEngineSessionConfig({ agent, variables, timezone: tz, messages: Array.isArray(rd.messages) ? rd.messages : [], live });
+  const config = withHandoffTools(buildEngineSessionConfig({ agent, variables, timezone: tz, messages: Array.isArray(rd.messages) ? rd.messages : [], live }), agent);
   const sessionId = crypto.randomUUID();
   const token = crypto.randomBytes(32).toString("hex");
-  sessions.set(sessionId, { userId, agent, integration: live.integration || null, token, pcId: "", createdAt: Date.now(), reported: false, greeting: config.greeting });
+  sessions.set(sessionId, { userId, agent, integration: live.integration || null, token, pcId: "", createdAt: Date.now(), reported: false, greeting: config.greeting, variables, timezone: tz });
 
   let out;
   try {
     out = await (deps.forward || forwardToEngine)("POST", {
       sdp,
       type: "offer",
-      requestData: { config, sessionId, callbackUrl: callbackUrl(), callbackToken: token },
+      requestData: { config, sessionId, callbackUrl: callbackUrl(), callbackToken: token, actionUrl: callbackUrl(ENGINE_ACTION_PATH) },
     });
   } catch {
     sessions.delete(sessionId);
@@ -435,12 +447,46 @@ export async function handleEngineCallReport(req, res, deps = {}) {
   const endedAt = Number(body.endedAt) || Date.now();
   console.log("[OtoVoice Engine] call ended userId=" + s.userId + " turns=" + timings.length + " bargeIns=" + (Number(body.bargeIns) || 0));
   try {
-    const call = await saveEngineCall({ userId: s.userId, agent: s.agent, startedAt, endedAt, transcript, timings, integration: s.integration, deps });
+    const call = await saveEngineCall({ userId: s.userId, agent: s.originAgent || s.agent, startedAt, endedAt, transcript, timings, integration: s.integration, handoffs: s.handoffs || null, deps });
     return res.json({ ok: true, callId: call?._id || null });
   } catch (err) {
     console.log("[OtoVoice Engine] save failed: " + err.message);
     return res.status(500).json({ error: "save_failed" });
   }
+}
+
+/**
+ * Internal (engine -> Node, loopback only, per-session token): the agent's tools during a Test Lab call.
+ * Test Lab supports handoff_to_agent (target's DRAFT, like the Test Lab itself); phone calls use telnyxPhone.js.
+ */
+export async function handleEngineAction(req, res, deps = {}) {
+  if (!isLoopback(req.socket?.remoteAddress) || req.headers["x-forwarded-for"] || req.headers["x-real-ip"]) {
+    return res.status(404).end();
+  }
+  const body = req.body || {};
+  const s = sessions.get(String(body.sessionId || ""));
+  const given = Buffer.from(String(body.token || ""));
+  const want = Buffer.from(s?.token || "");
+  if (!s || s.reported || given.length !== want.length || !want.length || !crypto.timingSafeEqual(given, want)) {
+    return res.status(403).json({ ok: false, error: "invalid_session" });
+  }
+  if (body.action !== "handoff") return res.json({ ok: false, error: "unknown_action" });
+  if ((s.handoffs || []).length >= MAX_HANDOFFS_PER_CALL) return res.json({ ok: false, error: "handoff_limit" });
+  const t = resolveHandoffTarget(s.agent, body.agent);
+  if (!t) return res.json({ ok: false, error: "unknown_target" });
+  const findAgent = deps.findAgent || ((id, uid) => OtoVoiceAgent.findOne({ _id: id, userId: uid }).lean());
+  const target = await findAgent(t.agentId, s.userId).catch(() => null);
+  if (!target || target.active === false) return res.json({ ok: false, error: "target_not_found" });
+  const summary = String(body.summary || "").slice(0, 400);
+  const live = await (deps.prepareLive || prepareEngineLiveData)({ agent: target, userId: s.userId, timezone: s.timezone });
+  const next = withHandoffTools(buildEngineSessionConfig({ agent: target, variables: s.variables || {}, timezone: s.timezone || "", messages: [], live }), target);
+  next.systemPrompt = String(next.systemPrompt || "") + takeoverNote({ fromAgent: s.agent, target, summary, label: t.name });
+  const rec = publicHandoff({ fromAgentId: s.agent?._id, fromName: s.agent?.name, toAgentId: target._id, toName: target.name, label: t.name, summary, at: new Date() });
+  s.originAgent ||= s.agent;
+  s.agent = target;
+  (s.handoffs ||= []).push(rec);
+  console.log("[OtoVoice Engine] handoff session=" + String(body.sessionId).slice(0, 8) + " to=" + target._id);
+  return res.json({ ok: true, agentName: target.name, config: handoffEngineConfig(next) });
 }
 
 export const __test = { sessions, pcOwners, offerHits };

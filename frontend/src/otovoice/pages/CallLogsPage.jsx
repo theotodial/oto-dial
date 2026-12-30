@@ -345,7 +345,7 @@ export default function CallLogsPage() {
 
               {detailTab === "data" && (
                 <>
-                  {(selected.voicemail?.detected || selected.transfer || selected.compliance) && (
+                  {(selected.voicemail?.detected || selected.transfer || selected.compliance || selected.handoffs?.length > 0) && (
                     <div>
                       <SectionTitle icon={Code2}>Call events</SectionTitle>
                       <div className="flex flex-col gap-2" style={{ fontSize: 13 }}>
@@ -368,6 +368,12 @@ export default function CallLogsPage() {
                             {selected.retentionPurgedAt ? " · transcript erased by retention policy" : selected.compliance.retentionDays ? ` · transcript kept ${selected.compliance.retentionDays} days` : ""}
                           </div>
                         )}
+                        {(selected.handoffs || []).map((h, i) => (
+                          <div key={"h" + i}>
+                            <b>Handoff</b> {h.fromName || "Agent"} → {h.toName || "specialist"}{h.label && h.label !== h.toName ? ` (${h.label})` : ""}
+                            {h.summary ? <div className="ov-text-muted" style={{ marginTop: 4 }}>Context passed: {h.summary}</div> : null}
+                          </div>
+                        ))}
                         {selected.transfer && (
                           <div className="ov-card-alt" style={{ padding: 12 }}>
                             <b>{selected.transfer.mode === "warm" ? "Warm transfer" : "Transfer"}</b> to <span className="ov-mono">{selected.transfer.to}</span>{" · "}

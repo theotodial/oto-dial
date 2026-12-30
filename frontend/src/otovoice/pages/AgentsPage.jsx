@@ -382,6 +382,7 @@ export default function AgentsPage() {
       transferFallback: agent.transferFallback === 'end_call' ? 'end_call' : 'resume_ai',
       transferTimeoutSecs: agent.transferTimeoutSecs ?? 25,
       transferDestinations: Array.isArray(agent.transferDestinations) ? agent.transferDestinations : [],
+      handoffTargets: Array.isArray(agent.handoffTargets) ? agent.handoffTargets : [],
       compliance: agent.compliance || null,
       memoryEnabled: agent.memoryEnabled !== false,
       analysisFields: Array.isArray(agent.analysisFields) ? agent.analysisFields : [],
@@ -1005,7 +1006,7 @@ export default function AgentsPage() {
                         help="Keep this very low. -38 dB is a soft office bed under the voice."
                       />
                     )}
-                    <AgentLiveCallSettings form={form} handleChange={handleChange} agentId={selectedId} />
+                    <AgentLiveCallSettings form={form} handleChange={handleChange} agentId={selectedId} agents={agents} />
                     {selectedId && <AgentVersionsCard agentId={selectedId} onRestored={() => window.location.reload()} />}
                   </div>
                 )}
