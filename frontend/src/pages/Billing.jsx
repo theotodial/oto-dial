@@ -86,6 +86,7 @@ export default function Billing() {
   const [extras, setExtras] = useState(null);
   const [wallet, setWallet] = useState(null);
   const [ledger, setLedger] = useState([]);
+  const [productAccess, setProductAccess] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -120,6 +121,14 @@ export default function Billing() {
     })();
     loadWallet();
   }, [loadWallet]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    API.get('/api/product-access').then((res) => {
+      if (!res.error && mounted.current) setProductAccess(res.data);
+    });
+    return undefined;
+  }, [isAuthenticated]);
 
   // Return from a plan checkout: poll until the subscription is active.
   const successParam = searchParams.get('success');
@@ -286,7 +295,7 @@ export default function Billing() {
             <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl dark:text-white">Billing</h1>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">OTO DIAL (Team Phone System) is billed separately from OTO Voice.</p>
             <div className="mt-3">
-              <ProductBadges dialerActive={hasActivePlan} voiceActive={false} />
+              <ProductBadges dialerActive={hasActivePlan} voiceActive={Boolean(productAccess?.otovoice?.active)} />
             </div>
           </div>
         </header>

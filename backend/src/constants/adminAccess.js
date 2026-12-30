@@ -84,6 +84,7 @@ export const getRequiredAdminRolesForPath = (path = "") => {
 
   if (normalizedPath.startsWith("/api/admin/analytics")) return ["analytics"];
   if (normalizedPath.startsWith("/api/admin/users")) return ["users"];
+  if (normalizedPath.startsWith("/api/admin/products")) return ["users"];
   if (normalizedPath.startsWith("/api/admin/actions")) return ["users"];
   if (normalizedPath.startsWith("/api/admin/oto-agents")) return ["oto_agents", "dashboard"];
   if (normalizedPath.startsWith("/api/admin/affiliates")) return ["affiliates"];

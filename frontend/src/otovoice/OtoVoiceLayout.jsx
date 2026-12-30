@@ -262,7 +262,7 @@ export default function OtoVoiceLayout({ children }) {
                   <div className="ov-card" style={{ padding: 12, marginBottom: 12, fontSize: 13 }}>
                     <strong>OTO Voice (AI Receptionist)</strong> is billed separately from OTO DIAL (Team Phone System). Test Lab stays free.
                   </div>
-                  {["/otovoice/campaigns"].some((p) => location.pathname.startsWith(p)) ? <ProductLockCard product="otovoice" /> : children}
+                  <ProductLockCard product="otovoice" />
                 </div>
               ) : children}
             </div>
