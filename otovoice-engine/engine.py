@@ -1361,6 +1361,9 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
                 await connection.disconnect()
         except Exception:  # noqa: BLE001
             pass
+        if not started["connected"] and connection is not None:
+            # WebRTC peer never connected (ICE failed / visitor left): tell Node so it can free the slot, no billing.
+            await post_call_report(meta, {"transcript": [], "timings": [], "startedAt": 0, "endedAt": now_ms(), "connected": False})
         if started["connected"]:
             await post_call_report(meta, {
                 "transcript": [{k: v for k, v in t.items() if k != "closed"} for t in call_log["transcript"]],

@@ -150,6 +150,8 @@ import { registerOtoVoiceNamespace } from "./src/services/otovoice/audio/pipelin
 import { handleEngineCallReport, handleEngineAction, ENGINE_REPORT_PATH, ENGINE_ACTION_PATH } from "./src/services/otovoice/engine/engineProxy.js";
 import { otovoiceLimits } from "./src/services/otovoice/utils/rateLimits.js";
 import { serveVoicemailAudio, VOICEMAIL_PUBLIC_PREFIX } from "./src/services/otovoice/phone/voicemailDrop.js";
+import { handleWidgetConfig, handleWidgetIce, handleWidgetOffer, WIDGET_PREFIX } from "./src/services/otovoice/widget/widget.js";
+import { createRateLimiter } from "./src/middleware/simpleRateLimit.js";
 import { attachPhoneStreamProxy, handlePhoneAction, handlePhoneEvent, handlePhoneReport, PHONE_ACTION_PATH, PHONE_EVENTS_PATH, PHONE_REPORT_PATH } from "./src/services/otovoice/phone/telnyxPhone.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
@@ -562,6 +564,11 @@ app.post("/api/otovoice/triggers/call", otovoiceLimits.publicApi, triggerOutboun
 app.post(ENGINE_REPORT_PATH, (req, res) => handleEngineCallReport(req, res).catch(() => res.status(500).end()));
 app.post(ENGINE_ACTION_PATH, (req, res) => handleEngineAction(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 // Voicemail-drop audio fetched by the carrier (unguessable token, no auth by design).
+// OTO Voice website call widget (public, per-agent key + domain allowlist + per-IP / per-agent caps; see widget.js).
+const otovoiceWidgetLimit = createRateLimiter({ windowMs: 60_000, max: 30, message: "Rate limit exceeded", keyGenerator: (req) => "ovw:" + String(req.headers["x-real-ip"] || req.socket?.remoteAddress || "anon") });
+app.get(WIDGET_PREFIX + ":key/config", otovoiceWidgetLimit, (req, res) => handleWidgetConfig(req, res).catch(() => { if (!res.headersSent) res.status(500).json({ error: "widget_error" }); }));
+app.post(WIDGET_PREFIX + ":key/offer", otovoiceWidgetLimit, (req, res) => handleWidgetOffer(req, res).catch((err) => { console.warn("[OtoVoice Widget] offer error: " + err.message); if (!res.headersSent) res.status(500).json({ error: "widget_error" }); }));
+app.patch(WIDGET_PREFIX + ":key/offer", otovoiceWidgetLimit, (req, res) => handleWidgetIce(req, res).catch(() => { if (!res.headersSent) res.status(500).json({ error: "widget_error" }); }));
 app.get(VOICEMAIL_PUBLIC_PREFIX + ":token", (req, res) => serveVoicemailAudio(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_EVENTS_PATH, (req, res) => handlePhoneEvent(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 app.post(PHONE_ACTION_PATH, (req, res) => handlePhoneAction(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));

@@ -463,3 +463,19 @@ export async function getAbResults(days = 30) {
   const { data } = await axiosInstance.get(`${BASE}/analytics/ab`, { params: { days } });
   return asObject(data);
 }
+
+// --- Website call widget
+export async function getWidget(agentId) {
+  const { data } = await axiosInstance.get(`${BASE}/agents/${agentId}/widget`);
+  return asObject(data);
+}
+
+export async function saveWidget(agentId, payload) {
+  const { data } = await axiosInstance.put(`${BASE}/agents/${agentId}/widget`, payload);
+  return asObject(data);
+}
+
+export async function rotateWidgetKey(agentId) {
+  const { data } = await axiosInstance.post(`${BASE}/agents/${agentId}/widget/rotate`);
+  return asObject(data);
+}

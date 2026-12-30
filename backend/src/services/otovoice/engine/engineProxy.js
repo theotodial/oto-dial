@@ -445,6 +445,17 @@ export async function handleEngineCallReport(req, res, deps = {}) {
   const timings = (Array.isArray(body.timings) ? body.timings : []).slice(0, 200).filter((t) => t && typeof t === "object");
   const startedAt = Number(body.startedAt) || s.createdAt;
   const endedAt = Number(body.endedAt) || Date.now();
+  if (typeof s.onReport === "function") {
+    // Website widget (and other live WebRTC channels): the owner of the session settles and bills it.
+    try {
+      await s.onReport({ transcript, timings, startedAt, endedAt, connected: body.connected !== false, handoffs: s.handoffs || null, agent: s.originAgent || s.agent, current: s.agent });
+      return res.json({ ok: true });
+    } catch (err) {
+      console.log("[OtoVoice Engine] live report failed: " + err.message);
+      return res.status(500).json({ error: "save_failed" });
+    }
+  }
+  if (body.connected === false) return res.json({ ok: true, callId: null });
   console.log("[OtoVoice Engine] call ended userId=" + s.userId + " turns=" + timings.length + " bargeIns=" + (Number(body.bargeIns) || 0));
   try {
     const call = await saveEngineCall({ userId: s.userId, agent: s.originAgent || s.agent, startedAt, endedAt, transcript, timings, integration: s.integration, handoffs: s.handoffs || null, deps });
@@ -475,7 +486,9 @@ export async function handleEngineAction(req, res, deps = {}) {
   const t = resolveHandoffTarget(s.agent, body.agent);
   if (!t) return res.json({ ok: false, error: "unknown_target" });
   const findAgent = deps.findAgent || ((id, uid) => OtoVoiceAgent.findOne({ _id: id, userId: uid }).lean());
-  const target = await findAgent(t.agentId, s.userId).catch(() => null);
+  const found = await findAgent(t.agentId, s.userId).catch(() => null);
+  // Live channels (website widget) hand off to the target's PUBLISHED version; the Test Lab uses its draft.
+  const target = found && s.live ? publishedVersionOf(found) : found;
   if (!target || target.active === false) return res.json({ ok: false, error: "target_not_found" });
   const summary = String(body.summary || "").slice(0, 400);
   const live = await (deps.prepareLive || prepareEngineLiveData)({ agent: target, userId: s.userId, timezone: s.timezone });
@@ -487,6 +500,35 @@ export async function handleEngineAction(req, res, deps = {}) {
   (s.handoffs ||= []).push(rec);
   console.log("[OtoVoice Engine] handoff session=" + String(body.sessionId).slice(0, 8) + " to=" + target._id);
   return res.json({ ok: true, agentName: target.name, config: handoffEngineConfig(next) });
+}
+
+function publishedVersionOf(agent) {
+  const v = Number(agent?.publishedVersion) || 0;
+  const snap = v ? (agent.versions || []).find((x) => Number(x.version) === v)?.snapshot : null;
+  return snap ? { ...agent, ...snap, _id: agent._id, userId: agent.userId, publishedVersion: v } : agent;
+}
+
+/** Other live WebRTC channels (website widget) reuse this session registry, ICE ownership and handoff handler. */
+export function registerEngineSession(sessionId, data) {
+  pruneSessions();
+  sessions.set(sessionId, { pcId: "", createdAt: Date.now(), reported: false, ...data });
+}
+
+export function bindEnginePeer(sessionId, pcId, owner = {}) {
+  const s = sessions.get(sessionId);
+  if (!s) return;
+  s.pcId = pcId;
+  pcOwners.set(pcId, { sessionId, ...owner });
+}
+
+export function enginePeerOwner(pcId) {
+  return pcOwners.get(String(pcId || "")) || null;
+}
+
+export function dropEngineSession(sessionId) {
+  const s = sessions.get(sessionId);
+  sessions.delete(sessionId);
+  if (s?.pcId) pcOwners.delete(s.pcId);
 }
 
 export const __test = { sessions, pcOwners, offerHits };

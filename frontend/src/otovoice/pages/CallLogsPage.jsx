@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { PhoneCall, PhoneIncoming, PhoneOutgoing, MonitorSpeaker, Search, Bot, Mail, Code2, Loader2, Sparkles, AudioLines, MessageSquareText, ListChecks, Clock, DollarSign, Play, RefreshCw, Wrench, LayoutGrid } from "lucide-react";
+import { PhoneCall, PhoneIncoming, Globe, PhoneOutgoing, MonitorSpeaker, Search, Bot, Mail, Code2, Loader2, Sparkles, AudioLines, MessageSquareText, ListChecks, Clock, DollarSign, Play, RefreshCw, Wrench, LayoutGrid } from "lucide-react";
 import { listCalls, analyzeCall } from "../api";
 import CallQaRubricCard from "../components/CallQaRubricCard";
 import CallLatencyBreakdownCard from "../components/CallLatencyBreakdownCard";
@@ -10,6 +10,7 @@ const MODES = {
   webrtc_test: { label: "Browser test", icon: MonitorSpeaker, cls: "ov-badge-info" },
   phone_outbound: { label: "Outbound", icon: PhoneOutgoing, cls: "ov-badge-neutral" },
   phone_inbound: { label: "Inbound", icon: PhoneIncoming, cls: "ov-badge-neutral" },
+  web_widget: { label: "Website widget", icon: Globe, cls: "ov-badge-info" },
 };
 
 const OUTCOME_CLS = { booked: "ov-badge-live", success: "ov-badge-live", completed: "ov-badge-live", positive: "ov-badge-live", transferred: "ov-badge-info", failed: "ov-badge-danger", negative: "ov-badge-danger", voicemail: "ov-badge-warn", no_answer: "ov-badge-warn" };
@@ -144,7 +145,7 @@ export default function CallLogsPage() {
             <input className="ov-input" style={{ paddingLeft: 36 }} placeholder="Search agent, number, outcome or summary…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="ov-segmented">
-            {[["all", "All"], ["webrtc_test", "Tests"], ["phone_inbound", "Inbound"], ["phone_outbound", "Outbound"]].map(([id, label]) => (
+            {[["all", "All"], ["webrtc_test", "Tests"], ["phone_inbound", "Inbound"], ["phone_outbound", "Outbound"], ["web_widget", "Website"]].map(([id, label]) => (
               <button key={id} type="button" aria-pressed={modeFilter === id} onClick={() => setModeFilter(id)}>
                 {label}
               </button>

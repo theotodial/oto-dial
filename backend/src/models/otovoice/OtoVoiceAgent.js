@@ -67,6 +67,8 @@ const OtoVoiceAgentSchema = new Schema(
     publishedVersion: { type: Number, default: 0 },
     // A/B test of published versions: { enabled, variants: [{ version, weight }], startedAt, stoppedAt }. Not part of snapshots.
     abTest: { type: Schema.Types.Mixed, default: null },
+    // Website call widget: { enabled, publicKey, allowedDomains, buttonLabel, color, position, maxMinutes, callsPerIpPerHour, dailyCap, maxConcurrent }
+    widget: { type: Schema.Types.Mixed, default: null },
     versions: [
       {
         _id: false,

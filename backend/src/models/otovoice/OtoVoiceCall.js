@@ -7,7 +7,7 @@ const OtoVoiceCallSchema = new Schema(
     workspaceId: { type: String, default: "" },
     agentId: { type: Schema.Types.ObjectId, ref: "OtoVoiceAgent" },
     agentName: { type: String, default: "" },
-    mode: { type: String, enum: ["webrtc_test", "phone_outbound", "phone_inbound"], default: "webrtc_test" },
+    mode: { type: String, enum: ["webrtc_test", "phone_outbound", "phone_inbound", "web_widget"], default: "webrtc_test" },
     status: { type: String, enum: ["queued", "ringing", "active", "completed", "failed", "no_answer", "busy"], default: "completed" },
     testCall: { type: Boolean, default: false },
     endReason: { type: String, default: "" },

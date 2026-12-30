@@ -96,7 +96,8 @@ export async function settleAndAnalyzeCall({
 
   const billedMinutes = roundUpToFullMinute(rawDurationSeconds);
   let costUsd = 0;
-  const isPhone = mode === "phone_outbound" || mode === "phone_inbound";
+  // Billable live channels: phone calls and website-widget calls (Test Lab, test calls and test-mode widget calls are free).
+  const isPhone = mode === "phone_outbound" || mode === "phone_inbound" || mode === "web_widget";
 
   if (isPhone) {
     // Metered once per call (ledger key call:<id>): plan minutes first when the plan covers the voice tier, then wallet.
@@ -190,7 +191,7 @@ export async function settleAndAnalyzeCall({
       }
       await CallModel.findByIdAndUpdate(callId, analysisUpdate);
       const qaAgent = liveAgent || (!models && agentId && OtoVoiceAgent.db?.readyState === 1 ? await OtoVoiceAgent.findOne({ _id: agentId, userId }).lean() : null);
-      if (String(mode).startsWith("phone") && qaAgent && transcript.some((t) => t?.role === "user")) {
+      if ((String(mode).startsWith("phone") || String(mode).startsWith("web_widget")) && qaAgent && transcript.some((t) => t?.role === "user")) {
         // AI QA on every real phone call (Test Lab and campaigns already had it): rubric score + issues on the call record.
         const qaResult = await (models?.evaluateQA || evaluatePostCallQA)({ transcript, agent: qaAgent, analysis }).catch(() => null);
         if (qaResult) await CallModel.findByIdAndUpdate(callId, { qaResult });
