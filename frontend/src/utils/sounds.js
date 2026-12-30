@@ -333,6 +333,19 @@ class SoundManager {
     });
   }
 
+  // Call-waiting beep (two short low tones) heard over the current call.
+  playCallWaiting() {
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this.playRingtoneNote(440, now, 0.18, 0.25);
+      this.playRingtoneNote(440, now + 0.32, 0.18, 0.25);
+    } catch (err) {
+      console.warn('Error playing call-waiting tone (non-critical):', err);
+    }
+  }
+
   // Stop all sounds
   stopAll() {
     this.stopRingtone();

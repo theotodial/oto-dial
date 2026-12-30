@@ -20,7 +20,11 @@ function showToast(message, type = 'info') {
 }
 
 export function useToast() {
-  const toast = useCallback((message, type) => showToast(message, type), []);
+  // Accepts toast('text', 'error') and toast({ message, type }) (the object form used to render "[object Object]").
+  const toast = useCallback((message, type) => {
+    if (message && typeof message === 'object') return showToast(message.message, message.type || type);
+    return showToast(message, type);
+  }, []);
   return { toast };
 }
 

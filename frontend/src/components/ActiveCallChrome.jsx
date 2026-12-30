@@ -22,7 +22,14 @@ export default function ActiveCallChrome({ isDesktop, dockMode = false }) {
     minimizeCall,
     callPhaseLabel,
     isOnHold,
+    lines,
   } = useCall();
+  const otherLines = Array.isArray(lines) ? lines : [];
+  const linesNote = otherLines.some((l) => l.status === 'waiting')
+    ? ' · call waiting'
+    : otherLines.length
+      ? ` · +${otherLines.length} on hold`
+      : '';
   const savedName = useContactName(remoteNumber);
 
   if (callState === CALL_STATES.IDLE) {
@@ -128,7 +135,7 @@ export default function ActiveCallChrome({ isDesktop, dockMode = false }) {
           </div>
           <div className="flex-1 min-w-0 text-left">
             <p className="text-white font-medium text-sm truncate">{savedName || formatPhonePretty(remoteNumber) || 'Unknown'}</p>
-            <p className="text-emerald-100 text-xs">{getStatusText()}</p>
+            <p className="text-emerald-100 text-xs">{getStatusText()}{linesNote}</p>
           </div>
           <span className="text-emerald-100 text-xs hidden sm:block">
             {dockMode ? 'Tap to return' : 'Tap to return to call'}

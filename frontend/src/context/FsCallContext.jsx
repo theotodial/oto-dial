@@ -51,6 +51,44 @@ function toNanpE164(raw) {
   return `+1${ten}`;
 }
 
+/** Put a parked line on hold (retries while a re-INVITE is in flight) and silence its mic. */
+function holdSessionSafe(s, stillParked, attempt = 0) {
+  if (!s || s.isEnded?.() || !stillParked()) return;
+  try {
+    s.connection?.getSenders?.().forEach((snd) => {
+      if (snd.track) snd.track.enabled = false;
+    });
+  } catch {}
+  let retry = false;
+  try {
+    if (!s.isOnHold?.().local && s.hold() === false) retry = true;
+  } catch {
+    retry = true;
+  }
+  if (retry && attempt < 8) setTimeout(() => holdSessionSafe(s, stillParked, attempt + 1), 400);
+}
+
+/** Take a line off hold (retries while a re-INVITE is in flight) and restore its mic unless muted. */
+function resumeSessionSafe(s, stillForeground, attempt = 0) {
+  if (!s || s.isEnded?.() || !stillForeground()) return;
+  let retry = false;
+  try {
+    if (s.isOnHold?.().local && s.unhold() === false) retry = true;
+  } catch {
+    retry = true;
+  }
+  if (retry && attempt < 8) {
+    setTimeout(() => resumeSessionSafe(s, stillForeground, attempt + 1), 400);
+    return;
+  }
+  const muted = Boolean(s.isMuted?.().audio);
+  try {
+    s.connection?.getSenders?.().forEach((snd) => {
+      if (snd.track) snd.track.enabled = !muted;
+    });
+  } catch {}
+}
+
 // Client-side call timeline, mirrored to the backend log ([FS-CLIENT]) so failures can be diagnosed
 // without the user's browser console.
 const fsLogQueue = [];
@@ -111,6 +149,69 @@ export const FsCallProvider = ({ children }) => {
   const pendingRefreshRef = useRef(false);
   const answeringRef = useRef(false);
 
+  // Multi-line (Super plan: 2+ concurrent calls, +1 per Extra User + Concurrent Line seat). The
+  // foreground call keeps the original single-call context API; every other call is a "line" that is
+  // either held ("held") or ringing as call waiting ("waiting"). The server enforces the real limit.
+  const sessionMetaRef = useRef(new WeakMap());
+  const parkedRef = useRef([]);
+  const [lines, setLines] = useState([]);
+  const maxLinesRef = useRef(1);
+  const [maxLines, setMaxLines] = useState(1);
+  const waitingToneRef = useRef(null);
+  const attachedPcsRef = useRef(new WeakSet());
+
+  const metaOf = useCallback((session) => {
+    const m = sessionMetaRef.current;
+    let meta = m.get(session);
+    if (!meta) {
+      meta = { connectedAt: null, dbCallId: null, remoteNumber: '', fromNumber: null, direction: null };
+      m.set(session, meta);
+    }
+    return meta;
+  }, []);
+
+  const syncLines = useCallback(() => {
+    const list = parkedRef.current.filter((l) => !l.session.isEnded?.());
+    parkedRef.current = list;
+    setLines(
+      list.map((l) => {
+        const meta = metaOf(l.session);
+        return {
+          key: l.key,
+          status: l.status,
+          remoteNumber: meta.remoteNumber,
+          direction: meta.direction,
+          connectedAt: meta.connectedAt,
+          callId: meta.dbCallId,
+        };
+      })
+    );
+    const waiting = list.some((l) => l.status === 'waiting');
+    if (waiting && !waitingToneRef.current) {
+      soundManager.playCallWaiting?.();
+      waitingToneRef.current = setInterval(() => soundManager.playCallWaiting?.(), 4000);
+    } else if (!waiting && waitingToneRef.current) {
+      clearInterval(waitingToneRef.current);
+      waitingToneRef.current = null;
+    }
+  }, [metaOf]);
+
+  /** Lines this account may use at once (plan maxConcurrentCalls; 1 when unknown or not a fair-use plan). */
+  const refreshLineLimit = useCallback(async () => {
+    try {
+      const res = await API.get('/api/dialer-plan/usage', { timeout: 8000 });
+      if (res?.data?.success) {
+        const n = res.data.fairUse ? Number(res.data.limits?.maxConcurrentCalls) : 1;
+        const next = Number.isFinite(n) && n >= 1 ? Math.min(4, Math.floor(n)) : 1;
+        maxLinesRef.current = next;
+        setMaxLines(next);
+      }
+    } catch {
+      /* keep the last known limit */
+    }
+    return maxLinesRef.current;
+  }, []);
+
   useWakeLock(
     callState === CALL_STATES.ACTIVE ||
       callState === CALL_STATES.RINGING ||
@@ -127,9 +228,9 @@ export const FsCallProvider = ({ children }) => {
   // TelephonyProvider must never swap engines under a live call.
   useEffect(() => {
     try {
-      window.__otodialCallActive = callState !== CALL_STATES.IDLE;
+      window.__otodialCallActive = callState !== CALL_STATES.IDLE || lines.length > 0;
     } catch {}
-  }, [callState]);
+  }, [callState, lines]);
 
   // Remote audio element
   useEffect(() => {
@@ -155,32 +256,121 @@ export const FsCallProvider = ({ children }) => {
 
   const attachRemoteAudio = useCallback((pc) => {
     if (!pc) return;
+    // Only the foreground line plays: a held line's renegotiation must never take over the speaker.
+    const isForeground = () => {
+      const fg = sessionRef.current?.connection;
+      return !fg || fg === pc;
+    };
     const attach = (stream) => {
-      if (!stream || !audioRef.current) return;
+      if (!stream || !audioRef.current || !isForeground()) return;
       audioRef.current.srcObject = stream;
       const p = audioRef.current.play?.();
       if (p?.catch) p.catch((e) => fsLog('audio_play_blocked', { error: e?.message }));
     };
-    pc.addEventListener('track', (ev) => attach(ev.streams?.[0] || new MediaStream([ev.track])));
+    if (!attachedPcsRef.current.has(pc)) {
+      attachedPcsRef.current.add(pc);
+      pc.addEventListener('track', (ev) => attach(ev.streams?.[0] || new MediaStream([ev.track])));
+    }
     const receivers = pc.getReceivers?.() || [];
     const tracks = receivers.map((r) => r.track).filter(Boolean);
     if (tracks.length) attach(new MediaStream(tracks));
   }, []);
 
-  const startDuration = useCallback(() => {
+  /** Timer from the line's connect time, so swapping lines keeps each call's real duration. */
+  const startDuration = useCallback((fromTs) => {
     if (durationTimerRef.current) clearInterval(durationTimerRef.current);
-    durationRef.current = 0;
-    setCallDuration(0);
-    durationTimerRef.current = setInterval(() => {
-      durationRef.current += 1;
+    const base = Number(fromTs) || Date.now();
+    const tick = () => {
+      durationRef.current = Math.max(0, Math.floor((Date.now() - base) / 1000));
       setCallDuration(durationRef.current);
-    }, 1000);
+    };
+    tick();
+    durationTimerRef.current = setInterval(tick, 1000);
   }, []);
 
   const stopDuration = useCallback(() => {
     if (durationTimerRef.current) clearInterval(durationTimerRef.current);
     durationTimerRef.current = null;
   }, []);
+
+  /** Make a parked line the foreground call (held lines stay on hold until Resume/Swap). */
+  const promoteToForeground = useCallback(
+    (line) => {
+      parkedRef.current = parkedRef.current.filter((l) => l !== line);
+      const s = line.session;
+      const meta = metaOf(s);
+      sessionRef.current = s;
+      dbCallIdRef.current = meta.dbCallId || null;
+      setActiveCallId(meta.dbCallId || null);
+      setActiveFromNumber(meta.fromNumber || null);
+      setRemoteNumber(meta.remoteNumber || '');
+      setCallPhaseLabel(null);
+      if (line.status === 'waiting') {
+        setIncomingCall({ id: s.id, from: meta.remoteNumber, to: meta.fromNumber, engine: 'freeswitch' });
+        setIsOnHold(false);
+        setIsMuted(false);
+        setState(CALL_STATES.INCOMING);
+        soundManager.startRingtone();
+      } else {
+        setIncomingCall(null);
+        setIsOnHold(Boolean(s.isOnHold?.().local));
+        setIsMuted(Boolean(s.isMuted?.().audio));
+        setState(CALL_STATES.ACTIVE);
+        startDuration(meta.connectedAt || Date.now());
+        attachRemoteAudio(s.connection);
+      }
+      syncLines();
+    },
+    [attachRemoteAudio, metaOf, setState, startDuration, syncLines]
+  );
+
+  /** Promote the next parked line (held first, then call waiting). Returns false when none is left. */
+  const promoteNextParked = useCallback(() => {
+    const remaining = parkedRef.current.filter((l) => !l.session.isEnded?.());
+    parkedRef.current = remaining;
+    const next = remaining.find((l) => l.status === 'held') || remaining.find((l) => l.status === 'waiting');
+    if (!next) {
+      syncLines();
+      return null;
+    }
+    promoteToForeground(next);
+    fsLog('line_promoted', { status: next.status });
+    return next;
+  }, [promoteToForeground, syncLines]);
+
+  /** Hold the connected foreground call and move it to the lines list. */
+  const parkForeground = useCallback(() => {
+    const s = sessionRef.current;
+    if (!s || s.isEnded?.() || callStateRef.current !== CALL_STATES.ACTIVE) return false;
+    const line = { key: s.id || `line-${Date.now()}`, session: s, status: 'held' };
+    parkedRef.current = [line, ...parkedRef.current.filter((l) => l.session !== s)];
+    holdSessionSafe(s, () => parkedRef.current.includes(line));
+    sessionRef.current = null;
+    dbCallIdRef.current = null;
+    stopDuration();
+    if (audioRef.current) audioRef.current.srcObject = null;
+    setIsOnHold(false);
+    setIsMuted(false);
+    syncLines();
+    fsLog('line_parked', { lines: parkedRef.current.length + 1 });
+    return true;
+  }, [stopDuration, syncLines]);
+
+  /** A held or waiting line ended (remote hangup, our End/Decline, or failure). */
+  const removeParked = useCallback(
+    (session, reason) => {
+      const before = parkedRef.current.length;
+      parkedRef.current = parkedRef.current.filter((l) => l.session !== session);
+      if (parkedRef.current.length === before) return;
+      fsLog('line_ended', { reason });
+      syncLines();
+      setTimeout(() => notifySubscriptionChanged({ reason: 'fs_call_ended' }), 1500);
+      try {
+        window.dispatchEvent(new CustomEvent('otodial:calls-changed'));
+      } catch {}
+    },
+    [syncLines]
+  );
 
   const endCallUi = useCallback(
     (reason) => {
@@ -205,28 +395,33 @@ export const FsCallProvider = ({ children }) => {
       setIsOnHold(false);
       setCallPhaseLabel(null);
       if (audioRef.current) audioRef.current.srcObject = null;
-      setState(CALL_STATES.IDLE);
+      // Another line is still up: show it (still on hold) instead of closing the call screen.
+      const next = promoteNextParked();
+      if (!next) setState(CALL_STATES.IDLE);
       setIsMinimized(false);
       if (wasLive) {
-        soundManager.playEnded();
+        if (next?.status !== 'waiting') soundManager.playEnded();
         // Server finalizes the call + billing from FreeSWITCH events; refresh balances/recents.
         setTimeout(() => notifySubscriptionChanged({ reason: 'fs_call_ended' }), 1500);
         try {
           window.dispatchEvent(new CustomEvent('otodial:calls-changed'));
         } catch {}
       }
-      if (pendingRefreshRef.current) {
+      if (pendingRefreshRef.current && !next) {
         pendingRefreshRef.current = false;
         // eslint-disable-next-line no-use-before-define
         setTimeout(() => restartUa('deferred_credential_refresh'), 500);
       }
     },
-    [setState, stopDuration]
+    [promoteNextParked, setState, stopDuration]
   );
 
   const bindSession = useCallback(
-    (session, direction) => {
-      sessionRef.current = session;
+    (session, direction, foreground = true) => {
+      if (foreground) sessionRef.current = session;
+      const meta = metaOf(session);
+      if (!meta.direction) meta.direction = direction;
+      const isFg = () => sessionRef.current === session;
       // Don't wait for full ICE gathering (can take 10s+): go as soon as we have a public candidate.
       let iceTimer = null;
       session.on('icecandidate', (e) => {
@@ -248,7 +443,7 @@ export const FsCallProvider = ({ children }) => {
       session.on('peerconnection:createanswerfailed', (err) => fsLog('create_answer_failed', { error: err?.message || String(err) }));
       session.on('peerconnection:createofferfailed', (err) => fsLog('create_offer_failed', { error: err?.message || String(err) }));
       session.on('progress', (e) => {
-        if (direction !== 'outbound') return;
+        if (direction !== 'outbound' || !isFg()) return;
         const code = e?.response?.status_code;
         setState(CALL_STATES.RINGING);
         setCallPhaseLabel('Ringing...');
@@ -257,23 +452,41 @@ export const FsCallProvider = ({ children }) => {
       });
       session.on('accepted', () => {
         fsLog('accepted', { direction });
+        if (!meta.connectedAt) meta.connectedAt = Date.now();
+        if (!isFg()) {
+          syncLines();
+          return;
+        }
         answeringRef.current = false;
         soundManager.stopRingback();
         soundManager.stopRingtone();
         soundManager.playConnected();
         setState(CALL_STATES.ACTIVE);
         setCallPhaseLabel(null);
-        startDuration();
+        startDuration(meta.connectedAt);
         attachRemoteAudio(session.connection);
       });
-      session.on('confirmed', () => attachRemoteAudio(session.connection));
-      session.on('hold', () => setIsOnHold(true));
-      session.on('unhold', () => setIsOnHold(false));
-      session.on('ended', (e) => endCallUi(`ended:${e?.cause || ''}`));
+      session.on('confirmed', () => {
+        if (isFg()) attachRemoteAudio(session.connection);
+      });
+      session.on('hold', () => {
+        if (isFg()) setIsOnHold(true);
+      });
+      session.on('unhold', () => {
+        if (isFg()) setIsOnHold(false);
+      });
+      session.on('ended', (e) => {
+        if (isFg()) endCallUi(`ended:${e?.cause || ''}`);
+        else removeParked(session, `ended:${e?.cause || ''}`);
+      });
       session.on('failed', (e) => {
         const cause = e?.cause || '';
         const code = e?.message?.status_code;
-        fsLog('failed', { direction, cause, code: code || null, originator: e?.originator || null });
+        fsLog('failed', { direction, cause, code: code || null, originator: e?.originator || null, fg: isFg() });
+        if (!isFg()) {
+          removeParked(session, `failed:${cause}`);
+          return;
+        }
         if (direction === 'outbound' && !['Canceled', 'Terminated'].includes(cause)) {
           if (cause === 'Busy') setError('The number is busy.');
           else if (cause === 'Rejected' || code === 403 || code === 603) setError('Call was rejected.');
@@ -283,22 +496,46 @@ export const FsCallProvider = ({ children }) => {
         endCallUi(`failed:${cause}:${code || ''}`);
       });
     },
-    [attachRemoteAudio, endCallUi, setState, startDuration]
+    [attachRemoteAudio, endCallUi, metaOf, removeParked, setState, startDuration, syncLines]
   );
 
   const onNewSession = useCallback(
     (data) => {
       const { session, originator, request } = data;
       if (originator !== 'remote') return;
-      if (sessionRef.current || callStateRef.current !== CALL_STATES.IDLE) {
-        try {
-          session.terminate({ status_code: 486, reason_phrase: 'Busy Here' });
-        } catch {}
-        return;
-      }
       const caller =
         request?.getHeader?.('X-Oto-Caller') || session.remote_identity?.uri?.user || 'Unknown';
       const did = request?.getHeader?.('X-Oto-Did') || null;
+      const meta = metaOf(session);
+      Object.assign(meta, { remoteNumber: caller, fromNumber: did, direction: 'inbound', dbCallId: null });
+      if (sessionRef.current || callStateRef.current !== CALL_STATES.IDLE) {
+        // Call waiting: only on a connected call, one waiting call at a time, within the plan's lines.
+        const lineCount = 1 + parkedRef.current.length;
+        const canWait =
+          callStateRef.current === CALL_STATES.ACTIVE &&
+          !parkedRef.current.some((l) => l.status === 'waiting') &&
+          lineCount < maxLinesRef.current;
+        if (!canWait) {
+          fsLog('incoming_busy', { lines: lineCount, maxLines: maxLinesRef.current });
+          try {
+            session.terminate({ status_code: 486, reason_phrase: 'Busy Here' });
+          } catch {}
+          return;
+        }
+        fsLog('call_waiting', { caller, did });
+        bindSession(session, 'inbound', false);
+        parkedRef.current = [...parkedRef.current, { key: session.id, session, status: 'waiting' }];
+        syncLines();
+        setIsMinimized(false);
+        try {
+          if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+            const who = lookupContactName(caller) || formatPhonePretty(caller) || caller;
+            const n = new Notification('Call waiting · Otodial', { body: who, tag: 'otodial-call-waiting' });
+            n.onclick = () => window.focus();
+          }
+        } catch {}
+        return;
+      }
       fsLog('incoming', { caller, did });
       bindSession(session, 'inbound');
       setRemoteNumber(caller);
@@ -320,7 +557,7 @@ export const FsCallProvider = ({ children }) => {
         }
       } catch {}
     },
-    [bindSession, setState]
+    [bindSession, metaOf, setState, syncLines]
   );
 
   const stopUa = useCallback(() => {
@@ -409,6 +646,7 @@ export const FsCallProvider = ({ children }) => {
         // eslint-disable-next-line no-use-before-define
         scheduleRefresh(ms);
         fsLog('ua_ready', { registered: ok, expiresAt: c.expiresAt });
+        refreshLineLimit();
         return ok;
       } catch (e) {
         fsLog('init_failed', { error: e?.message });
@@ -420,7 +658,7 @@ export const FsCallProvider = ({ children }) => {
       }
     })();
     return initPromiseRef.current;
-  }, [onNewSession, stopUa]);
+  }, [onNewSession, refreshLineLimit, stopUa]);
 
   const restartUa = useCallback(
     async (reason) => {
@@ -455,6 +693,13 @@ export const FsCallProvider = ({ children }) => {
       if (t) clearTimeout(t);
       stopDuration();
       soundManager.stopAll();
+      if (waitingToneRef.current) clearInterval(waitingToneRef.current);
+      for (const l of parkedRef.current) {
+        try {
+          if (!l.session.isEnded?.()) l.session.terminate();
+        } catch {}
+      }
+      parkedRef.current = [];
       const s = sessionRef.current;
       if (s && !s.isEnded?.()) {
         try {
@@ -470,8 +715,33 @@ export const FsCallProvider = ({ children }) => {
     async (destinationNumber, callerIdNumber) => {
       setError(null);
       if (callStateRef.current !== CALL_STATES.IDLE) {
-        setError('Finish the current call first.');
-        return false;
+        // Second line: hold the connected call and dial on a new line (plan limit; server re-checks).
+        if (
+          callStateRef.current !== CALL_STATES.ACTIVE ||
+          !sessionRef.current ||
+          parkedRef.current.some((l) => l.status === 'waiting')
+        ) {
+          setError('Finish the current call first.');
+          return false;
+        }
+        if (!toNanpE164(destinationNumber)) {
+          setError('Only US and Canada (+1) numbers can be called.');
+          return false;
+        }
+        const limit = await refreshLineLimit();
+        if (1 + parkedRef.current.length >= limit) {
+          setError(
+            limit <= 1
+              ? 'Your plan allows 1 call at a time. Upgrade to Super ($29.99/mo) for a second line.'
+              : `All ${limit} lines are in use. End a call first, or add an Extra User + Concurrent Line ($12/mo).`
+          );
+          return false;
+        }
+        if (!parkForeground()) {
+          setError('Finish the current call first.');
+          return false;
+        }
+        fsLog('new_line', { lines: parkedRef.current.length + 1, limit });
       }
       const to = toNanpE164(destinationNumber);
       if (!to) {
@@ -529,6 +799,7 @@ export const FsCallProvider = ({ children }) => {
             peerconnection: (e) => attachRemoteAudio(e.peerconnection),
           },
         });
+        Object.assign(metaOf(session), { dbCallId: call._id, remoteNumber: to, fromNumber: from, direction: 'outbound' });
         bindSession(session, 'outbound');
         setState(CALL_STATES.CONNECTING);
         fsLog('outbound_invite', { callId: call._id, to, from });
@@ -545,11 +816,12 @@ export const FsCallProvider = ({ children }) => {
         setActiveFromNumber(null);
         sessionRef.current = null;
         setCallPhaseLabel(null);
-        setState(CALL_STATES.IDLE);
+        // A held line is still up: bring it back (on hold) instead of closing the call screen.
+        if (!promoteNextParked()) setState(CALL_STATES.IDLE);
         return false;
       }
     },
-    [attachRemoteAudio, bindSession, initializeClient, setState]
+    [attachRemoteAudio, bindSession, initializeClient, metaOf, parkForeground, promoteNextParked, refreshLineLimit, setState]
   );
 
   // Idempotent: answer() moves the JsSIP session to ANSWERED (status 5) immediately while it gets the
@@ -611,6 +883,60 @@ export const FsCallProvider = ({ children }) => {
       }, 50);
     }
   }, [endCallUi, setState]);
+
+  /** Swap: hold the current call and resume a held line. */
+  const swapLine = useCallback(
+    (key) => {
+      const target = parkedRef.current.find((l) => l.key === key && l.status === 'held');
+      if (!target) return false;
+      if (sessionRef.current && !parkForeground()) {
+        setError('Wait until this call connects before switching lines.');
+        return false;
+      }
+      setError(null);
+      promoteToForeground(target);
+      resumeSessionSafe(target.session, () => sessionRef.current === target.session);
+      setIsOnHold(false);
+      fsLog('line_swapped', { lines: parkedRef.current.length + 1 });
+      return true;
+    },
+    [parkForeground, promoteToForeground]
+  );
+
+  /** End a held line, or decline a waiting call, without touching the foreground call. */
+  const hangUpLine = useCallback(
+    (key) => {
+      const line = parkedRef.current.find((l) => l.key === key);
+      if (!line) return;
+      try {
+        if (line.status === 'waiting') line.session.terminate({ status_code: 486, reason_phrase: 'Busy Here' });
+        else if (!line.session.isEnded?.()) line.session.terminate();
+      } catch {}
+      removeParked(line.session, line.status === 'waiting' ? 'waiting_declined' : 'held_line_hangup');
+    },
+    [removeParked]
+  );
+
+  /** Call waiting: hold the current call and answer the waiting one. */
+  const answerWaitingCall = useCallback(
+    (key) => {
+      const line = parkedRef.current.find((l) => l.key === key && l.status === 'waiting');
+      if (!line) return false;
+      if (sessionRef.current && !parkForeground()) {
+        setError('Finish connecting the current call first.');
+        return false;
+      }
+      promoteToForeground(line);
+      answerCall();
+      return true;
+    },
+    [answerCall, parkForeground, promoteToForeground]
+  );
+
+  // Keep the line limit fresh (plan or seat changes) whenever a call connects.
+  useEffect(() => {
+    if (callState === CALL_STATES.ACTIVE) refreshLineLimit();
+  }, [callState, refreshLineLimit]);
 
   const toggleMute = useCallback(() => {
     const s = sessionRef.current;
@@ -729,6 +1055,16 @@ export const FsCallProvider = ({ children }) => {
     activeCallId,
     activeFromNumber,
     supportsConference: true,
+    supportsLines: true,
+    lines,
+    maxLines,
+    canAddLine:
+      callState === CALL_STATES.ACTIVE && 1 + lines.length < maxLines && !lines.some((l) => l.status === 'waiting'),
+    swapLine,
+    hangUpLine,
+    answerWaitingCall,
+    declineWaitingCall: hangUpLine,
+    refreshLineLimit,
     initializeClient,
     makeCall,
     answerCall,

@@ -365,7 +365,47 @@ export async function checkOutboundCallAllowed({ accountUserId, actorUserId = nu
     );
   }
   invalidateFairUseCache(ctx.userId);
-  return { ok: true, fairUse: true, planKey: ctx.planKey, dailyOutboundCalls: daily.count, limits: ctx.limits };
+  return {
+    ok: true,
+    fairUse: true,
+    planKey: ctx.planKey,
+    subscriptionId: ctx.subscriptionId,
+    dailyOutboundCalls: daily.count,
+    limits: ctx.limits,
+  };
+}
+
+/**
+ * Post-create concurrency check that closes the count-then-create race (two lines dialing in the
+ * same instant): among the account's active calls, the oldest `limit` win; a newer call over the
+ * limit is refused before any credit reservation or FreeSWITCH authorization.
+ */
+export async function confirmConcurrencySlot({ accountUserId, callId, limit }) {
+  const max = Math.max(1, Math.floor(Number(limit) || 1));
+  const rows = await Call.collection
+    .find(
+      {
+        user: oid(accountUserId),
+        status: { $in: ACTIVE_OUTBOUND_STATUSES },
+        updatedAt: { $gte: new Date(Date.now() - ACTIVE_CALL_MAX_AGE_MS) },
+      },
+      { projection: { _id: 1 } }
+    )
+    .sort({ _id: 1 })
+    .limit(max + 50)
+    .toArray();
+  const idx = rows.findIndex((r) => String(r._id) === String(callId));
+  if (idx === -1 || idx < max) return { ok: true, active: rows.length };
+  return { ok: false, active: rows.length, limit: max };
+}
+
+/** Give back a daily-cap reservation for a call that was refused after it was reserved. */
+export async function releaseDailyOutboundCall(subscriptionId, now = new Date()) {
+  if (!subscriptionId) return;
+  await Subscription.collection.updateOne(
+    { _id: oid(subscriptionId), "fairUse.dailyKey": utcDayKey(now), "fairUse.dailyOutboundCalls": { $gt: 0 } },
+    { $inc: { "fairUse.dailyOutboundCalls": -1 } }
+  );
 }
 
 /**
@@ -767,6 +807,8 @@ export default {
   getFairUseContext,
   isFairUseAccount,
   checkOutboundCallAllowed,
+  confirmConcurrencySlot,
+  releaseDailyOutboundCall,
   checkVoiceBalance,
   meterCompletedCall,
   holdSmsSegments,

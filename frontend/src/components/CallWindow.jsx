@@ -83,6 +83,64 @@ function ControlButton({ label, active = false, tone = 'default', onClick, child
   );
 }
 
+/** One extra line (held call or call waiting) above the call controls. */
+function LineRow({ line, canSwap, formatDuration, onSwap, onEnd, onAnswer, onDecline }) {
+  const name = useContactName(line.remoteNumber);
+  const pretty = formatPhonePretty(line.remoteNumber) || line.remoteNumber || 'Unknown';
+  const waiting = line.status === 'waiting';
+  const secs = line.connectedAt ? Math.max(0, Math.floor((Date.now() - line.connectedAt) / 1000)) : 0;
+  return (
+    <div
+      className={`flex items-center gap-2 rounded-2xl border px-3 py-2 backdrop-blur ${
+        waiting ? 'bg-sky-500/15 border-sky-300/30' : 'bg-amber-400/10 border-amber-300/25'
+      }`}
+      data-testid={waiting ? 'call-waiting-row' : 'held-line-row'}
+    >
+      <span className={`flex-shrink-0 w-2 h-2 rounded-full ${waiting ? 'bg-sky-300 animate-pulse' : 'bg-amber-300'}`} />
+      <div className="flex-1 min-w-0 text-left">
+        <p className="text-sm font-medium truncate">{name || pretty}</p>
+        <p className="text-[11px] text-white/60 truncate">
+          {waiting ? 'Call waiting · your call goes on hold' : `On hold · ${formatDuration(secs)}`}
+        </p>
+      </div>
+      {waiting ? (
+        <>
+          <button type="button" onClick={onDecline} className="flex-shrink-0 px-3 py-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-xs font-semibold">
+            Decline
+          </button>
+          <button type="button" onClick={onAnswer} className="flex-shrink-0 px-3 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-xs font-semibold">
+            Answer
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={onSwap}
+            disabled={!canSwap}
+            title={canSwap ? 'Hold the current call and resume this one' : 'Available once the current call connects'}
+            className="flex-shrink-0 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold disabled:opacity-40"
+          >
+            Swap
+          </button>
+          <button type="button" onClick={onEnd} aria-label="End held call" className="flex-shrink-0 px-3 py-1.5 rounded-full bg-rose-500/85 hover:bg-rose-600 text-xs font-semibold">
+            End
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NewLineIcon() {
+  return (
+    <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 5.5A2.5 2.5 0 015.5 3h1.2a1 1 0 01.95.68l1.1 3.3a1 1 0 01-.5 1.2l-1.5.75a11 11 0 005.3 5.3l.75-1.5a1 1 0 011.2-.5l3.3 1.1a1 1 0 01.68.95v1.2A2.5 2.5 0 0115.5 18h-.5C8.6 18 3 12.4 3 6v-.5z" />
+      <path strokeLinecap="round" d="M18 3v6M15 6h6" />
+    </svg>
+  );
+}
+
 export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMinimize }) {
   const callContext = useCall();
   const callState = callContext?.callState || CALL_STATES.IDLE;
@@ -110,6 +168,14 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
   const supportsConference = callContext?.supportsConference || false;
   const isActive = callContext?.isActive || false;
   const callId = callContext?.activeCallId || callContext?.callId || callContext?.call?.id || callContext?.call?._id || null;
+  // Multi-line (FreeSWITCH engine): held lines, call waiting and "New line" on plans with 2+ lines.
+  const supportsLines = Boolean(callContext?.supportsLines);
+  const lines = supportsLines ? callContext?.lines || [] : [];
+  const maxLines = callContext?.maxLines || 1;
+  const canAddLine = Boolean(callContext?.canAddLine);
+  const [showNewLine, setShowNewLine] = useState(false);
+  const [newLineNumber, setNewLineNumber] = useState('');
+  const [newLineBusy, setNewLineBusy] = useState(false);
 
   const { toast } = useToast();
 
@@ -144,6 +210,7 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
       setShowDialpad(false);
       setAudioMenuOpen(false);
       setShowConference(false);
+      setShowNewLine(false);
     }
     if (callState === CALL_STATES.IDLE || callState === CALL_STATES.INCOMING) setDtmfDigits('');
   }, [callState]);
@@ -161,6 +228,12 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [recordingActive]);
+
+  // Each line has its own recording state; reset the indicator when the foreground line changes.
+  useEffect(() => {
+    setRecordingActive(false);
+    setRecordingError(null);
+  }, [callId]);
 
   // Fetch recording state on connect & apply pre-call choice
   useEffect(() => {
@@ -257,6 +330,37 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isConnected, handleDialpadDigit, showDialpad]);
 
+  const openNewLine = () => {
+    if (!canAddLine) {
+      toast({
+        type: 'info',
+        message:
+          maxLines <= 1
+            ? 'Your plan allows 1 call at a time. Upgrade to Super ($29.99/mo) for a second line.'
+            : lines.some((l) => l.status === 'waiting')
+              ? 'Answer or decline the waiting call first.'
+              : `All ${maxLines} lines are in use. End a call first, or add an Extra User + Concurrent Line ($12/mo).`,
+      });
+      return;
+    }
+    setShowConference(false);
+    setShowNewLine((v) => !v);
+  };
+
+  const submitNewLine = async (e) => {
+    e.preventDefault();
+    const number = newLineNumber.trim();
+    if (!number || newLineBusy) return;
+    setNewLineBusy(true);
+    setShowNewLine(false);
+    try {
+      const ok = await callContext?.makeCall?.(number, callContext?.activeFromNumber || undefined);
+      if (ok) setNewLineNumber('');
+    } finally {
+      setNewLineBusy(false);
+    }
+  };
+
   const handleEndCall = () => {
     hangUp();
     onCallEnd?.();
@@ -316,6 +420,23 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
           </span>
         </div>
       </div>
+
+      {lines.length > 0 && (
+        <div className="px-3 pt-1 space-y-1.5 relative z-20" data-testid="call-lines">
+          {lines.map((l) => (
+            <LineRow
+              key={l.key}
+              line={l}
+              canSwap={isConnected}
+              formatDuration={formatDuration}
+              onSwap={() => callContext?.swapLine?.(l.key)}
+              onEnd={() => callContext?.hangUpLine?.(l.key)}
+              onAnswer={() => callContext?.answerWaitingCall?.(l.key)}
+              onDecline={() => callContext?.declineWaitingCall?.(l.key)}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Caller Header */}
       <div className={`flex flex-col items-center px-6 relative z-10 text-center ${compact ? 'pt-1 pb-2' : 'flex-1 justify-center pb-4'}`}>
@@ -483,6 +604,13 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
                 </ControlButton>
               </div>
             )}
+            {supportsLines && isActive && (
+              <div className="col-start-2 flex justify-center">
+                <ControlButton label="New line" active={showNewLine} onClick={openNewLine}>
+                  <NewLineIcon />
+                </ControlButton>
+              </div>
+            )}
           </div>
 
           {/* Recording error toast inline */}
@@ -511,6 +639,45 @@ export default function CallWindow({ contactName, contactAvatar, onCallEnd, onMi
               <div className="w-full max-w-sm mx-auto animate-slide-up">
                 <ConferencePanel onClose={() => setShowConference(false)} />
               </div>
+            </div>
+          )}
+
+          {/* New line: hold this call and dial another number */}
+          {showNewLine && supportsLines && isActive && (
+            <div className="absolute inset-0 z-20 flex items-end px-4" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
+              <form
+                onSubmit={submitNewLine}
+                className="w-full max-w-sm mx-auto animate-slide-up rounded-3xl bg-slate-900/95 border border-white/10 p-4 shadow-2xl"
+                data-testid="new-line-panel"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="text-sm font-semibold">Call on a new line</h3>
+                  <button type="button" onClick={() => setShowNewLine(false)} className="text-sm text-white/60 hover:text-white">
+                    Cancel
+                  </button>
+                </div>
+                <p className="text-xs text-white/60 mb-3">{title} goes on hold. Swap between lines any time.</p>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoFocus
+                  value={newLineNumber}
+                  onChange={(e) => setNewLineNumber(e.target.value)}
+                  placeholder="(555) 123-4567"
+                  aria-label="Number to call on a new line"
+                  className="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-base text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                />
+                <button
+                  type="submit"
+                  disabled={newLineBusy || !newLineNumber.trim()}
+                  className="mt-3 w-full rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 py-2.5 text-sm font-semibold"
+                >
+                  {newLineBusy ? 'Calling…' : 'Call'}
+                </button>
+                <p className="mt-2 text-[11px] text-white/45 text-center">
+                  Line {lines.length + 2} of {maxLines}
+                </p>
+              </form>
             </div>
           )}
 

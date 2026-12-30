@@ -41,7 +41,13 @@ import {
 } from "../services/callCreditBillingService.js";
 import { isRatingV1Enabled, CALL_BILLING_EVENT } from "../services/telecomRatingEngine.js";
 import { assertUserHasOutboundDialCredits } from "../services/telecomCreditGuard.js";
-import { checkOutboundCallAllowed, getFairUseContext, meterCompletedCall } from "../services/dialerFairUseService.js";
+import {
+  checkOutboundCallAllowed,
+  confirmConcurrencySlot,
+  getFairUseContext,
+  meterCompletedCall,
+  releaseDailyOutboundCall,
+} from "../services/dialerFairUseService.js";
 import { finalizeTelecomCallAccounting } from "../services/telecomCallAccountingService.js";
 import { applyOutboundProfitThrottle, getUserProfitGuardrails } from "../services/profitGuardrailService.js";
 import {
@@ -490,8 +496,9 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
 
     // Fair-use guardrails: pause flag, $0 wallet over the monthly cap, concurrency, 1 CPS per user,
     // daily outbound cap (reserved atomically). No-op for plans on the telecom-credit engine.
+    let fairUseGate = null;
     if (direction === "outbound" && fairUseCtx) {
-      const fairUseGate = await checkOutboundCallAllowed({
+      fairUseGate = await checkOutboundCallAllowed({
         accountUserId: req.userId,
         actorUserId: req.actorUserId || req.userId,
       });
@@ -591,6 +598,26 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
         success: false,
         error: "Call not saved in database",
       });
+    }
+
+    // Fair-use plans: re-check the concurrent-call limit now that this call row exists (race-safe).
+    if (direction === "outbound" && fairUseGate?.ok && fairUseGate.fairUse && fairUseGate.limits) {
+      const slot = await confirmConcurrencySlot({
+        accountUserId: req.userId,
+        callId: call._id,
+        limit: fairUseGate.limits.maxConcurrentCalls,
+      }).catch(() => ({ ok: true }));
+      if (!slot.ok) {
+        await Call.deleteOne({ _id: call._id }).catch(() => {});
+        await releaseDailyOutboundCall(fairUseGate.subscriptionId).catch(() => {});
+        const n = fairUseGate.limits.maxConcurrentCalls;
+        return res.status(429).json({
+          success: false,
+          code: "CONCURRENCY_LIMIT",
+          error: `Your ${fairUseGate.limits.planName} plan allows ${n} active call${n === 1 ? "" : "s"} at a time. Finish a call first.`,
+          upgradeUrl: "/billing",
+        });
+      }
     }
 
     console.log("[CALL CREATED]", {

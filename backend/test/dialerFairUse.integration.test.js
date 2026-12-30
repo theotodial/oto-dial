@@ -158,6 +158,39 @@ test("Basic: 1 concurrent call, 1 CPS, 150 calls/day", { skip }, async () => {
   assert.match(daily.error, /150 outbound calls.*00:00 UTC/);
 });
 
+test("concurrency race: post-create slot check keeps only the oldest N active calls; daily reservation released", { skip }, async () => {
+  const b = await makeAccount({ plan: "basic" });
+  const mk = async () =>
+    (await M.Call.collection.insertOne({ user: b.userId, direction: "outbound", status: "initiated", createdAt: new Date(), updatedAt: new Date() })).insertedId;
+  // Two Basic dials raced past the pre-create count: exactly one keeps its slot.
+  const c1 = await mk();
+  const c2 = await mk();
+  assert.equal((await S.fu.confirmConcurrencySlot({ accountUserId: b.userId, callId: c1, limit: 1 })).ok, true);
+  const lost = await S.fu.confirmConcurrencySlot({ accountUserId: b.userId, callId: c2, limit: 1 });
+  assert.equal(lost.ok, false);
+  assert.equal(lost.limit, 1);
+  // Super (2 lines): second line fits, a third racing call does not.
+  const s = await makeAccount({ plan: "super" });
+  const mks = async () =>
+    (await M.Call.collection.insertOne({ user: s.userId, direction: "outbound", status: "in-progress", createdAt: new Date(), updatedAt: new Date() })).insertedId;
+  const s1 = await mks();
+  const s2 = await mks();
+  const s3 = await mks();
+  assert.equal((await S.fu.confirmConcurrencySlot({ accountUserId: s.userId, callId: s1, limit: 2 })).ok, true);
+  assert.equal((await S.fu.confirmConcurrencySlot({ accountUserId: s.userId, callId: s2, limit: 2 })).ok, true);
+  assert.equal((await S.fu.confirmConcurrencySlot({ accountUserId: s.userId, callId: s3, limit: 2 })).ok, false);
+  // Ended calls free their slot.
+  await M.Call.collection.updateOne({ _id: s1 }, { $set: { status: "completed" } });
+  assert.equal((await S.fu.confirmConcurrencySlot({ accountUserId: s.userId, callId: s3, limit: 2 })).ok, true);
+  // Refused call gives its daily reservation back (never below 0).
+  await M.Subscription.collection.updateOne({ _id: s.subId }, { $set: { "fairUse.dailyOutboundCalls": 3, "fairUse.dailyKey": S.fu.utcDayKey() } });
+  await S.fu.releaseDailyOutboundCall(s.subId);
+  assert.equal((await M.Subscription.collection.findOne({ _id: s.subId })).fairUse.dailyOutboundCalls, 2);
+  await M.Subscription.collection.updateOne({ _id: s.subId }, { $set: { "fairUse.dailyOutboundCalls": 0 } });
+  await S.fu.releaseDailyOutboundCall(s.subId);
+  assert.equal((await M.Subscription.collection.findOne({ _id: s.subId })).fairUse.dailyOutboundCalls, 0);
+});
+
 test("Super: 2 concurrent calls (0 seats) and 3 with 1 extra seat; 300 vs 450 calls/day", { skip }, async () => {
   const a = await makeAccount({ plan: "super" });
   await activeCall(a.userId);
