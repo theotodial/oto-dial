@@ -17,6 +17,7 @@ import { getDialCountriesForUser, validateOutboundDestination } from '../utils/c
 import { fetchProjectedBalance } from '../services/projectedCreditService';
 import DialPad from '../components/dialer/DialPad';
 import useDialerUsage from '../components/billing/useDialerUsage';
+import { smsCounterLabel } from '../utils/smsSegments';
 import CallerAvatar from '../components/dialer/CallerAvatar';
 import { formatPhonePretty, samePhone, toDialE164 } from '../utils/phoneFormat';
 import { notifyContactsChanged, primeContactDirectory } from '../utils/contactDirectory';
@@ -2153,6 +2154,11 @@ function Recents() {
                     <IosSendArrowIcon className="w-4 h-4" />
                   </button>
                 </form>
+                {inputMessage.trim() && (
+                  <p className="mt-1 pr-12 text-right text-[11px] text-gray-500 dark:text-slate-400" aria-live="polite" data-testid="sms-segment-counter">
+                    {smsCounterLabel(inputMessage.trim())}
+                  </p>
+                )}
               </div>
             </div>
           ) : (
@@ -2466,6 +2472,11 @@ function Recents() {
                     <IosSendArrowIcon className="w-4 h-4" />
                   </button>
                 </form>
+                {inputMessage.trim() && (
+                  <p className="mt-1 pr-12 text-right text-[11px] text-gray-500 dark:text-slate-400" aria-live="polite" data-testid="sms-segment-counter">
+                    {smsCounterLabel(inputMessage.trim())}
+                  </p>
+                )}
               </div>
             </div>
           ) : mobileTab === 'chats' && (
