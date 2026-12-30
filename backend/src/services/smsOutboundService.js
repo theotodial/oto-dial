@@ -408,6 +408,15 @@ export async function sendOutboundSms({ userId, to, text, campaignId = null, ide
     if (!subscription || !(subscription.id || subscription._id)) {
       return { ok: false, error: "No subscription found", status: 403, retryable: false };
     }
+    if (subscription.status !== "active" && subscription.status !== "custom_override") {
+      return {
+        ok: false,
+        error: "Payment is required before SMS can be sent.",
+        status: 402,
+        retryable: false,
+        code: "SUBSCRIPTION_UNPAID",
+      };
+    }
 
     const subId = subscription.id || subscription._id;
 

@@ -127,7 +127,7 @@ export default function Billing() {
     let cancelled = false;
     let attempts = 0;
     let t = null;
-    setSuccess('Payment confirmed. Activating your plan now...');
+    setSuccess('Checking payment status. Your plan unlocks only after Stripe confirms payment.');
     const poll = async () => {
       if (cancelled) return;
       attempts += 1;
@@ -148,7 +148,7 @@ export default function Billing() {
         return;
       }
       if (attempts < 15) t = setTimeout(poll, 2000);
-      else setError('Payment succeeded, but activation is still processing. Please refresh in a few seconds or contact support.');
+      else setError('Stripe has not confirmed a paid subscription yet. If you were charged, refresh in a few seconds or contact support.');
     };
     t = setTimeout(poll, 1500);
     return () => {

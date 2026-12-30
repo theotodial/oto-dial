@@ -16,6 +16,7 @@ import {
 } from "../services/affiliateService.js";
 import { sendEmailSafe } from "../services/email.service.js";
 import { createAdminNotification } from "../services/adminNotificationService.js";
+import { createRateLimiter } from "../middleware/simpleRateLimit.js";
 import {
   newDeviceEmail,
   passwordResetSuccessEmail,
@@ -26,6 +27,11 @@ import {
 } from "../emails/templates.js";
 
 const router = express.Router();
+const authAttemptLimit = createRateLimiter({
+  windowMs: 15 * 60_000,
+  max: 20,
+  message: "Too many login or signup attempts. Please wait and try again.",
+});
 
 const EMAIL_VERIFY_TTL_MS = 15 * 60 * 1000;
 const RESET_PASSWORD_TTL_MS = 60 * 60 * 1000;
@@ -612,7 +618,7 @@ router.post("/resend-verification", async (req, res) => {
  * Email / Password Register
  * =========================================
  */
-router.post("/register", async (req, res) => {
+router.post("/register", authAttemptLimit, async (req, res) => {
   try {
     const { email, password, firstName, lastName, name, phone, affiliateCode } = req.body;
 
@@ -715,7 +721,7 @@ router.post("/register", async (req, res) => {
  * Email / Password Login
  * =========================================
  */
-router.post("/login", async (req, res) => {
+router.post("/login", authAttemptLimit, async (req, res) => {
   try {
     const { email, password } = req.body;
 

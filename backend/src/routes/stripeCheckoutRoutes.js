@@ -16,6 +16,14 @@ import {
 } from "../config/catalogAvailability.js";
 import { isComingSoonPlan } from "../config/planCatalogPolicy.js";
 import { getLatestSubscription } from "../services/subscriptionService.js";
+import { createRateLimiter } from "../middleware/simpleRateLimit.js";
+
+const checkoutCreateLimit = createRateLimiter({
+  windowMs: 60_000,
+  max: 5,
+  message: "Too many checkout attempts. Please wait before retrying.",
+  keyGenerator: (req) => `checkout:${String(req.userId || req.ip || "anon")}`,
+});
 
 const router = express.Router();
 
@@ -28,7 +36,7 @@ function extractClientIp(req) {
 }
 
 // Subscription checkout (recurring plan)
-router.post("/checkout", authenticateUser, async (req, res) => {
+router.post("/checkout", authenticateUser, checkoutCreateLimit, async (req, res) => {
   const stripe = getStripe();
   if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
 
@@ -95,6 +103,18 @@ router.post("/checkout", authenticateUser, async (req, res) => {
     if (activePlan) {
       return res.status(409).json({
         error: `You already have an active ${activePlan.planName || "plan"}. To change plans, contact support or use Manage billing.`
+      });
+    }
+
+    const recentPending = await Subscription.findOne({
+      userId: user._id,
+      status: { $in: ["pending_activation", "incomplete"] },
+      updatedAt: { $gte: new Date(Date.now() - 20_000) }
+    }).select("_id").lean();
+    if (recentPending) {
+      return res.status(409).json({
+        error: "A checkout is already in progress. Finish or wait a few seconds before retrying.",
+        code: "CHECKOUT_IN_PROGRESS"
       });
     }
 

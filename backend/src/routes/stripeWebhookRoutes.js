@@ -12,6 +12,7 @@ import {
 import { notifyAdminStripePayment } from "../services/stripePaymentNotificationService.js";
 import { markAffiliateReferralPaid } from "../services/affiliateService.js";
 import User from "../models/User.js";
+import Subscription from "../models/Subscription.js";
 import {
   maybeSendInvoicePaymentFailedEmail,
   maybeSendInvoicePaymentSuccessEmail
@@ -134,6 +135,24 @@ router.post("/", async (req, res) => {
           user = await User.findOne({ stripeCustomerId: invoice.customer })
             .select("email name firstName")
             .lean();
+        }
+        if (user?._id) {
+          const stripeSubId = invoice.subscription || invoice.parent?.subscription_details?.subscription || null;
+          if (stripeSubId) {
+            const updated = await Subscription.updateMany(
+              {
+                userId: user._id,
+                stripeSubscriptionId: stripeSubId,
+                status: { $in: ["active", "pending_activation", "incomplete"] },
+              },
+              { $set: { status: "past_due" } }
+            ).catch(() => ({ modifiedCount: 0 }));
+            if (updated?.modifiedCount) {
+              await User.findByIdAndUpdate(user._id, {
+                $set: { activeSubscriptionId: null, currentPlanId: null },
+              }).catch(() => {});
+            }
+          }
         }
         const to = user?.email || invoice.customer_email;
         if (to) {

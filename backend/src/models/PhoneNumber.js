@@ -17,7 +17,7 @@ const phoneNumberSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["active", "released"],
+      enum: ["active", "released", "pending_order", "orphan_quarantine"],
       default: "active"
     },
 
@@ -29,7 +29,8 @@ const phoneNumberSchema = new mongoose.Schema(
 
     telnyxPhoneNumberId: {
       type: String,
-      required: true
+      required: true,
+      default: "pending"
     },
 
     messagingProfileId: {

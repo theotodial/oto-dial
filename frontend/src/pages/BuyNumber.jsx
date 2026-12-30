@@ -23,7 +23,10 @@ function BuyNumber() {
   const [success, setSuccess] = useState('');
   const [countryNotice, setCountryNotice] = useState('');
   const isMountedRef = useRef(true);
-  const canUseService = Boolean(subscription?.id ?? subscription?._id);
+  const canUseService = Boolean(
+    (subscription?.id ?? subscription?._id) &&
+      (subscription?.status === "active" || subscription?.active || subscription?.status === "custom_override")
+  );
   // Basic/Super: 1 number included, extra numbers $3.99/mo from the prepaid wallet (owner only).
   const { usage: dialerUsage } = useDialerUsage();
   const fairUseAccount = Boolean(dialerUsage?.fairUse);

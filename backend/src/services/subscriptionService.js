@@ -137,7 +137,7 @@ export async function computeUserActivityUsage(userId) {
  * Single source of truth for which subscription row applies to a user.
  * Latest by `createdAt`; never filter by status.
  */
-const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "past_due", "pending_activation"];
+const ACTIVE_SUBSCRIPTION_STATUSES = ["active"];
 
 export async function getLatestSubscription(userId) {
   if (!userId) return null;

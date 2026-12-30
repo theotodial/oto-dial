@@ -507,6 +507,9 @@ async function onInboundRing(ev) {
     if (mod?.evaluateInboundCallCreditGate) {
       const sub = await loadUserSubscription(uid).catch(() => null);
       let gate = mod.evaluateInboundCallCreditGate(sub);
+      if (!sub || (sub.status !== "active" && sub.status !== "custom_override")) {
+        gate = { ok: false, reason: "subscription_unpaid" };
+      }
       try {
         const { checkInboundVoiceAllowed } = await import("../dialerFairUseService.js");
         const fairUseGate = await checkInboundVoiceAllowed(uid);

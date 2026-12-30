@@ -25,6 +25,11 @@ import { getServerDayKey } from "./unlimitedUsageService.js";
 import { getLatestSubscription } from "./subscriptionService.js";
 import { applyUserEntitlementsForPlan } from "./userPlanEntitlementsService.js";
 import { applyBillingEvent } from "./billingEnforcementGateway.js";
+import {
+  mongoStatusFromStripeSync,
+  stripeCheckoutIsPaid,
+  stripeInvoiceIsSettled,
+} from "../utils/paidEntitlement.js";
 
 const MUTABLE_MONGO_STATUSES = ["active", "pending_activation", "past_due", "incomplete"];
 const REPAIRABLE_STRIPE_STATUSES = new Set(["active", "trialing", "past_due", "incomplete"]);
@@ -40,17 +45,8 @@ function toDateFromUnix(seconds, fallbackDate = new Date()) {
   return new Date(Number(seconds) * 1000);
 }
 
-function mapStripeStatusToMongoStatus(stripeStatus) {
-  if (stripeStatus === "canceled" || stripeStatus === "unpaid") {
-    return "cancelled";
-  }
-  if (stripeStatus === "past_due") {
-    return "past_due";
-  }
-  if (stripeStatus === "incomplete" || stripeStatus === "incomplete_expired") {
-    return "incomplete";
-  }
-  return "active";
+function mapStripeStatusToMongoStatus(stripeStatus, localSubscription = null) {
+  return mongoStatusFromStripeSync(stripeStatus, localSubscription);
 }
 
 function getPrimaryPriceIdFromStripeSubscription(stripeSubscription) {
@@ -726,7 +722,6 @@ async function syncSubscriptionFromStripeObject(stripeSubscription, stripe, sour
     return { success: false, error: "Plan not resolved" };
   }
 
-  const status = mapStripeStatusToMongoStatus(stripeSubscription.status);
   const periodStart = toDateFromUnix(stripeSubscription.current_period_start, new Date());
   const periodEnd = toDateFromUnix(stripeSubscription.current_period_end, (() => {
     const date = new Date();
@@ -740,6 +735,8 @@ async function syncSubscriptionFromStripeObject(stripeSubscription, stripe, sour
       createdAt: -1,
     });
   }
+
+  const status = mapStripeStatusToMongoStatus(stripeSubscription.status, subscription);
 
   if (!subscription) {
     subscription = new Subscription({
@@ -809,27 +806,26 @@ async function syncSubscriptionFromStripeObject(stripeSubscription, stripe, sour
     console.warn("⚠️ dialer SMS capability sync failed:", smsErr?.message || smsErr);
   }
 
-  if (status === "active") {
-    await activateSubscriptionAtomic({
-      user,
-      subscription,
-      stripeSubscriptionId: subscriptionId
-    });
-  } else if (status === "cancelled") {
-    if (user.activeSubscriptionId?.toString() === subscription._id.toString()) {
+  // Never activate from customer.subscription.created/updated. Paid invoice / paid checkout own activation.
+  if (status !== "active") {
+    if (user.activeSubscriptionId?.toString() === subscription._id.toString() || status !== "pending_activation") {
       await User.findByIdAndUpdate(user._id, {
         $set: {
-          activeSubscriptionId: null,
-          currentPlanId: null,
+          activeSubscriptionId: status === "pending_activation" ? user.activeSubscriptionId : null,
+          currentPlanId: status === "pending_activation" ? user.currentPlanId : null,
           lastSubscriptionSyncAt: new Date(),
         },
-        $unset: {
-          subscriptionActive: "",
-          currentSubscriptionLimits: "",
-          plan: "",
-          minutesUsed: "",
-          smsUsed: "",
-        },
+        ...(status === "pending_activation"
+          ? {}
+          : {
+              $unset: {
+                subscriptionActive: "",
+                currentSubscriptionLimits: "",
+                plan: "",
+                minutesUsed: "",
+                smsUsed: "",
+              },
+            }),
       });
     }
   }
@@ -842,6 +838,10 @@ async function syncSubscriptionFromStripeObject(stripeSubscription, stripe, sour
 }
 
 async function ensureSubscriptionActivationFromInvoice(invoice, stripe, sourceEventType, sourceEventId = null) {
+  if (!stripeInvoiceIsSettled(invoice)) {
+    console.warn(`⚠️ Refusing activation for unpaid invoice ${invoice?.id} status=${invoice?.status} paid=${invoice?.paid}`);
+    return { success: false, error: "Invoice is not paid" };
+  }
   const metadata = mergeInvoiceMetadata(invoice);
   const customerId = invoice.customer;
   const stripeSubscriptionId = invoice.subscription || invoice.parent?.subscription_details?.subscription || null;
@@ -1152,20 +1152,36 @@ export async function processCheckoutCompleted(event, stripe) {
       periodEnd
     });
 
+    let settledInvoiceId = null;
     if (session.invoice) {
       try {
         const invoice = typeof session.invoice === "string"
           ? await stripe.invoices.retrieve(session.invoice)
           : session.invoice;
         await syncStripeInvoiceToMongo(invoice, event.type);
+        if (stripeInvoiceIsSettled(invoice)) {
+          settledInvoiceId = invoice.id;
+        }
       } catch (invoiceErr) {
         console.warn(`⚠️ Failed invoice sync for checkout session ${session.id}:`, invoiceErr.message);
       }
     }
 
-    console.log(
-      `✅ Subscription ${subscription._id} created (pending_activation) for user ${user.email} with plan ${plan.name}`
-    );
+    if (stripeCheckoutIsPaid(session)) {
+      await activateSubscriptionAtomic({
+        user,
+        subscription,
+        invoiceId: settledInvoiceId,
+        stripeSubscriptionId: session.subscription || subscription.stripeSubscriptionId || null
+      });
+      console.log(
+        `✅ Subscription ${subscription._id} activated from paid checkout ${session.id} for user ${user.email}`
+      );
+    } else {
+      console.log(
+        `✅ Subscription ${subscription._id} created (pending_activation) for user ${user.email} with plan ${plan.name}`
+      );
+    }
 
     return {
       success: true,

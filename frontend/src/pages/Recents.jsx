@@ -277,7 +277,10 @@ function Recents() {
     subscription != null &&
     Boolean(user?._id ?? user?.id) &&
     (user?._id ?? user?.id) !== BOOTSTRAP_PENDING_USER_ID;
-  const canUseService = Boolean(subscription?.id ?? subscription?._id);
+  const canUseService = Boolean(
+    (subscription?.id ?? subscription?._id) &&
+      (subscription?.status === "active" || subscription?.active || subscription?.status === "custom_override")
+  );
   const billingUiActive = Boolean(subscription?.isActive ?? subscription?.active);
   const isManuallyEnabled = Boolean(
     subscription?.isManuallyEnabled ??

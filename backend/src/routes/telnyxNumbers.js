@@ -13,6 +13,36 @@ import {
 import { isSameCountryOutboundOnlyEnabled } from "../utils/telecomCountryLock.js";
 import { extractTelnyxErrorMessage } from "../utils/telnyxErrorMessage.js";
 import { createAdminNotification } from "../services/adminNotificationService.js";
+import { hasPaidDialerAccess } from "../utils/paidEntitlement.js";
+import { createRateLimiter } from "../middleware/simpleRateLimit.js";
+import {
+  acquireNumberProvisioningLock,
+  completeNumberProvisioningLock,
+  rollbackFailedNumberPurchase,
+  releaseNumberProvisioningLock,
+} from "../services/numberProvisioningService.js";
+
+const numberSearchLimit = createRateLimiter({
+  windowMs: 60_000,
+  max: 20,
+  message: "Too many number searches. Please wait a moment.",
+  keyGenerator: (req) => `nsearch:${String(req.userId || req.ip || "anon")}`,
+});
+
+function rejectUnpaidNumberAccess(req, res) {
+  if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
+    res.status(403).json({ error: "No subscription found" });
+    return true;
+  }
+  if (!hasPaidDialerAccess(req.subscription)) {
+    res.status(402).json({
+      error: "Payment is required before buying or searching numbers.",
+      code: "SUBSCRIPTION_UNPAID",
+    });
+    return true;
+  }
+  return false;
+}
 
 /** Basic/Super accounts: { fairUse, isExtra, ... }; null/{fairUse:false} for every other plan. */
 async function getFairUseNumberAllowance(userId) {
@@ -1146,11 +1176,10 @@ router.get(
   "/search",
   authenticateUser,
   loadSubscription,
+  numberSearchLimit,
   async (req, res) => {
     try {
-      if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
-        return res.status(403).json({ error: "No subscription found" });
-      }
+      if (rejectUnpaidNumberAccess(req, res)) return;
 
       // HARD STOP — LIMIT CHECK (Basic/Super: extra numbers allowed at $3.99/mo from the wallet)
       const numberAllowance = await getFairUseNumberAllowance(req.userId);
@@ -1423,10 +1452,11 @@ router.post(
   loadSubscription,
   async (req, res) => {
     let extraNumberCharge = null;
+    let purchaseLock = null;
+    let telnyxOrdered = false;
+    let orderedNumberIdForRollback = null;
     try {
-      if (!req.subscription || !(req.subscription.id || req.subscription._id)) {
-        return res.status(403).json({ error: "No subscription found" });
-      }
+      if (rejectUnpaidNumberAccess(req, res)) return;
 
       // HARD STOP — LIMIT CHECK (Basic/Super: 1 included, extra numbers $3.99/mo from the prepaid wallet)
       const numberAllowance = await getFairUseNumberAllowance(req.userId);
@@ -1720,8 +1750,34 @@ router.post(
           });
         }
         if (!isExtraFairUseNumber) {
-          return res.status(400).json({ error: "Number limit reached" });
+          return res.status(402).json({ error: "Number limit reached", code: "NUMBER_LIMIT" });
         }
+      }
+
+      try {
+        const lockResult = await acquireNumberProvisioningLock({
+          tenantId: user._id,
+          idempotencyKey: req.headers["idempotency-key"] || req.body?.idempotencyKey || null,
+          phoneNumber,
+          numbersTotal: numberAllowance?.fairUse
+            ? numberAllowance.included || 1
+            : maxNumbers,
+          allowExtra: isExtraFairUseNumber,
+        });
+        if (lockResult.alreadyCompleted) {
+          return res.json({
+            success: true,
+            phoneNumber: lockResult.lock.phoneNumber,
+            alreadyOwned: true,
+            message: "Number is already active on this account.",
+          });
+        }
+        purchaseLock = lockResult.lock;
+      } catch (lockErr) {
+        return res.status(lockErr.status || 409).json({
+          error: lockErr.message || "A number purchase is already in progress.",
+          code: lockErr.code || "PURCHASE_IN_FLIGHT",
+        });
       }
 
       const webhookUrl = process.env.BACKEND_URL
@@ -1738,6 +1794,9 @@ router.post(
         const { chargeExtraNumberPurchase, refundExtraNumberPurchase } = await import("../services/dialerNumberBillingService.js");
         const charge = await chargeExtraNumberPurchase({ userId: user._id, phoneNumber, actorUserId: req.actorUserId || null });
         if (!charge.ok) {
+          if (purchaseLock?._id) {
+            await releaseNumberProvisioningLock(purchaseLock._id, "rolled_back", "insufficient_wallet");
+          }
           return res.status(402).json({
             code: "INSUFFICIENT_WALLET",
             error: "Extra numbers cost $3.99/mo from your prepaid wallet. Top up your wallet to buy this number.",
@@ -1804,6 +1863,9 @@ router.post(
           try {
             orderAttempt = await placeAndSettleOrder();
           } catch (retryErr) {
+            if (purchaseLock?._id) {
+              await releaseNumberProvisioningLock(purchaseLock._id, "rolled_back", "telnyx_order_failed");
+            }
             return res.status(409).json({
               error:
                 extractTelnyxErrorMessage(retryErr) ||
@@ -1814,6 +1876,9 @@ router.post(
       }
 
       if (!orderAttempt) {
+        if (purchaseLock?._id) {
+          await releaseNumberProvisioningLock(purchaseLock._id, "rolled_back", "telnyx_order_failed");
+        }
         return res.status(409).json({
           error:
             firstAttemptFailureMessage ||
@@ -1823,12 +1888,16 @@ router.post(
 
       const orderSettlement = orderAttempt.settlement;
       if (orderSettlement.state === "failure") {
+        if (purchaseLock?._id) {
+          await releaseNumberProvisioningLock(purchaseLock._id, "rolled_back", "telnyx_order_failed");
+        }
         return res.status(409).json({
           error:
             orderSettlement.failure ||
             "Number order failed on provider side. Please pick another available number."
         });
       }
+      telnyxOrdered = true;
       if (orderSettlement.state === "pending") {
         provisioningWarnings.push(
           "Number order is still processing on provider side. It may take a few moments to fully activate."
@@ -1890,12 +1959,21 @@ router.post(
         existingNumberRecord.status === "active" &&
         String(existingNumberRecord.userId) !== String(user._id)
       ) {
+        await rollbackFailedNumberPurchase({
+          lock: purchaseLock,
+          phoneNumber,
+          telnyxPhoneNumberId: resolveOrderedNumberId(order, orderPhoneNumber),
+          reason: "number_owned_by_other_tenant",
+          tenantId: user._id,
+        });
+        telnyxOrdered = false;
         return res.status(409).json({
           error: "Number was just purchased by another account. Please select another number."
         });
       }
 
       const orderedNumberId = resolveOrderedNumberId(order, orderPhoneNumber);
+      orderedNumberIdForRollback = orderedNumberId;
 
       // Save/rehydrate locally (including previously released records) so order success is never lost.
       const phoneNumberDoc = await PhoneNumber.findOneAndUpdate(
@@ -2036,7 +2114,21 @@ router.post(
         const { syncTelnyxMessagingProfile } = await import("../services/dialerSmsCapabilityService.js");
         await syncTelnyxMessagingProfile(user._id);
       } catch (smsSyncErr) {
-        provisioningWarnings.push(`SMS capability sync pending: ${smsSyncErr?.message || smsSyncErr}`);
+        await PhoneNumber.updateOne(
+          { _id: phoneNumberDoc._id },
+          { $set: { status: "released", isActive: false, releasedAt: new Date(), releasedReason: "sms_sync_failed" } }
+        ).catch(() => {});
+        await rollbackFailedNumberPurchase({
+          lock: purchaseLock,
+          phoneNumber,
+          telnyxPhoneNumberId: orderedNumberIdForRollback,
+          reason: "sms_sync_failed",
+          tenantId: user._id,
+        });
+        telnyxOrdered = false;
+        return res.status(500).json({
+          error: "Number purchase rolled back because SMS setup failed. Please try again.",
+        });
       }
 
       // CONFIGURE VOICE - Set connection ID for incoming calls
@@ -2074,9 +2166,29 @@ router.post(
           const { recordExtraNumber } = await import("../services/dialerNumberBillingService.js");
           await recordExtraNumber({ subscriptionId: numberAllowance.subscriptionId, phoneNumber, chargeKey: extraNumberCharge.key });
         } catch (recErr) {
-          console.error("[NUMBERS] could not record extra number billing", phoneNumber, recErr?.message || recErr);
+          await PhoneNumber.updateOne(
+            { _id: phoneNumberDoc._id },
+            { $set: { status: "released", isActive: false, releasedAt: new Date(), releasedReason: "billing_failed" } }
+          ).catch(() => {});
+          await rollbackFailedNumberPurchase({
+            lock: purchaseLock,
+            phoneNumber,
+            telnyxPhoneNumberId: orderedNumberIdForRollback,
+            reason: "billing_failed",
+            tenantId: user._id,
+          });
+          telnyxOrdered = false;
+          extraNumberCharge.done = false;
+          return res.status(500).json({
+            error: "Number purchase rolled back because billing failed. Please try again.",
+          });
         }
       }
+
+      if (purchaseLock?._id) {
+        await completeNumberProvisioningLock(purchaseLock._id, orderedNumberIdForRollback);
+      }
+      telnyxOrdered = false;
 
       res.json({
         success: true,
@@ -2086,6 +2198,24 @@ router.post(
       });
     } catch (err) {
       console.error("PURCHASE NUMBER ERROR:", err);
+      if (telnyxOrdered) {
+        const rollbackNumber = req.body?.phoneNumber;
+        if (rollbackNumber) {
+          await PhoneNumber.updateOne(
+            { phoneNumber: rollbackNumber, userId: req.userId || req.user?._id },
+            { $set: { status: "released", isActive: false, releasedAt: new Date(), releasedReason: "purchase_rollback" } }
+          ).catch(() => {});
+        }
+        await rollbackFailedNumberPurchase({
+          lock: purchaseLock,
+          phoneNumber: rollbackNumber,
+          telnyxPhoneNumberId: orderedNumberIdForRollback,
+          reason: err?.message || "purchase_failed_after_telnyx",
+          tenantId: req.userId || req.user?._id,
+        }).catch(() => {});
+      } else if (purchaseLock?._id) {
+        await releaseNumberProvisioningLock(purchaseLock._id, "rolled_back", err?.message || "purchase_failed").catch(() => {});
+      }
       const normalizedFailure = normalizePurchaseFailure(err);
       res.status(normalizedFailure.status).json({ error: normalizedFailure.message });
     }

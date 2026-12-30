@@ -66,7 +66,10 @@ const CallIcon = () => (
 function Chat() {
   const { makeCall } = useCall();
   const { subscription, usage, refreshSubscription } = useSubscription();
-  const canUseService = Boolean(subscription?.id ?? subscription?._id);
+  const canUseService = Boolean(
+    (subscription?.id ?? subscription?._id) &&
+      (subscription?.status === "active" || subscription?.active || subscription?.status === "custom_override")
+  );
   const billingUiActive = Boolean(subscription?.isActive ?? subscription?.active);
   const isManuallyEnabled = Boolean(
     subscription?.isManuallyEnabled ??

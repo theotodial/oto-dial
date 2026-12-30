@@ -36,6 +36,7 @@
     "audit:billing-authority": "node scripts/auditBillingAuthority.mjs",
     "audit:billing-authority:repair": "node scripts/auditBillingAuthority.mjs --repair",
     "audit:phone-numbers": "node scripts/auditPhoneNumbers.mjs",
+    "audit:telnyx-orphans": "node scripts/reconcileTelnyxOrphans.mjs",
     "audit:analytics-credits": "node scripts/auditAnalyticsCredits.mjs",
     "validate:billing-matrix": "node scripts/validateBillingMatrix.mjs",
     "validate:billing-matrix:live": "node scripts/validateBillingMatrix.mjs --live",

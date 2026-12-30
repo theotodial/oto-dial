@@ -150,7 +150,8 @@ async function recordCallLifecycleTransition({
 }
 
 const skipSubscriptionForCallCreate =
-  process.env.CALL_DEBUG_SKIP_SUBSCRIPTION === "true";
+  process.env.CALL_DEBUG_SKIP_SUBSCRIPTION === "true" &&
+  process.env.NODE_ENV !== "production";
 
 function requireActiveSubscriptionUnlessDebug(req, res, next) {
   if (skipSubscriptionForCallCreate) {

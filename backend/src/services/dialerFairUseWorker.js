@@ -108,7 +108,13 @@ export function startDialerFairUseWorker() {
   setTimeout(runMsgSync, 20000).unref?.();
   // Max call duration (anti-bleed): hang up any outbound call still active after DIALER_MAX_CALL_MINUTES (default 120).
   const t8 = setInterval(safe("max duration sweep", runMaxDurationSweep), 60000);
-  [t0, t1, t2, t3, t4, t5, t6, t7, t8].forEach((t) => t.unref?.());
+  const runOrphanRecon = safe("telnyx orphan reconciliation", async () => {
+    const { runTelnyxOrphanReconciliation } = await import("./telnyxOrphanReconciliationService.js");
+    return runTelnyxOrphanReconciliation({ source: "daily_cron", persist: true });
+  });
+  const t9 = setInterval(runOrphanRecon, 24 * 60 * 60000);
+  setTimeout(runOrphanRecon, 120000).unref?.();
+  [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9].forEach((t) => t.unref?.());
   setTimeout(safe("cycle reconciliation", reconcileFairUseCycles), 60000).unref?.();
   console.log("[FAIR USE] worker started (metering 20s, cycle reconcile 10m, SDC 30m, SMS capability 5m)");
 }
