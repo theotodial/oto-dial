@@ -34,6 +34,15 @@ function hideDialerCaps(subscription) {
   delete s.monthlyMinutesLimit;
   delete s.monthlyCreditsLimit;
   delete s.dailyMinutesLimit;
+  for (const k of ["creditsLimit", "minutesLimit", "creditsRemaining", "minutesRemaining", "remainingCredits", "telecomCredits"]) {
+    if (k in s) s[k] = null;
+  }
+  if (s.usage && typeof s.usage === "object") {
+    s.usage = { ...s.usage };
+    for (const k of ["creditsLimit", "minutesLimit", "creditsRemaining", "minutesRemaining"]) {
+      if (k in s.usage) s.usage[k] = null;
+    }
+  }
   return s;
 }
 
@@ -73,6 +82,7 @@ const getSubscriptionHandler = async (req, res) => {
         }
       : hideDialerCaps(subscription);
 
+    const dialerCapsHidden = Boolean(resolveDialerPlanKey(subscription));
     res.json({
       planName: subscription.planName || "Active Plan",
       planType: subscription.planType || (unlimited ? "unlimited" : null),
@@ -80,10 +90,14 @@ const getSubscriptionHandler = async (req, res) => {
       telecomCreditsAuthority: "subscription",
       telecomCredits: unlimited
         ? "∞"
+        : dialerCapsHidden
+        ? null
         : Number(subscription.telecomCredits ?? subscription.creditsLimit ?? 0),
-      minutesRemaining: unlimited ? "∞" : subscription.minutesRemaining,
+      minutesRemaining: unlimited ? "∞" : dialerCapsHidden ? null : subscription.minutesRemaining,
       creditsRemaining: unlimited
         ? "∞"
+        : dialerCapsHidden
+        ? null
         : Number(
             subscription.remainingCredits ??
               subscription.telecomCredits ??

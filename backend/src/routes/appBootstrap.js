@@ -148,7 +148,7 @@ router.get("/bootstrap", async (req, res) => {
             latestSub.telecomCredits ??
             0
         ),
-        telecomCredits: Number(
+        telecomCredits: dialerFairUsePlan ? null : Number(
           creditSnapshot?.telecomCredits ??
             latestSub.telecomCredits ??
             latestSub.monthlyCreditsLimit ??
