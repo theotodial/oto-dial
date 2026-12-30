@@ -65,3 +65,17 @@ def test_protected_greeting_strategy():
     assert engine.protected_greeting_strategies({}) == []
     s = engine.protected_greeting_strategies({"protectGreeting": True})
     assert len(s) == 1 and isinstance(s[0], MuteUntilFirstBotCompleteUserMuteStrategy)
+
+
+def test_greeting_logged_once():
+    log = {"transcript": [{"role": "assistant", "text": "Hi, this is Sofia.", "closed": True, "voicing": True}], "timings": []}
+    engine.log_call_event(log, {"type": "agent_text", "text": "Hi, this is"})
+    engine.log_call_event(log, {"type": "agent_text", "text": "Sofia."})
+    engine.log_call_event(log, {"type": "bot_stopped"})
+    engine.log_call_event(log, {"type": "transcript", "text": "What are your hours?"})
+    engine.log_call_event(log, {"type": "agent_text", "text": "We open"})
+    engine.log_call_event(log, {"type": "agent_text", "text": "at nine."})
+    engine.log_call_event(log, {"type": "bot_stopped"})
+    assert [(t["role"], t["text"]) for t in log["transcript"]] == [
+        ("assistant", "Hi, this is Sofia."), ("user", "What are your hours?"), ("assistant", "We open at nine.")]
+    assert "voicing" not in log["transcript"][0]

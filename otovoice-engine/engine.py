@@ -720,6 +720,31 @@ def keypad_message(digits: str) -> dict:
                                        "for example a PIN, account number or menu choice. Never read a PIN or account number back aloud.)"}
 
 
+def log_call_event(call_log: dict, msg) -> None:
+    """Build the saved call transcript/timings from the live events (same events the browser gets)."""
+    t = msg.get("type") if isinstance(msg, dict) else None
+    tr = call_log["transcript"]
+    last = tr[-1] if tr else None
+    if t == "transcript" and msg.get("text"):
+        tr.append({"role": "user", "text": msg["text"], "ts": now_ms()})
+    elif t == "agent_text" and msg.get("text"):
+        if last and last.get("voicing"):
+            return  # words of the pre-logged greeting being spoken
+        if last and last["role"] == "assistant" and not last.get("closed"):
+            last["text"] = (last["text"] + " " + msg["text"]).strip()
+        else:
+            tr.append({"role": "assistant", "text": msg["text"], "ts": now_ms()})
+    elif t == "bot_stopped" and last and last["role"] == "assistant":
+        last["closed"] = True
+        last.pop("voicing", None)
+    elif t == "clear_audio" and msg.get("bargeIn") and last and last["role"] == "assistant":
+        last["interrupted"] = True
+        last["closed"] = True
+        last.pop("voicing", None)
+    elif t == "timing":
+        call_log["timings"].append({k: v for k, v in msg.items() if k != "type"})
+
+
 class KeypadCollector(FrameProcessor):
     """Phone keypad input. Telnyx DTMF (InputDTMFFrame) and the Test Lab keypad (RTVI client message "dtmf")
     are gathered into ONE entry: flushed on #, after a short pause, or at max length. '*' clears the entry.
@@ -1340,22 +1365,7 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
 
     async def send(msg):
         # Live events for the Test Lab UI ride the WebRTC data channel as RTVI server messages.
-        t = msg.get("type") if isinstance(msg, dict) else None
-        if t == "transcript" and msg.get("text"):
-            call_log["transcript"].append({"role": "user", "text": msg["text"], "ts": now_ms()})
-        elif t == "agent_text" and msg.get("text"):
-            last = call_log["transcript"][-1] if call_log["transcript"] else None
-            if last and last["role"] == "assistant" and not last.get("closed"):
-                last["text"] = (last["text"] + " " + msg["text"]).strip()
-            else:
-                call_log["transcript"].append({"role": "assistant", "text": msg["text"], "ts": now_ms()})
-        elif t in ("bot_stopped",) and call_log["transcript"] and call_log["transcript"][-1]["role"] == "assistant":
-            call_log["transcript"][-1]["closed"] = True
-        elif t == "clear_audio" and msg.get("bargeIn") and call_log["transcript"] and call_log["transcript"][-1]["role"] == "assistant":
-            call_log["transcript"][-1]["interrupted"] = True
-            call_log["transcript"][-1]["closed"] = True
-        elif t == "timing":
-            call_log["timings"].append({k: v for k, v in msg.items() if k != "type"})
+        log_call_event(call_log, msg)
         try:
             await task.queue_frame(RTVIServerMessageFrame(data=msg))
         except Exception:
@@ -1396,7 +1406,8 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
             "bargeInMs": int(barge_in_s * 1000), "outRate": OUT_RATE, "ts": now_ms(),
         })
         if greeting and not any(m.get("role") == "assistant" for m in (cfg.get("messages") or [])):
-            call_log["transcript"].append({"role": "assistant", "text": greeting, "ts": now_ms(), "closed": True})
+            # "voicing": the greeting is already logged in full; its spoken words (agent_text) must not log it twice.
+            call_log["transcript"].append({"role": "assistant", "text": greeting, "ts": now_ms(), "closed": True, "voicing": True})
             await send({"type": "speak_hint", "words": len(greeting.split()), "short": len(greeting.split()) <= 3, "ts": now_ms()})
             await task.queue_frame(TTSSpeakFrame(greeting))
 
@@ -1454,7 +1465,7 @@ async def run_session(connection, cfg: dict, meta: dict | None = None, transport
             await post_call_report(meta, {"transcript": [], "timings": [], "startedAt": 0, "endedAt": now_ms(), "connected": False})
         if started["connected"]:
             await post_call_report(meta, {
-                "transcript": [{k: v for k, v in t.items() if k != "closed"} for t in call_log["transcript"]],
+                "transcript": [{k: v for k, v in t.items() if k not in ("closed", "voicing")} for t in call_log["transcript"]],
                 "timings": call_log["timings"], "startedAt": call_log["startedAt"], "endedAt": call_log["endedAt"],
                 "bargeIns": counters.get("barge_ins", 0), "ttsProvider": state.get("tts_provider"), "llmModel": llm_model,
             })
