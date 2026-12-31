@@ -12,6 +12,13 @@ if [ $ok = 1 ]; then
   echo "$s" | grep -qE "external.*RUNNING" || ok=0
 fi
 if [ $ok = 1 ]; then
+  # SIP auth for WebRTC users (web dialer + Android app) comes from mod_xml_curl. If it is not loaded
+  # (e.g. after a container restart with a stale modules.conf.xml), every REGISTER fails with
+  # "Can't find user" and all clients show "Line offline". Self-heal by loading it (no restart).
+  if ! timeout 10 docker exec "$C" fs_cli -x "module_exists mod_xml_curl" 2>/dev/null | grep -q true; then
+    echo "$(date -Is) mod_xml_curl not loaded -> loading"
+    timeout 15 docker exec "$C" fs_cli -x "load mod_xml_curl" || true
+  fi
   [ "$fails" != 0 ] && echo "$(date -Is) recovered after $fails failed checks"
   echo 0 > "$STATE"
   exit 0

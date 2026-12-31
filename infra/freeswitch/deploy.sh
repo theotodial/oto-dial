@@ -29,7 +29,9 @@ sed "s/__XML_CURL_TOKEN__/$TOKEN/" "$SRC/conf/autoload_configs/xml_curl.conf.xml
 chmod 0640 "$CONF/autoload_configs/xml_curl.conf.xml"
 
 # modules: mod_xml_curl (directory) after mod_event_socket
-if ! grep -q 'load module="mod_xml_curl"' "$CONF/autoload_configs/modules.conf.xml"; then
+# Match only an active (uncommented) load line: the stock file ships '<!-- <load module="mod_xml_curl"/> -->',
+# which a plain grep treats as present, leaving xml_curl loaded only at runtime until the next restart.
+if ! grep -qE '^[[:space:]]*<load module="mod_xml_curl"/>' "$CONF/autoload_configs/modules.conf.xml"; then
   sed -i 's|\(<load module="mod_event_socket"/>\)|\1\n    <load module="mod_xml_curl"/>|' "$CONF/autoload_configs/modules.conf.xml"
 fi
 # global: SIP domain used by the Lua scripts
