@@ -37,8 +37,8 @@ android {
         applicationId = "com.otodial.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.5.0"
+        versionCode = 11
+        versionName = "1.5.1"
         buildConfigField("String", "API_ORIGIN", "\"https://otodial.com\"")
         buildConfigField("boolean", "HAS_FCM", hasGoogleServices.toString())
     }
@@ -80,6 +80,10 @@ android {
         jvmTarget = "17"
     }
     testOptions {
+        unitTests.all {
+            it.inputs.property("otodialScreensDir", System.getenv("OTODIAL_SCREENS_DIR") ?: "")
+            it.inputs.property("otodialAuditSize", System.getenv("OTODIAL_AUDIT_SIZE") ?: "")
+        }
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
     }

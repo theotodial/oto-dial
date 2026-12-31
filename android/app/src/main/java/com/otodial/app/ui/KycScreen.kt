@@ -367,8 +367,11 @@ private fun LivenessCapture(preview: Boolean, onCancel: () -> Unit, onResult: (S
         val o = Oto.c
         val frac = remember(tick) { session.fraction }
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width * 0.72f; val h = w * 1.28f
-            val tl = Offset((size.width - w) / 2, size.height * 0.42f - h / 2)
+            val h = minOf(size.width * 0.72f * 1.28f, (size.height - 260.dp.toPx()).coerceAtLeast(120.dp.toPx()))
+            val w = h / 1.28f
+            val top = 76.dp.toPx()
+            val bottom = (size.height - 170.dp.toPx()).coerceAtLeast(top + h)
+            val tl = Offset((size.width - w) / 2, top + (bottom - top - h) / 2)
             drawOval(Color.White.copy(alpha = 0.25f), tl, Size(w, h), style = Stroke(6.dp.toPx()))
             drawArc(Brush.sweepGradient(listOf(Color(0xFF34D399), Color(0xFF6366F1), Color(0xFF34D399))), -90f, 360f * frac, false, tl, Size(w, h),
                 style = Stroke(8.dp.toPx(), cap = StrokeCap.Round))

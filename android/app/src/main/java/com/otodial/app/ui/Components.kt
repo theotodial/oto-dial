@@ -118,8 +118,8 @@ fun MeAvatar(name: String?, size: Dp = 44.dp, photo: String? = LocalMyPhoto.curr
 @Composable
 fun LogoMark(size: Dp = 64.dp, glow: Boolean = false) {
     Box(Modifier.size(size).then(if (glow) Modifier.shadow(24.dp, Squircle, ambientColor = Brand.Indigo, spotColor = Brand.Purple) else Modifier)
-        .clip(Squircle).background(Brand.Ink), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.splash_icon), "Otodial", Modifier.fillMaxSize(0.82f))
+        .clip(Squircle).background(Color(0xFF262626)), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.otodial_mark), "Otodial", Modifier.fillMaxSize(0.82f))
     }
 }
 
@@ -165,15 +165,15 @@ fun IconTile(icon: ImageVector, contentDescription: String?, onClick: () -> Unit
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, loading: Boolean = false, icon: ImageVector? = null) {
     val src = remember { MutableInteractionSource() }
-    Box(modifier.fillMaxWidth().pressScale(src, 0.97f).height(56.dp)
+    Box(modifier.fillMaxWidth().pressScale(src, 0.97f).heightIn(min = 56.dp)
         .shadow(if (enabled) 14.dp else 0.dp, RoundedCornerShape(20.dp), ambientColor = Brand.Indigo, spotColor = Brand.Indigo)
         .clip(RoundedCornerShape(20.dp)).background(Brand.gradient, alpha = if (enabled) 1f else 0.4f)
         .clickable(interactionSource = src, indication = ripple(color = Color.White), enabled = enabled && !loading, onClick = onClick),
         contentAlignment = Alignment.Center) {
         if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
-        else Row(verticalAlignment = Alignment.CenterVertically) {
+        else Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp)) }
-            Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge)
+            Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -228,12 +228,8 @@ fun StatusDot(color: Color, size: Dp = 8.dp, pulse: Boolean = false) {
 fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
     val o = Oto.c
     Column(modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(132.dp).drawBehind {
-            listOf(1f, 0.74f, 0.5f).forEachIndexed { i, f ->
-                val s = size.minDimension * f
-                drawRoundRect(o.brand.copy(alpha = 0.10f + i * 0.07f), topLeft = Offset((size.width - s) / 2, (size.height - s) / 2),
-                    size = androidx.compose.ui.geometry.Size(s, s), cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.34f), style = Stroke(1.5.dp.toPx()))
-            }
+        Box(Modifier.size(104.dp).drawBehind {
+            drawCircle(o.brand.copy(alpha = 0.08f))
         }, contentAlignment = Alignment.Center) {
             Box(Modifier.size(56.dp).clip(Squircle).background(Brand.gradient), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))

@@ -98,17 +98,17 @@ fun DialerScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(o.bg)) {
         // Keys scale down on short screens so the whole pad + call row always fits.
-        val key = ((maxHeight - 56.dp - 110.dp - 30.dp - 40.dp) / 4.85f).coerceIn(54.dp, 76.dp)
+        val key = minOf(((maxHeight - 56.dp - 110.dp - 30.dp - 40.dp) / 4.85f).coerceIn(44.dp, 76.dp), (maxWidth - 72.dp) / 3f)
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // From-line picker + Record toggle
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(Modifier.clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
-                        .clickable(enabled = numbers.size > 1) { fromMenu = true }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(o.card).border(1.dp, o.stroke, RoundedCornerShape(50))
+                        .clickable(enabled = numbers.size > 1) { fromMenu = true }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Call, null, tint = o.success, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("From ", style = MaterialTheme.typography.labelMedium, color = o.inkMuted)
-                        Text(callerId?.let { Phone.pretty(it) } ?: "your Otodial line", style = MaterialTheme.typography.labelLarge, color = o.ink)
+                        Text(callerId?.let { Phone.pretty(it) } ?: "your Otodial line", style = MaterialTheme.typography.labelLarge, color = o.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (numbers.size > 1) Icon(Icons.Rounded.UnfoldMore, null, tint = o.inkMuted, modifier = Modifier.size(16.dp).padding(start = 2.dp))
                     }
                     // Record toggle chip
@@ -130,8 +130,19 @@ fun DialerScreen(
             Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 AnimatedContent(input.isEmpty(), label = "disp") { empty ->
                     if (empty) Text("Enter a number", style = MaterialTheme.typography.headlineSmall, color = o.inkMuted.copy(alpha = 0.7f))
-                    else Text(Phone.asYouType(input), style = MaterialTheme.typography.displayLarge.copy(fontSize = if (input.length > 13) 32.sp else 42.sp),
-                        color = o.ink, maxLines = 1, textAlign = TextAlign.Center)
+                    else {
+                        val shown = Phone.asYouType(input)
+                        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                            val maxPx = constraints.maxWidth
+                            val base = MaterialTheme.typography.displayLarge
+                            val font = remember(shown, maxPx, base) {
+                                val natural = measurer.measure(shown, style = base.copy(fontSize = 42.sp), maxLines = 1, softWrap = false).size.width
+                                if (natural <= maxPx || natural == 0) 42f else (42f * maxPx / natural * 0.98f).coerceAtLeast(16f)
+                            }
+                            Text(shown, style = base.copy(fontSize = font.sp), color = o.ink, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 when {
@@ -161,7 +172,7 @@ fun DialerScreen(
                 }
             }
             // Keypad: round keys
-            Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(if (key < 54.dp) 6.dp else 10.dp)) {
                 KEYS.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         row.forEach { (k, letters) ->
@@ -225,17 +236,17 @@ fun RoundKey(k: String, letters: String, size: Dp, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun KeyTile(k: String, letters: String, modifier: Modifier = Modifier, dark: Boolean = false, onClick: () -> Unit, onLong: () -> Unit = onClick) {
+fun KeyTile(k: String, letters: String, modifier: Modifier = Modifier, dark: Boolean = false, tileHeight: androidx.compose.ui.unit.Dp = 62.dp, onClick: () -> Unit, onLong: () -> Unit = onClick) {
     val o = Oto.c
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val bg = if (dark) Color.White.copy(alpha = if (pressed) 0.22f else 0.08f) else if (pressed) o.keyPressed else o.key
     val fg = if (dark) Color.White else o.ink
-    Column(modifier.height(62.dp).pressScale(src, 0.93f).clip(RoundedCornerShape(22.dp)).background(bg)
+    Column(modifier.height(tileHeight).pressScale(src, 0.93f).clip(RoundedCornerShape(22.dp)).background(bg)
         .then(if (!dark && !o.dark) Modifier.border(1.dp, o.keyStroke, RoundedCornerShape(22.dp)) else Modifier)
         .combinedClickable(interactionSource = src, indication = null, onClick = onClick, onLongClick = onLong),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(k, color = if (pressed && !dark) o.brand else fg, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal, fontSize = 26.sp))
+        Text(k, color = if (pressed && !dark) o.brand else fg, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal, fontSize = if (tileHeight < 56.dp) 23.sp else 26.sp, lineHeight = if (tileHeight < 56.dp) 25.sp else 30.sp))
         if (letters.isNotEmpty()) Text(letters, color = (if (dark) Color.White else o.inkMuted).copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 1.6.sp))
     }
 }

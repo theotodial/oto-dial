@@ -43,7 +43,7 @@ fun TranscriptSheet(callId: String, title: String, onDismiss: () -> Unit) {
         while (state?.status == "processing" && n < 60) { delay(5000); load(); n++ }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Transcript", style = MaterialTheme.typography.titleLarge)
             Text(title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -40,7 +40,17 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w400dp-h860dp-xhdpi", application = android.app.Application::class)
 class ScreenshotTest {
-    @get:Rule val rule = createComposeRule()
+    val rule = createComposeRule()
+    private val auditSize = System.getenv("OTODIAL_AUDIT_SIZE")
+    @get:Rule val rules: org.junit.rules.TestRule = org.junit.rules.RuleChain.outerRule(object : org.junit.rules.ExternalResource() {
+        override fun before() {
+            when (auditSize) {
+                "small" -> org.robolectric.RuntimeEnvironment.setQualifiers("w360dp-h640dp-hdpi")
+                "large" -> org.robolectric.RuntimeEnvironment.setQualifiers("w430dp-h932dp-hdpi")
+                "tall" -> org.robolectric.RuntimeEnvironment.setQualifiers("w360dp-h2200dp-mdpi")
+            }
+        }
+    }).around(rule)
 
     private val now = System.currentTimeMillis()
     private val H = 3_600_000L
@@ -77,12 +87,19 @@ class ScreenshotTest {
     private val perms = PermState(notifications = true, mic = true, contacts = true, fullScreen = false, battery = true)
     private val noop: (String) -> Unit = {}
 
+    private fun capture(name: String, mode: String, last: Boolean = false) {
+        val path = (System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens") + "/" + name + "_" + mode + ".png"
+        val roots = rule.onAllNodes(androidx.compose.ui.test.isRoot())
+        if (last || (auditSize != null && roots.fetchSemanticsNodes().size > 1)) roots.onLast().captureRoboImage(path)
+        else rule.onRoot().captureRoboImage(path)
+    }
+
     private fun render(name: String, mode: String, content: @Composable () -> Unit) {
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(300))
         rule.mainClock.autoAdvance = false
-        rule.setContent { OtodialTheme(mode) { content() } }
-        rule.mainClock.advanceTimeBy(700)
-        rule.onRoot().captureRoboImage("${System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens"}/${name}_$mode.png")
+                rule.setContent { OtodialTheme(mode) { content() } }
+        rule.mainClock.advanceTimeBy(if (auditSize != null && rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().size > 1) 1500 else 700)
+        capture(name, mode)
     }
 
     @Composable private fun Welcome() = WelcomeScreen({}, {}, {}, animate = false)
@@ -272,7 +289,7 @@ class ScreenshotTest {
     private fun render15(name: String, mode: String = "light", content: @Composable () -> Unit) {
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(300))
         rule.mainClock.autoAdvance = false
-        rule.setContent {
+                rule.setContent {
             OtodialTheme(mode) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalDialerUsage provides shotUsage) { content() }
             }
@@ -282,9 +299,7 @@ class ScreenshotTest {
             rule.onNode(hasSetTextAction()).performTextInput(d)
             rule.mainClock.advanceTimeBy(700)
         }
-        if (name.contains("number")) {
-            rule.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().captureRoboImage((System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens") + "/" + name + "_" + mode + ".png")
-        } else rule.onRoot().captureRoboImage((System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens") + "/" + name + "_" + mode + ".png")
+        capture(name, mode, name.contains("number"))
     }
 
     @Test fun v15_home() = render15("30_v15_home") { Home() }
@@ -335,4 +350,242 @@ class ScreenshotTest {
             initialQuery = "415", initialResult = found, initialConfirm = found.numbers[1], onBuyExtra = { null })
     }
     @Test fun v15_profile() = render15("35_v15_profile") { Profile() }
+
+    @Test fun audit_incoming_unknown() = render("40_incoming_unknown", "light") {
+        IncomingCallScreen(ActiveCall("i2", "inbound", "+18005803101", null, "+14155550100", CallState.INCOMING), null, null, {}, {}, {}, animate = false)
+    }
+    @Test fun audit_calling_unknown() = render("41_calling_unknown", "dark") {
+        InCallScreen(ActiveCall("c2", "outbound", "+18005803101", null, null, CallState.DIALING), null, null, null, "earpiece", listOf("earpiece", "speaker"), null,
+            onHangup = {}, onMute = {}, onHold = {}, onDtmf = {}, onAudioRoute = {}, onSaveContact = {}, onMinimize = {})
+    }
+    @Test fun audit_hold() = render("42_call_hold", "light") {
+        InCallScreen(inCall.copy(held = true), "Chloe Martinez", null, Quality(4, 48, 3, 0.0, "host"), "earpiece", listOf("earpiece", "speaker"), null,
+            onHangup = {}, onMute = {}, onHold = {}, onDtmf = {}, onAudioRoute = {}, onSaveContact = {}, onMinimize = {})
+    }
+    @Test fun audit_conference() = render("43_conference", "dark") {
+        ConferenceSheet("c", Api(androidx.compose.ui.platform.LocalContext.current), {})
+    }
+    @Test fun audit_empty_activity() = render("44_activity_empty", "light") {
+        Shell(Tab.ACTIVITY) { HomeScreen(line.copy(numbers = emptyList(), callerId = null), emptyList(), ::nameFor, { null },
+            RecentActions(noop, noop, noop, noop, noop, noop), {}, user.name, {}, {}, {}, {}, {}, 16.dp) }
+    }
+    @Test fun audit_empty_inbox() = render("45_inbox_empty", "dark") {
+        Shell(Tab.INBOX) { InboxScreen(emptyList(), ::nameFor, { null }, {}, {}, {}, {}, user.name, true, 16.dp) }
+    }
+    @Test fun audit_people_empty() = render("46_people_empty", "light") {
+        Shell(Tab.PEOPLE) { PeopleScreen(emptyList(), emptyList(), false, ::nameFor, { null }, {}, noop, noop, {}, {}, user.name, 16.dp) }
+    }
+    @Test fun audit_thread_error() = render("47_thread_error", "light") {
+        ThreadScreen("+14155550142", "Ava Thompson", null, emptyList(), "Couldn't load messages. Check your connection.", contacts, "+14155550100", noop, noop, {}, noop, noop, {})
+    }
+    @Test fun audit_audio_routes() = render("48_audio_routes", "dark") {
+        AudioRouteSheet("speaker", listOf("earpiece", "speaker"), null, {}, {})
+    }
+
+    @Test fun audit_launch() = render("00_launch", "light") { LaunchScreen() }
+    @Test fun audit_new_message() = render("49_new_message", "light") {
+        ThreadScreen(null, null, null, emptyList(), null, contacts, "+14155550100", noop, noop, {}, noop, noop, {})
+    }
+    @Test fun audit_recordings() = render("50_recordings", "light") { RecordingsScreen(onBack = {}) }
+    @Test fun audit_transcripts() = render("51_transcripts", "light") { TranscriptsScreen(onBack = {}) }
+    @Test fun audit_recording_sheet() = render("52_recording_sheet", "light") { CallRecordingSheet(recents.first(), "Ava Thompson", {}, {}) }
+    @Test fun audit_transcript_sheet() = render("53_transcript_sheet", "dark") { TranscriptSheet("c1", "Ava Thompson", {}) }
+    @Test fun audit_lock() = render("54_lock", "light") { LockScreen({}) }
+    @Test fun audit_quick_replies() = render("55_incoming_replies", "light") {
+        IncomingCallScreen(ActiveCall("i", "inbound", "+14155550142", "Ava Thompson", "+14155550100", CallState.INCOMING), "Ava Thompson", null, {}, {}, {}, animate = false)
+        androidx.compose.runtime.LaunchedEffect(Unit) {}
+    }
+    @Test fun audit_long_dialer() = render("56_dialer_long", "dark") {
+        Shell(Tab.DIALER) { DialerScreen("+4412345678901234", numbers, "+141555501000000", contacts, null, { null }, { null }, noop, noop, noop, noop, {}) }
+    }
+
+    @Test fun audit_system_splash() {
+        val base = org.robolectric.RuntimeEnvironment.getApplication()
+        val dir = java.io.File(System.getenv("OTODIAL_SCREENS_DIR") ?: "build/screens")
+        dir.mkdirs()
+        for (mode in listOf("light", "dark")) {
+            val cfg = android.content.res.Configuration(base.resources.configuration)
+            cfg.uiMode = (cfg.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                (if (mode == "dark") android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO)
+            val ctx = android.view.ContextThemeWrapper(base.createConfigurationContext(cfg), R.style.Theme_Otodial_Splash)
+            val attrs = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.windowSplashScreenBackground, android.R.attr.windowSplashScreenAnimatedIcon, android.R.attr.windowSplashScreenIconBackgroundColor))
+                        val bg = attrs.getColor(0, 0)
+            val icon = attrs.getDrawable(1)!!
+            val iconBg = attrs.getColor(2, 0)
+            org.junit.Assert.assertTrue("Splash icon background must be absent, transparent, or match the splash", iconBg == 0 || iconBg == bg)
+            attrs.recycle()
+            val density = ctx.resources.displayMetrics.density
+            val small = auditSize == "small"
+            val w = ((if (small) 360 else 430) * density).toInt()
+            val h = ((if (small) 640 else 932) * density).toInt()
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(bg)
+            val size = (288 * density).toInt()
+            icon.setBounds((w-size)/2, (h-size)/2, (w+size)/2, (h+size)/2)
+            icon.draw(c)
+            org.junit.Assert.assertEquals(bg, bmp.getPixel((w-size)/2, (h-size)/2))
+            java.io.File(dir, "00_system_splash_" + mode + ".png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+
+            val pre = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.launch_background)!!
+            val pb = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            pre.setBounds(0, 0, w, h); pre.draw(android.graphics.Canvas(pb))
+            java.io.File(dir, "00_pre12_splash_" + mode + ".png").outputStream().use { pb.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val launcher = androidx.core.content.ContextCompat.getDrawable(base, R.mipmap.ic_launcher)!!
+        val lb = android.graphics.Bitmap.createBitmap(432, 216, android.graphics.Bitmap.Config.ARGB_8888)
+        val lc = android.graphics.Canvas(lb)
+        lc.drawColor(android.graphics.Color.LTGRAY)
+        launcher.setBounds(0, 0, 216, 216); launcher.draw(lc)
+        val round = androidx.core.content.ContextCompat.getDrawable(base, R.mipmap.ic_launcher_round)!!
+        round.setBounds(216, 0, 432, 216); round.draw(lc)
+        java.io.File(dir, "00_launcher.png").outputStream().use { lb.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun profile_nan_credits_audit_dark() = render("11b_profile_nan_credits", "dark") { Profile(Account("Unlimited", true, Double.NaN, Double.NaN, true, null)) }
+
+    @Test fun profile_no_account_dark_audit_light() = render("11c_profile_no_account", "light") { Profile(null) }
+
+    @Test fun support_sent_light_audit_dark() = render("18_support_sent", "dark") { SupportSent() }
+
+    @Test fun forgot_sent_light_audit_dark() = render("22b_forgot_sent", "dark") { Forgot(1) }
+
+    @Test fun forgot_reset_dark_audit_light() = render("22c_forgot_reset", "light") { Forgot(2) }
+
+    @Test fun paying_light_audit_dark() = render("25b_payment_confirming", "dark") { Paid(0) }
+
+    @Test fun buy_noplan_light_audit_dark() = render("26c_buy_noplan", "dark") { BuyNoPlan() }
+
+    @Test fun kyc_live_dark_audit_light() = render("27d_kyc_liveness", "light") { Kyc(KycStep.SELFIE, camera = true) }
+
+    @Test fun kyc_rejected_light_audit_dark() = render("27g_kyc_rejected", "dark") { KycStatusScreen(KycStatus(KycState.REJECTED, "The ID photo is blurry. Please retake it in good light.", now - 30 * H, now - 4 * H, "Oto Dial", "passport")) }
+
+    @Test fun v15_home_audit_dark() = render15("30_v15_home", "dark") { Home() }
+
+    @Test fun v15_home_basic_dark_audit_light() { shotUsage = DialerDemo.basicUsage(); render15("30b_v15_home_basic", "light") { Home() } }
+
+    @Test fun v15_home_paused_audit_dark() { shotUsage = DialerDemo.superUsage().copy(paused = true); render15("30c_v15_home_paused", "dark") { Home() } }
+
+    @Test fun v15_billing_audit_dark() = render15("31_v15_billing", "dark") { Billing() }
+
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_billing_plans_basic_audit_dark() {
+        render15("31b_v15_billing_basic", "dark") {
+            BillingScreen(DemoData.demoPlans(), emptyList(), DemoData.demoSubscription().copy(planName = "Basic Plan"),
+                account.copy(planName = "Basic Plan"), DemoData.demoInvoices(), null, null, billingActions,
+                usage = DialerDemo.basicUsage(), wallet = DialerDemo.wallet())
+        }
+    }
+
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_billing_extras_audit_dark() {
+        render15("31c_v15_extras", "dark") { Billing() }
+    }
+
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_billing_basic_extras_audit_dark() {
+        render15("31d_v15_extras_basic", "dark") {
+            BillingScreen(DemoData.demoPlans(), emptyList(), DemoData.demoSubscription().copy(planName = "Basic Plan"),
+                account.copy(planName = "Basic Plan"), DemoData.demoInvoices(), null, null, billingActions,
+                usage = DialerDemo.basicUsage(), wallet = DialerDemo.wallet())
+        }
+    }
+
+    @Test fun v15_wallet_audit_dark() { render15("31e_v15_wallet", "dark") {
+        BillingScreen(DemoData.demoPlans(), emptyList(), DemoData.demoSubscription(), account, DemoData.demoInvoices(), null, null, billingActions,
+            usage = DialerDemo.superUsage(), wallet = DialerDemo.wallet(), startAtWallet = true)
+    } }
+
+    @Test fun v15_team_audit_dark() = render15("32_v15_team", "dark") {
+        TeamScreen(DialerDemo.team(true), false, false, null, null, null, "", "", {}, {}, TeamActions(onBack = {}))
+    }
+
+    @Config(sdk = [34], qualifiers = "w400dp-h2400dp-mdpi", application = android.app.Application::class)
+    @Test fun v15_team_invite_audit_light() { render15("32b_v15_team_invite", "light") {
+        val t = DialerDemo.team(true)
+        TeamScreen(t.copy(seatsUsed = 2, canInvite = true, minExtraSeats = 0, members = t.members.take(1)), false, false, null, null,
+            TeamInvite("https://otodial.com/team/accept/demo", "ben@example.com", true), "ben@example.com", "", {}, {}, TeamActions(onBack = {}))
+    } }
+
+    @Test fun v15_team_basic_audit_dark() = render15("32c_v15_team_basic", "dark") {
+        TeamScreen(DialerDemo.team(false), false, false, null, null, null, "", "", {}, {}, TeamActions(onBack = {}))
+    }
+
+    @Test fun v15_sms_audit_dark() { shotDraft = "Hi Ava, confirming our appointment for tomorrow at 3pm. Please let me know if you need anything else from me before then. Thanks so much for your time, looking forward to seeing you!"; render15("33_v15_sms", "dark") { Thread() } }
+
+    @Test fun v15_sms_unicode_audit_light() { shotUsage = DialerDemo.basicUsage(); shotDraft = "See you tomorrow 😊"; render15("33b_v15_sms_unicode", "light") { Thread() } }
+
+    @Test fun v15_inbox_audit_dark() = render15("33c_v15_inbox", "dark") { Inbox() }
+
+    @Test fun v15_extra_number_audit_dark() = render15("34_v15_number_extra", "dark") {
+        BuyNumberScreen(listOf(NumberCountry("US", "United States", true)), true, { _, _ -> found }, { null }, {}, {}, {},
+            initialQuery = "415", initialResult = found, initialConfirm = found.numbers[1], onBuyExtra = { null })
+    }
+
+    @Test fun v15_profile_audit_dark() = render15("35_v15_profile", "dark") { Profile() }
+
+    @Test fun audit_incoming_unknown_audit_dark() = render("40_incoming_unknown", "dark") {
+        IncomingCallScreen(ActiveCall("i2", "inbound", "+18005803101", null, "+14155550100", CallState.INCOMING), null, null, {}, {}, {}, animate = false)
+    }
+
+    @Test fun audit_calling_unknown_audit_light() = render("41_calling_unknown", "light") {
+        InCallScreen(ActiveCall("c2", "outbound", "+18005803101", null, null, CallState.DIALING), null, null, null, "earpiece", listOf("earpiece", "speaker"), null,
+            onHangup = {}, onMute = {}, onHold = {}, onDtmf = {}, onAudioRoute = {}, onSaveContact = {}, onMinimize = {})
+    }
+
+    @Test fun audit_hold_audit_dark() = render("42_call_hold", "dark") {
+        InCallScreen(inCall.copy(held = true), "Chloe Martinez", null, Quality(4, 48, 3, 0.0, "host"), "earpiece", listOf("earpiece", "speaker"), null,
+            onHangup = {}, onMute = {}, onHold = {}, onDtmf = {}, onAudioRoute = {}, onSaveContact = {}, onMinimize = {})
+    }
+
+    @Test fun audit_conference_audit_light() = render("43_conference", "light") {
+        ConferenceSheet("c", Api(androidx.compose.ui.platform.LocalContext.current), {})
+    }
+
+    @Test fun audit_empty_activity_audit_dark() = render("44_activity_empty", "dark") {
+        Shell(Tab.ACTIVITY) { HomeScreen(line.copy(numbers = emptyList(), callerId = null), emptyList(), ::nameFor, { null },
+            RecentActions(noop, noop, noop, noop, noop, noop), {}, user.name, {}, {}, {}, {}, {}, 16.dp) }
+    }
+
+    @Test fun audit_empty_inbox_audit_light() = render("45_inbox_empty", "light") {
+        Shell(Tab.INBOX) { InboxScreen(emptyList(), ::nameFor, { null }, {}, {}, {}, {}, user.name, true, 16.dp) }
+    }
+
+    @Test fun audit_people_empty_audit_dark() = render("46_people_empty", "dark") {
+        Shell(Tab.PEOPLE) { PeopleScreen(emptyList(), emptyList(), false, ::nameFor, { null }, {}, noop, noop, {}, {}, user.name, 16.dp) }
+    }
+
+    @Test fun audit_thread_error_audit_dark() = render("47_thread_error", "dark") {
+        ThreadScreen("+14155550142", "Ava Thompson", null, emptyList(), "Couldn't load messages. Check your connection.", contacts, "+14155550100", noop, noop, {}, noop, noop, {})
+    }
+
+    @Test fun audit_audio_routes_audit_light() = render("48_audio_routes", "light") {
+        AudioRouteSheet("speaker", listOf("earpiece", "speaker"), null, {}, {})
+    }
+
+    @Test fun audit_launch_audit_dark() = render("00_launch", "dark") { LaunchScreen() }
+
+    @Test fun audit_new_message_audit_dark() = render("49_new_message", "dark") {
+        ThreadScreen(null, null, null, emptyList(), null, contacts, "+14155550100", noop, noop, {}, noop, noop, {})
+    }
+
+    @Test fun audit_recordings_audit_dark() = render("50_recordings", "dark") { RecordingsScreen(onBack = {}) }
+
+    @Test fun audit_transcripts_audit_dark() = render("51_transcripts", "dark") { TranscriptsScreen(onBack = {}) }
+
+    @Test fun audit_recording_sheet_audit_dark() = render("52_recording_sheet", "dark") { CallRecordingSheet(recents.first(), "Ava Thompson", {}, {}) }
+
+    @Test fun audit_transcript_sheet_audit_light() = render("53_transcript_sheet", "light") { TranscriptSheet("c1", "Ava Thompson", {}) }
+
+    @Test fun audit_lock_audit_dark() = render("54_lock", "dark") { LockScreen({}) }
+
+    @Test fun audit_quick_replies_audit_dark() = render("55_incoming_replies", "dark") {
+        IncomingCallScreen(ActiveCall("i", "inbound", "+14155550142", "Ava Thompson", "+14155550100", CallState.INCOMING), "Ava Thompson", null, {}, {}, {}, animate = false)
+        androidx.compose.runtime.LaunchedEffect(Unit) {}
+    }
+
+    @Test fun audit_long_dialer_audit_light() = render("56_dialer_long", "light") {
+        Shell(Tab.DIALER) { DialerScreen("+4412345678901234", numbers, "+141555501000000", contacts, null, { null }, { null }, noop, noop, noop, noop, {}) }
+    }
+
 }

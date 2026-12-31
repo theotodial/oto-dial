@@ -164,7 +164,7 @@ fun ContactDetailScreen(
                 Text(name ?: Phone.pretty(number), style = MaterialTheme.typography.headlineMedium, color = o.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                 if (name != null) Text(listOfNotNull(label?.takeIf { it.isNotBlank() }, Phone.pretty(number)).joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = o.inkMuted)
                 Spacer(Modifier.height(20.dp))
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DetailAction(Icons.Rounded.Call, "Call", o.success, o.successSoft, Modifier.weight(1f), onCall)
                     DetailAction(Icons.AutoMirrored.Rounded.Chat, "Text", o.brand, o.brandSoft, Modifier.weight(1f), onMessage)
                     DetailAction(Icons.Rounded.IosShare, "Share", o.inkSoft, o.cardAlt, Modifier.weight(1f), onShare)

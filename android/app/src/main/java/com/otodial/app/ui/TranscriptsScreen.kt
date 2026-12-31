@@ -136,7 +136,7 @@ fun TranscriptsScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Search number, contact, or words…") },
+                placeholder = { Text("Search transcripts", maxLines = 1) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -219,7 +219,7 @@ fun TranscriptsScreen(
     }
 
     selected?.let { item ->
-        ModalBottomSheet(onDismissRequest = { selected = null }) {
+        ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = { selected = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

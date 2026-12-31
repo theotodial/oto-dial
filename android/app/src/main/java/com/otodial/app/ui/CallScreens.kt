@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,19 +95,20 @@ fun AuroraBackdrop(accent: Color = Brand.Indigo500, animate: Boolean = true, con
     }
 }
 
-/** Squircle avatar inside a slowly orbiting gradient ring (rings + orbit while connecting; a calm halo once live). */
+/** Single circular caller avatar; only a subtle pulse ring while connecting. */
 @Composable
 fun OrbitAvatar(name: String?, seed: String, photo: String?, connecting: Boolean, size: Dp = 116.dp, animate: Boolean = true) {
-    val t = rememberInfiniteTransition(label = "orbit")
-    val rot by if (animate) t.animateFloat(0f, 360f, infiniteRepeatable(tween(if (connecting) 2400 else 9000, easing = LinearEasing)), label = "r") else remember { mutableFloatStateOf(30f) }
-    val p by if (animate) t.animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = LinearOutSlowInEasing)), label = "p") else remember { mutableFloatStateOf(0.4f) }
-    Box(Modifier.size(size * 1.9f), contentAlignment = Alignment.Center) {
-        if (connecting) for (k in 0..1) {
-            val v = (p + k * 0.5f) % 1f
-            Box(Modifier.size(size + 14.dp).scale(1f + v * 0.7f).alpha((1f - v) * 0.4f).border(1.5.dp, Color.White, Squircle))
+    val pulse = if (connecting && animate) {
+        val t = rememberInfiniteTransition(label = "callPulse")
+        val v by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2000, easing = LinearOutSlowInEasing)), label = "p")
+        v
+    } else 0.35f
+    Box(Modifier.size(size + 28.dp), contentAlignment = Alignment.Center) {
+        if (connecting) Canvas(Modifier.fillMaxSize()) {
+            val radius = size.toPx() / 2f + 3.dp.toPx() + pulse * 10.dp.toPx()
+            drawCircle(Color.White.copy(alpha = (1f - pulse) * 0.30f), radius = radius, style = Stroke(1.5.dp.toPx()))
         }
-        Box(Modifier.size(size + 14.dp).rotate(rot).border(3.dp, Brush.sweepGradient(listOf(Brand.Teal, Brand.Indigo500, Brand.Purple, Color.Transparent, Brand.Teal)), Squircle))
-        Avatar(name, seed, size, photo)
+        Avatar(name, seed, size, photo, shape = CircleShape)
     }
 }
 
@@ -131,16 +134,24 @@ fun IncomingCallScreen(call: ActiveCall, displayName: String?, photo: String?, o
     var replies by remember { mutableStateOf(false) }
     val title = displayName ?: Phone.pretty(call.number)
     AuroraBackdrop(accent = Color(0xFF10B981), animate = animate) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(22.dp))
+      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+        val compact = maxHeight < 720.dp
+        val avatarSize = when {
+            replies && compact -> 60.dp
+            replies -> 88.dp
+            compact -> 100.dp
+            else -> 136.dp
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).height(IntrinsicSize.Min).padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
             Row(Modifier.clip(RoundedCornerShape(50)).background(CallInk.glass).padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 LogoMark(18.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(if (call.did != null) "To your line ${Phone.pretty(call.did)}" else "Incoming Otodial call", color = CallInk.fg, fontSize = 13.sp)
             }
             Spacer(Modifier.weight(0.5f))
-            OrbitAvatar(displayName, call.number, photo, connecting = true, size = 120.dp, animate = animate)
-            Text(title, color = CallInk.fg, fontSize = 34.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            OrbitAvatar(displayName, call.number, photo, connecting = true, size = avatarSize, animate = animate)
+            Text(title, color = CallInk.fg, fontSize = if (compact) 28.sp else 34.sp, lineHeight = if (compact) 34.sp else 40.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (displayName != null) Text(Phone.pretty(call.number), color = CallInk.dim, fontSize = 17.sp, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(10.dp))
             Text(if (call.answered && call.fromPush && !call.engineSession) "Connecting securely…" else "is calling you", color = CallInk.dim, fontSize = 15.sp)
@@ -149,7 +160,7 @@ fun IncomingCallScreen(call: ActiveCall, displayName: String?, photo: String?, o
                 Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Can't talk now. I'll call you back.", "In a meeting, text me?", "On my way.", "Call me later.").forEach { r ->
                         Text(r, color = CallInk.fg, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CallInk.glass)
-                            .clickable { haptic(Haptic.CONFIRM); onQuickReply(r) }.padding(horizontal = 18.dp, vertical = 14.dp))
+                            .clickable { haptic(Haptic.CONFIRM); onQuickReply(r) }.padding(horizontal = 18.dp, vertical = if (compact) 9.dp else 14.dp))
                     }
                 }
             }
@@ -160,8 +171,9 @@ fun IncomingCallScreen(call: ActiveCall, displayName: String?, photo: String?, o
             }
             Spacer(Modifier.height(10.dp))
             SlideToAnswer(onAnswer = { haptic(Haptic.CONFIRM); onAnswer() }, onDecline = { haptic(Haptic.REJECT); onDecline() }, animate = animate)
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(if (compact) 14.dp else 30.dp))
         }
+      }
     }
 }
 
@@ -172,7 +184,7 @@ fun SlideToAnswer(onAnswer: () -> Unit, onDecline: () -> Unit, animate: Boolean 
     var drag by remember { mutableFloatStateOf(0f) }
     var done by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val knob = 64.dp
+    val knob = 60.dp
     val knobPx = with(density) { knob.toPx() }
     val max = ((width - knobPx) / 2f).coerceAtLeast(1f)
     val t = rememberInfiniteTransition(label = "nudge")
@@ -186,13 +198,23 @@ fun SlideToAnswer(onAnswer: () -> Unit, onDecline: () -> Unit, animate: Boolean 
         .semantics { customActions = listOf(CustomAccessibilityAction("Answer") { fire(true); true }, CustomAccessibilityAction("Decline") { fire(false); true }) },
         contentAlignment = Alignment.Center) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(knob).clip(CircleShape).clickable { fire(false) }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.CallEnd, "Decline", tint = CallInk.bad) }
-            Text("‹ Decline", color = CallInk.dim, fontSize = 13.sp, modifier = Modifier.alpha(1f - kotlin.math.abs(frac)))
-            Spacer(Modifier.weight(1f))
-            Text("Answer ›", color = CallInk.dim, fontSize = 13.sp, modifier = Modifier.alpha(1f - kotlin.math.abs(frac)))
-            Box(Modifier.size(knob).clip(CircleShape).clickable { fire(true) }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Call, "Answer", tint = CallInk.good) }
+            Box(Modifier.weight(1f).height(knob).clip(RoundedCornerShape(32.dp)).clickable { fire(false) }, contentAlignment = Alignment.CenterStart) {
+                Row(Modifier.padding(start = 12.dp).alpha(1f - kotlin.math.abs(frac)), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painter = androidx.compose.ui.res.painterResource(com.otodial.app.R.drawable.ic_call_end), contentDescription = "Decline", tint = CallInk.bad, modifier = Modifier.size(23.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Decline", color = CallInk.fg, fontSize = 13.sp, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.width(knob))
+            Box(Modifier.weight(1f).height(knob).clip(RoundedCornerShape(32.dp)).clickable { fire(true) }, contentAlignment = Alignment.CenterEnd) {
+                Row(Modifier.padding(end = 12.dp).alpha(1f - kotlin.math.abs(frac)), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Answer", color = CallInk.fg, fontSize = 13.sp, maxLines = 1)
+                    Spacer(Modifier.width(5.dp))
+                    Icon(Icons.Rounded.Call, "Answer", tint = CallInk.good, modifier = Modifier.size(23.dp))
+                }
+            }
         }
-        Box(Modifier.offset { IntOffset((if (drag == 0f) nudge * density.density else drag).roundToInt(), 0) }.size(knob).clip(Squircle)
+        Box(Modifier.offset { IntOffset((if (drag == 0f) nudge * density.density else drag).roundToInt(), 0) }.size(knob).clip(CircleShape)
             .background(Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF0EA5A4))))
             .pointerInput(max) {
                 detectHorizontalDragGestures(
@@ -200,7 +222,8 @@ fun SlideToAnswer(onAnswer: () -> Unit, onDecline: () -> Unit, animate: Boolean 
                     onDragCancel = { drag = 0f },
                 ) { _, dx -> drag = (drag + dx).coerceIn(-max, max) }
             }, contentAlignment = Alignment.Center) {
-            Icon(if (frac < -0.3f) Icons.Rounded.CallEnd else Icons.Rounded.Call, null, tint = Color.White, modifier = Modifier.size(28.dp))
+            if (frac < -0.3f) Icon(painter = androidx.compose.ui.res.painterResource(com.otodial.app.R.drawable.ic_call_end), contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+            else Icon(Icons.Rounded.Call, null, tint = Color.White, modifier = Modifier.size(28.dp))
         }
     }
 }
@@ -302,7 +325,9 @@ fun InCallScreen(
     }
 
     AuroraBackdrop(accent = if (ended) CallInk.end.copy(alpha = 0.6f) else Brand.Indigo500, animate = animate) {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
+        val compact = maxHeight < 720.dp
+        Column(Modifier.fillMaxSize().padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Top bar: minimize + quality
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassIcon(Icons.Rounded.KeyboardArrowDown, "Minimise call", onMinimize)
@@ -312,26 +337,31 @@ fun InCallScreen(
                 Spacer(Modifier.size(44.dp))
             }
 
+            BoxWithConstraints(Modifier.widthIn(max = 480.dp).fillMaxWidth().weight(1f)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).height(IntrinsicSize.Min),
+                horizontalAlignment = Alignment.CenterHorizontally) {
             // Caller header (collapses when keypad open)
             AnimatedContent(keypad, transitionSpec = { (fadeIn(tween(220)) togetherWith fadeOut(tween(160))).using(SizeTransform(clip = false)) }, label = "hdr") { k ->
                 if (!k) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(12.dp))
-                    OrbitAvatar(displayName, call.number, photo, connecting = !active && !ended, size = 112.dp, animate = animate && !ended)
-                    Text(title, color = CallInk.fg, fontSize = 32.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(if (compact) 8.dp else 32.dp))
+                    OrbitAvatar(displayName, call.number, photo, connecting = !active && !ended, size = if (compact) 100.dp else 136.dp, animate = animate && !ended)
+                    Spacer(Modifier.height(8.dp))
+                    Text(title, color = CallInk.fg, fontSize = if (compact) 28.sp else 34.sp, lineHeight = if (compact) 34.sp else 40.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (displayName != null) Text(Phone.pretty(call.number), color = CallInk.dim, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(12.dp))
                     StatusPill(status, live = active && !call.held, ended = ended, held = call.held, recordingActive = recordingActive, recordingTimer = recordingTimer)
                 } else Row(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(24.dp)).background(CallInk.glass).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(displayName, call.number, 48.dp, photo)
+                    Avatar(displayName, call.number, 48.dp, photo, shape = CircleShape)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(title, color = CallInk.fg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (displayName != null) "${Phone.pretty(call.number)} · $status" else status, color = CallInk.dim, fontSize = 13.sp, maxLines = 1,
+                        Text(if (displayName != null) "${Phone.pretty(call.number)} · $status" else status, color = CallInk.dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
                     }
                 }
             }
 
+            Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
             Spacer(Modifier.weight(1f))
 
             // Primary control grid (2 rows × 3 cols) or keypad
@@ -343,7 +373,7 @@ fun InCallScreen(
                 } else {
                     val canMedia = !ended && call.state in setOf(CallState.ACTIVE, CallState.RINGING, CallState.DIALING, CallState.CONNECTING)
                     val (aIcon, aLabel) = routeVisual(audioRoute, btName, audioAvailable.size > 2)
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 20.dp)) {
                         // Row 1: Mute, Keypad, Speaker
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             GlassControl(
@@ -352,6 +382,7 @@ fun InCallScreen(
                                 on = call.muted,
                                 enabled = canMedia,
                                 modifier = Modifier.weight(1f),
+                                compact = compact,
                                 onClick = { haptic(Haptic.TICK); onMute(!call.muted) }
                             )
                             GlassControl(
@@ -360,6 +391,7 @@ fun InCallScreen(
                                 on = false,
                                 enabled = active,
                                 modifier = Modifier.weight(1f),
+                                compact = compact,
                                 onClick = { haptic(Haptic.TICK); keypad = true }
                             )
                             GlassControl(
@@ -368,6 +400,7 @@ fun InCallScreen(
                                 on = audioRoute != CallAudio.EARPIECE,
                                 enabled = !ended,
                                 modifier = Modifier.weight(1f),
+                                compact = compact,
                                 onClick = {
                                     haptic(Haptic.TICK)
                                     if (audioAvailable.size > 2) routeSheet = true else onAudioRoute(if (audioRoute == CallAudio.SPEAKER) CallAudio.EARPIECE else CallAudio.SPEAKER)
@@ -382,6 +415,7 @@ fun InCallScreen(
                                 on = call.held,
                                 enabled = active,
                                 modifier = Modifier.weight(1f),
+                                compact = compact,
                                 onClick = { haptic(Haptic.TICK); onHold(!call.held) }
                             )
                             GlassControl(
@@ -390,6 +424,7 @@ fun InCallScreen(
                                 on = recordingActive,
                                 enabled = active,
                                 modifier = Modifier.weight(1f),
+                                compact = compact,
                                 accentColor = if (recordingActive) CallInk.recRed else null,
                                 onClick = {
                                     haptic(Haptic.TICK)
@@ -411,6 +446,7 @@ fun InCallScreen(
                                 on = conferenceSheet,
                                 enabled = active,
                                 modifier = Modifier.weight(1f),
+                                compact = compact,
                                 onClick = { haptic(Haptic.TICK); conferenceSheet = true }
                             )
                         }
@@ -418,10 +454,12 @@ fun InCallScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            }
+            }
+            Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
 
             // End call button (centered, circular 68dp)
-            Box(Modifier.fillMaxWidth().padding(bottom = 26.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else 26.dp), contentAlignment = Alignment.Center) {
                 val src = remember { MutableInteractionSource() }
                 Box(
                     Modifier
@@ -429,14 +467,17 @@ fun InCallScreen(
                         .size(68.dp)
                         .clip(CircleShape)
                         .background(if (ended) CallInk.glass else CallInk.end)
-                        .clickable(interactionSource = src, indication = ripple(color = Color.White), enabled = !ended) { haptic(Haptic.REJECT); onHangup() }
+                        .clickable(interactionSource = src, indication = ripple(color = Color.White), enabled = !ended, role = androidx.compose.ui.semantics.Role.Button) { haptic(Haptic.REJECT); onHangup() },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.CallEnd, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    Icon(painter = androidx.compose.ui.res.painterResource(com.otodial.app.R.drawable.ic_call_end), contentDescription = "End call",
+                        tint = Color.White, modifier = Modifier.size(32.dp))
                 }
                 if (keypad) Text("Hide", color = CallInk.fg, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.CenterEnd)
                     .clip(RoundedCornerShape(50)).clickable { keypad = false }.padding(horizontal = 14.dp, vertical = 12.dp))
             }
         }
+      }
     }
     if (routeSheet) AudioRouteSheet(audioRoute, audioAvailable, btName, onPick = { onAudioRoute(it); routeSheet = false }, onDismiss = { routeSheet = false })
     if (conferenceSheet) ConferenceSheet(call.id, api = remember { Api(ctx.applicationContext) }, onDismiss = { conferenceSheet = false })
@@ -459,7 +500,7 @@ private fun routeVisual(route: String, bt: String?, multi: Boolean): Pair<ImageV
 private fun StatusPill(text: String, live: Boolean, ended: Boolean, held: Boolean, recordingActive: Boolean, recordingTimer: Long) {
     Row(Modifier.clip(RoundedCornerShape(50)).background(CallInk.glass).padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         if (live) CallStatusDot(CallInk.good, 7.dp, pulse = true)
-        if (held) Icon(Icons.Rounded.Pause, null, tint = CallInk.fair, modifier = Modifier.size(14.dp).padding(end = 2.dp))
+        if (held) Icon(Icons.Rounded.Pause, null, tint = CallInk.fair, modifier = Modifier.size(16.dp))
         if (recordingActive) {
             CallStatusDot(CallInk.recRed, 7.dp, pulse = true)
             Spacer(Modifier.width(4.dp))
@@ -483,7 +524,7 @@ private fun CallStatusDot(color: Color, size: Dp, pulse: Boolean = false) {
 
 @Composable
 private fun GlassIcon(icon: ImageVector, desc: String, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(Squircle).background(CallInk.glass).clickable(onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, desc, tint = CallInk.fg) }
+    Box(Modifier.size(44.dp).clip(CircleShape).background(CallInk.glass).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = Alignment.Center) { Icon(icon, desc, tint = CallInk.fg) }
 }
 
 @Composable
@@ -493,27 +534,32 @@ private fun GlassControl(
     on: Boolean,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     accentColor: Color? = null,
     onClick: () -> Unit
 ) {
     val src = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(if (on) (accentColor?.copy(alpha = 0.2f) ?: CallInk.on) else CallInk.glass, label = "bg")
+    val bg by animateColorAsState(if (on) (accentColor?.copy(alpha = 0.22f) ?: CallInk.on) else CallInk.glass, label = "bg")
     val fg by animateColorAsState(if (on) (accentColor ?: CallInk.onFg) else CallInk.fg, label = "fg")
     Column(
         modifier
-            .pressScale(src, 0.93f)
-            .alpha(if (enabled) 1f else 0.38f)
-            .height(88.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(bg)
-            .border(1.dp, if (on) Color.Transparent else CallInk.glassStroke, RoundedCornerShape(26.dp))
-            .clickable(interactionSource = src, indication = ripple(color = if (on) (accentColor ?: Brand.Indigo500) else Color.White), enabled = enabled, onClick = onClick),
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(interactionSource = src, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, null, tint = fg, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = fg.copy(alpha = if (on) 1f else 0.8f), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Box(
+            Modifier.pressScale(src, 0.93f).size(if (compact) 54.dp else 64.dp).clip(CircleShape).background(bg)
+                .border(1.dp, if (on) Color.Transparent else CallInk.glassStroke, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(if (compact) 24.dp else 26.dp))
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(label, color = CallInk.fg.copy(alpha = 0.9f), fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -521,15 +567,16 @@ private fun GlassControl(
 @Composable
 fun InCallKeypad(digits: String, onDigit: (Char) -> Unit) {
     val tone = rememberDtmfTone()
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720
     Column(Modifier.fillMaxWidth().widthIn(max = 360.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(min = if (compact) 40.dp else 46.dp).padding(bottom = if (compact) 6.dp else 12.dp), contentAlignment = Alignment.Center) {
             if (digits.isEmpty()) Text("Enter extension or menu option", color = CallInk.dim, fontSize = 14.sp)
-            else Text(digits.takeLast(18), color = CallInk.fg, fontSize = 30.sp, fontWeight = FontWeight.Light, letterSpacing = 4.sp, maxLines = 1)
+            else Text(digits.takeLast(if (compact) 12 else 14), color = CallInk.fg, fontSize = 26.sp, fontWeight = FontWeight.Light, letterSpacing = 2.sp, maxLines = 1)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
             KEYS.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { (k, letters) -> KeyTile(k, letters, Modifier.weight(1f), dark = true, onClick = { tone(k[0]); onDigit(k[0]) }) }
+                    row.forEach { (k, letters) -> KeyTile(k, letters, Modifier.weight(1f), dark = true, tileHeight = if (compact) 50.dp else 62.dp, onClick = { tone(k[0]); onDigit(k[0]) }) }
                 }
             }
         }
@@ -539,7 +586,7 @@ fun InCallKeypad(digits: String, onDigit: (Char) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioRouteSheet(route: String, available: List<String>, btName: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color(0xFF14172E), contentColor = Color.White) {
+    ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = onDismiss, containerColor = Color(0xFF14172E), contentColor = Color.White) {
         Text("Play call audio through", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         for (r in available) {
             val (icon, label) = when (r) {

@@ -364,7 +364,7 @@ fun VerifyEmailScreen(email: String, verified: Boolean, onResend: suspend () -> 
                                 Text((i + 1).toString(), style = MaterialTheme.typography.labelLarge, color = o.brand)
                             }
                             Spacer(Modifier.width(12.dp))
-                            Text(t, style = MaterialTheme.typography.bodyMedium, color = o.ink, modifier = Modifier.weight(1f))
+                            Text(t, style = MaterialTheme.typography.bodyMedium, color = o.ink, modifier = Modifier.weight(1f).padding(end = 10.dp))
                             Icon(ic, null, tint = o.inkMuted, modifier = Modifier.size(18.dp))
                         }
                     }

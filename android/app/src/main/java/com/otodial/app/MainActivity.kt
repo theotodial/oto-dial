@@ -58,8 +58,19 @@ class MainActivity : FragmentActivity() {
         applySystemBars(isDarkFor(themeMode, isSystemDark()))
         unlocked = !Prefs.appLock(this) || DemoData.enabled
 
+        persistSplashTheme(themeMode)
+        val coldLaunch = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN &&
+            intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true && intent?.getStringExtra("scene") == null
         setContent {
             val call by Engine.call.collectAsState()
+            var showLaunch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(coldLaunch) }
+            LaunchedEffect(call != null) {
+                if (call != null) showLaunch = false
+                else if (showLaunch) {
+                    kotlinx.coroutines.delay(650)
+                    showLaunch = false
+                }
+            }
             // Never block a ringing / live call behind the app lock.
             val locked = !unlocked && call == null
             // System-bar icon tint follows the APP theme (not the OS theme), and goes light over the dark call surface.
@@ -67,8 +78,15 @@ class MainActivity : FragmentActivity() {
             val lightIcons = dark || (CallSurface.visible && call != null)
             LaunchedEffect(lightIcons) { applySystemBars(lightIcons) }
             OtodialTheme(themeMode) {
-                AppRoot(vm, nav, locked, onUnlock = ::promptUnlock, themeMode = themeMode,
-                    onThemeMode = { themeMode = it; Prefs.setThemeMode(this, it) }, onGoogle = ::startGoogleSignIn)
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier) {
+                    AppRoot(vm, nav, locked, onUnlock = ::promptUnlock, themeMode = themeMode,
+                        onThemeMode = { themeMode = it; Prefs.setThemeMode(this@MainActivity, it); persistSplashTheme(it) }, onGoogle = ::startGoogleSignIn)
+                    androidx.compose.animation.AnimatedVisibility(visible = showLaunch && call == null,
+                        enter = androidx.compose.animation.EnterTransition.None,
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))) {
+                        com.otodial.app.ui.LaunchScreen()
+                    }
+                }
             }
             LaunchedEffect(Unit) { firstFrame = true }
         }
@@ -109,6 +127,18 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
             try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {
                 vm.setGoogleBusy(false); oauthLaunched = false; vm.emitToast("No browser found for Google sign-in")
+            }
+        }
+    }
+
+    private fun persistSplashTheme(mode: String) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            runCatching {
+                splashScreen.setSplashScreenTheme(when (mode) {
+                    "dark" -> R.style.Theme_Otodial_Splash_Dark
+                    "light" -> R.style.Theme_Otodial_Splash_Light
+                    else -> 0
+                })
             }
         }
     }

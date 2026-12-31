@@ -7,4 +7,35 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorAccent">@color/brand_accent</item>
     </style>
+
+    <style name="Theme.Otodial.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Otodial</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:statusBarColor">@color/splash_bg</item>
+        <item name="android:navigationBarColor">@color/splash_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.Otodial.Splash.Light" parent="Theme.Otodial.Splash">
+        <item name="windowSplashScreenBackground">#F4F5FB</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo_light</item>
+        <item name="android:windowBackground">@drawable/launch_background_light</item>
+        <item name="android:statusBarColor">#F4F5FB</item>
+        <item name="android:navigationBarColor">#F4F5FB</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.Otodial.Splash.Dark" parent="Theme.Otodial.Splash">
+        <item name="windowSplashScreenBackground">#090B16</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo_dark</item>
+        <item name="android:windowBackground">@drawable/launch_background_dark</item>
+        <item name="android:statusBarColor">#090B16</item>
+        <item name="android:navigationBarColor">#090B16</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 </resources>

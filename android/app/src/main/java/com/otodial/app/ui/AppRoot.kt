@@ -425,7 +425,7 @@ private fun BarItem(t: Tab, selected: Boolean, badge: Int, modifier: Modifier, o
     val tint by animateColorAsState(if (selected) o.brand else o.inkMuted, label = "t")
     val pill by animateColorAsState(if (selected) o.brandSoft else Color.Transparent, label = "p")
     Column(modifier.fillMaxHeight().selectable(selected, role = Role.Tab, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.width(60.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(pill), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(60.dp).height(30.dp).background(pill, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
             Box {
                 Icon(t.icon, t.label, tint = tint, modifier = Modifier.size(24.dp))
                 if (badge > 0) Box(Modifier.align(Alignment.TopEnd).offset(9.dp, (-5).dp).defaultMinSize(minWidth = 16.dp).height(16.dp).clip(RoundedCornerShape(8.dp))

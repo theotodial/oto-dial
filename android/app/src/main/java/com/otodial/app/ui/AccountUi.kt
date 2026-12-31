@@ -118,7 +118,7 @@ fun CountrySheet(onDismiss: () -> Unit, onPick: (Country) -> Unit, selected: Cou
     val o = Oto.c
     var q by remember { mutableStateOf("") }
     val list = remember(q) { Countries.search(q) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = o.bg, dragHandle = { BottomSheetDefaults.DragHandle(color = o.stroke) }) {
+    ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = onDismiss, containerColor = o.bg, dragHandle = { BottomSheetDefaults.DragHandle(color = o.stroke) }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
             Text("Choose your country", style = MaterialTheme.typography.titleLarge, color = o.ink)
             Spacer(Modifier.height(12.dp))
@@ -195,7 +195,7 @@ fun rememberPhotoSource(onPicked: (Uri) -> Unit, onError: (String) -> Unit = {})
 @Composable
 fun PhotoSourceSheet(title: String, onDismiss: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit) {
     val o = Oto.c
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = o.bg, dragHandle = { BottomSheetDefaults.DragHandle(color = o.stroke) }) {
+    ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = onDismiss, containerColor = o.bg, dragHandle = { BottomSheetDefaults.DragHandle(color = o.stroke) }) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = o.ink, modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
             OtoCard {
