@@ -37,7 +37,7 @@ export function DialerHeader() {
         <Link to="/dialer" className="flex min-w-0 items-center gap-2.5" aria-label="OTO DIAL home">
           <img src={logo} alt="" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
           <span className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            OTO <span className="text-teal-600 dark:text-teal-400">DIAL</span>
+            OTO DIAL
           </span>
         </Link>
         <nav className="hidden items-center gap-7 md:flex" aria-label="OTO DIAL">

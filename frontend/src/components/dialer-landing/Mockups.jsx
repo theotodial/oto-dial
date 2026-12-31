@@ -66,14 +66,15 @@ export function BrowserMockup({ src, srcDark, alt, url = 'otodial.com/recents', 
  *  - Squarish corners (~7% of width), flat titanium-grey frame, thin uniform bezels.
  *  - Small centered punch-hole camera that sits inside the screenshot's status bar.
  *  - Subtle side buttons on the right, soft shading and a glass reflection.
- *  - Screen aspect 19.5:9. The screenshot keeps its native aspect (w-full h-auto, never
- *    object-cover) and is top-aligned, so nothing is cropped; any remaining space at the
- *    bottom is letterboxed by a blurred, scaled copy of the same screenshot.
+ *  - Screen box matches the APK screenshots' own aspect ratio, and each screenshot fills
+ *    it edge to edge with no letterbox or blurred fill.
  *  - Width: w-full up to max-w-[300px], centered. No fixed pixel widths.
  */
 export function PhoneMockup({ src, srcDark, alt, className, priority = false }) {
-  const img = 'relative block h-auto w-full max-w-full select-none';
-  const bg = 'absolute inset-0 h-full w-full scale-110 object-cover object-bottom blur-md';
+  // The screen box uses the screenshots' own aspect ratio (720x1467 / 645x1314 = 0.4908),
+  // and the image fills it edge to edge (object-cover as a safety net only), so there is
+  // never a letterbox strip or blurred fill. Screen corners are clipped by the rounded box.
+  const img = 'absolute inset-0 block h-full w-full select-none object-cover object-center';
   const load = priority ? 'eager' : 'lazy';
   return (
     <div className={cn('relative mx-auto w-full min-w-0 max-w-[300px]', className)}>
@@ -83,25 +84,21 @@ export function PhoneMockup({ src, srcDark, alt, className, priority = false }) 
       {/* titanium frame */}
       <div
         className={cn(
-          'relative w-full min-w-0 rounded-[8.5%/4%] p-[2.4%]',
+          'relative w-full min-w-0 rounded-[8.5%/4.2%] p-[2.4%]',
           'bg-[linear-gradient(145deg,#d4d7dd_0%,#9a9ea7_18%,#e3e5ea_36%,#8d919a_58%,#c4c7ce_80%,#a3a7b0_100%)]',
           'shadow-[0_30px_60px_-24px_rgba(15,23,42,0.55),inset_0_0_0_1px_rgba(255,255,255,0.55),inset_0_0_0_2px_rgba(70,74,84,0.35)]',
           'dark:shadow-[0_34px_70px_-24px_rgba(0,0,0,0.9),inset_0_0_0_1px_rgba(255,255,255,0.35),inset_0_0_0_2px_rgba(40,42,50,0.6)]'
         )}
       >
-        {/* black bezel + screen, 19.5:9 */}
-        <div className="relative w-full min-w-0 rounded-[6.6%/3.1%] bg-[#050507] p-[1.6%] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.9)]">
-          <div className="relative aspect-[9/19.5] w-full min-w-0 overflow-hidden rounded-[5.4%/2.5%] bg-[#f0f1f7] dark:bg-[#0b0d1a]">
-            {/* letterbox fill: blurred copy of the same screenshot */}
-            <img src={src} alt="" aria-hidden width={645} height={1314} loading={load} decoding="async" className={cn(bg, srcDark && 'dark:hidden')} />
-            {srcDark ? <img src={srcDark} alt="" aria-hidden width={645} height={1314} loading={load} decoding="async" className={cn(bg, 'hidden dark:block')} /> : null}
-            {/* real screenshot at native aspect, top aligned */}
-            <img src={src} alt={alt} width={645} height={1314} loading={load} decoding="async" className={cn(img, srcDark && 'dark:hidden')} />
-            {srcDark ? <img src={srcDark} alt={alt} width={645} height={1314} loading={load} decoding="async" className={cn(img, 'hidden dark:block')} /> : null}
+        {/* black bezel + screen, same aspect as the APK screenshots */}
+        <div className="relative w-full min-w-0 rounded-[6.6%/3.2%] bg-[#050507] p-[1.6%] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.9)]">
+          <div className="relative aspect-[720/1467] w-full min-w-0 overflow-hidden rounded-[5.4%/2.6%] bg-[#f0f1f7] [clip-path:inset(0_round_5.4%/2.6%)] dark:bg-[#0b0d1a]">
+            <img src={src} alt={alt} width={720} height={1467} loading={load} decoding="async" className={cn(img, srcDark && 'dark:hidden')} />
+            {srcDark ? <img src={srcDark} alt={alt} width={720} height={1467} loading={load} decoding="async" className={cn(img, 'hidden dark:block')} /> : null}
             {/* punch-hole camera */}
             <span aria-hidden className="absolute left-1/2 top-[1.15%] z-10 aspect-square w-[3.4%] -translate-x-1/2 rounded-full bg-[#05060a] shadow-[0_0_0_1.5px_rgba(255,255,255,0.10),inset_0_0_2px_rgba(90,120,200,0.55)]" />
-            {/* glass reflection */}
-            <span aria-hidden className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(118deg,rgba(255,255,255,0.16)_0%,rgba(255,255,255,0.05)_22%,rgba(255,255,255,0)_40%,rgba(255,255,255,0)_100%)]" />
+            {/* subtle glass reflection */}
+            <span aria-hidden className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(118deg,rgba(255,255,255,0.10)_0%,rgba(255,255,255,0.03)_22%,rgba(255,255,255,0)_40%,rgba(255,255,255,0)_100%)]" />
           </div>
         </div>
       </div>
