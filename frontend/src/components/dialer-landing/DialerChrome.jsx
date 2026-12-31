@@ -6,6 +6,7 @@ import ThemeToggle from './ThemeToggle';
 import { cn } from '../../lib/utils';
 import { trackCtaClick } from '../../utils/analytics';
 import logo from '../../assets/otodial-logo.png';
+import { COMPARISONS } from '../../pages/compareCatalog';
 
 const NAV = [
   { href: '/dialer#features', label: 'Features' },
@@ -105,11 +106,7 @@ export function DialerFooter() {
       title: 'Comparisons',
       links: [
         { to: '/compare', label: 'All comparisons' },
-        { to: '/compare/openphone', label: 'OTO DIAL vs OpenPhone (Quo)' },
-        { to: '/compare/ringcentral', label: 'OTO DIAL vs RingCentral' },
-        { to: '/compare/google-voice', label: 'OTO DIAL vs Google Voice' },
-        { to: '/compare/dialpad', label: 'OTO DIAL vs Dialpad' },
-        { to: '/compare/aircall', label: 'OTO DIAL vs Aircall' },
+        ...COMPARISONS.map((c) => ({ to: c.path, label: 'OTO DIAL vs ' + c.name })),
       ],
     },
     {

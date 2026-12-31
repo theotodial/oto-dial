@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { BrowserMockup, PhoneMockup, PhoneCarousel } from '../components/dialer-landing/Mockups';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
+import { COMPARISONS } from './compareCatalog';
 import { RouteSeo, softwareApplicationLd, faqLd } from '../components/dialer-landing/Seo';
 import { PLANS, DIALER_FAQ } from './dialerLandingContent';
 import { cn } from '../lib/utils';
@@ -552,8 +553,8 @@ function CompareTeaser() {
         ))}
       </div>
       <div className="mt-8 flex flex-wrap justify-center gap-2">
-        {[['/compare/google-voice', 'Google Voice'], ['/compare/dialpad', 'Dialpad'], ['/compare/grasshopper', 'Grasshopper'], ['/compare/nextiva', 'Nextiva'], ['/compare/aircall', 'Aircall'], ['/compare/vonage', 'Vonage'], ['/compare/zoom-phone', 'Zoom Phone'], ['/compare/justcall', 'JustCall'], ['/compare/ooma', 'Ooma'], ['/compare/8x8', '8x8'], ['/compare/numero', 'Numero']].map(([to, name]) => (
-          <Link key={to} to={to} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">vs {name}</Link>
+        {COMPARISONS.filter((c) => c.slug !== 'openphone' && c.slug !== 'ringcentral').map((c) => (
+          <Link key={c.path} to={c.path} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">vs {c.name}</Link>
         ))}
       </div>
       <div className="mt-6 text-center">

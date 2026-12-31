@@ -97,6 +97,116 @@ export const PRERENDER_ROUTES = [
     title: 'Ooma Office Alternative — OTO DIAL vs Ooma for Small Business',
     description: 'An Ooma Office alternative: OTO DIAL is a browser-based US business phone with unlimited US/Canada calling, free recordings and free post-call transcripts, and extra numbers at $3.99/mo.',
   },
+  {
+    path: '/compare/goto-connect',
+    title: "GoTo Connect Alternative \u2014 OTO DIAL vs GoTo Connect",
+    description: "A GoTo Connect alternative: compare OTO DIAL and GoTo Connect on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/teams-phone',
+    title: "Microsoft Teams Phone Alternative \u2014 OTO DIAL vs Microsoft Teams Phone",
+    description: "A Microsoft Teams Phone alternative: compare OTO DIAL and Microsoft Teams Phone on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/webex-calling',
+    title: "Webex Calling Alternative \u2014 OTO DIAL vs Webex Calling",
+    description: "A Webex Calling alternative: compare OTO DIAL and Webex Calling on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/talkdesk',
+    title: "Talkdesk Alternative \u2014 OTO DIAL vs Talkdesk",
+    description: "A Talkdesk alternative: compare OTO DIAL and Talkdesk on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/cloudtalk',
+    title: "CloudTalk Alternative \u2014 OTO DIAL vs CloudTalk",
+    description: "A CloudTalk alternative: compare OTO DIAL and CloudTalk on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/callhippo',
+    title: "CallHippo Alternative \u2014 OTO DIAL vs CallHippo",
+    description: "A CallHippo alternative: compare OTO DIAL and CallHippo on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/krispcall',
+    title: "KrispCall Alternative \u2014 OTO DIAL vs KrispCall",
+    description: "A KrispCall alternative: compare OTO DIAL and KrispCall on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/mightycall',
+    title: "MightyCall Alternative \u2014 OTO DIAL vs MightyCall",
+    description: "A MightyCall alternative: compare OTO DIAL and MightyCall on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/phone-com',
+    title: "Phone.com Alternative \u2014 OTO DIAL vs Phone.com",
+    description: "A Phone.com alternative: compare OTO DIAL and Phone.com on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/talkroute',
+    title: "Talkroute Alternative \u2014 OTO DIAL vs Talkroute",
+    description: "A Talkroute alternative: compare OTO DIAL and Talkroute on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/line2',
+    title: "Line2 Alternative \u2014 OTO DIAL vs Line2",
+    description: "A Line2 alternative: compare OTO DIAL and Line2 on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/sideline',
+    title: "Sideline Alternative \u2014 OTO DIAL vs Sideline",
+    description: "A Sideline alternative: compare OTO DIAL and Sideline on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/hushed',
+    title: "Hushed Alternative \u2014 OTO DIAL vs Hushed",
+    description: "A Hushed alternative: compare OTO DIAL and Hushed on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/ringover',
+    title: "Ringover Alternative \u2014 OTO DIAL vs Ringover",
+    description: "A Ringover alternative: compare OTO DIAL and Ringover on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/kixie',
+    title: "Kixie Alternative \u2014 OTO DIAL vs Kixie",
+    description: "A Kixie alternative: compare OTO DIAL and Kixie on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/freshcaller',
+    title: "Freshcaller Alternative \u2014 OTO DIAL vs Freshcaller",
+    description: "A Freshcaller alternative: compare OTO DIAL and Freshcaller on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/telzio',
+    title: "Telzio Alternative \u2014 OTO DIAL vs Telzio",
+    description: "A Telzio alternative: compare OTO DIAL and Telzio on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/evoice',
+    title: "eVoice Alternative \u2014 OTO DIAL vs eVoice",
+    description: "A eVoice alternative: compare OTO DIAL and eVoice on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/textnow',
+    title: "TextNow Alternative \u2014 OTO DIAL vs TextNow",
+    description: "A TextNow alternative: compare OTO DIAL and TextNow on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/skype-number',
+    title: "Skype Number Alternative \u2014 OTO DIAL vs Skype Number",
+    description: "A Skype Number alternative: compare OTO DIAL and Skype Number on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/zadarma',
+    title: "Zadarma Alternative \u2014 OTO DIAL vs Zadarma",
+    description: "A Zadarma alternative: compare OTO DIAL and Zadarma on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
+  {
+    path: '/compare/toky',
+    title: "Toky Alternative \u2014 OTO DIAL vs Toky",
+    description: "A Toky alternative: compare OTO DIAL and Toky on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
+  },
 ];
 
 if (process.env.OTODIAL_SKIP_PRERENDER === '1') {

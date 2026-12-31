@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check, Minus, ThumbsUp, ThumbsDown } from 'lucide-react';
@@ -8,6 +8,7 @@ import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd } from '../compone
 import { Faq, Heading, Section, reveal, VIEWPORT } from './DialerLanding';
 import { trackCtaClick, trackPageView } from '../utils/analytics';
 import { cn } from '../lib/utils';
+import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory } from './compareCatalog';
 
 function Cell({ v }) {
   if (v === true) return <Check className="mx-auto h-5 w-5 text-teal-600 dark:text-teal-400" aria-label="Yes" />;
@@ -15,7 +16,13 @@ function Cell({ v }) {
   return <span>{v}</span>;
 }
 
-export default function ComparePage({ data, others = [] }) {
+export default function ComparePage({ data }) {
+  const currentPath = data.path || ('/compare/' + (data.slug || ''));
+  const others = COMPARISONS.filter((c) => c.path !== currentPath && c.slug !== data.slug);
+  const [showAllOthers, setShowAllOthers] = useState(false);
+  const currentCat = comparisonCategory(COMPARISONS.find((c) => c.path === currentPath || c.slug === data.slug) || data);
+  const ranked = [...others].sort((a, b) => Number(comparisonCategory(b) === currentCat) - Number(comparisonCategory(a) === currentCat));
+  const visibleOthers = showAllOthers ? ranked : ranked.slice(0, 12);
   useEffect(() => {
     trackPageView(data.path, data.title);
   }, [data.path, data.title]);
@@ -203,11 +210,36 @@ export default function ComparePage({ data, others = [] }) {
         {others.length ? (
           <Section className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
             <Heading eyebrow="Other comparisons" title="Compare OTO DIAL with more providers" />
-            <div className="mx-auto mt-8 flex w-full max-w-4xl min-w-0 flex-wrap justify-center gap-3">
-              {others.map((o) => (
-                <Link key={o.path} to={o.path} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">OTO DIAL vs {o.name}</Link>
-              ))}
-              <Link to="/compare" className="rounded-full bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">All comparisons</Link>
+            <div className="mx-auto mt-8 w-full max-w-5xl min-w-0 space-y-6">
+              {COMPARE_CATEGORIES.map((cat) => {
+                const group = visibleOthers.filter((o) => comparisonCategory(o) === cat.id);
+                if (!group.length) return null;
+                return (
+                  <div key={cat.id} className="min-w-0">
+                    <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{cat.label}</h3>
+                    <div className="mt-3 flex min-w-0 flex-wrap gap-2">
+                      {group.map((o) => (
+                        <Link key={o.path} to={o.path} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">OTO DIAL vs {o.name}</Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              {!showAllOthers && ranked.length > 12 ? (
+                <div className="hidden">
+                  {ranked.slice(12).map((o) => (
+                    <Link key={o.path} to={o.path}>OTO DIAL vs {o.name}</Link>
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex flex-wrap justify-center gap-3 pt-2">
+                {ranked.length > 12 ? (
+                  <button type="button" onClick={() => setShowAllOthers((v) => !v)} className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-teal-500/50 dark:border-white/15 dark:bg-[#111114] dark:text-slate-200">
+                    {showAllOthers ? 'Show fewer' : 'Show all'}
+                  </button>
+                ) : null}
+                <Link to="/compare" className="rounded-full bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">All comparisons</Link>
+              </div>
             </div>
           </Section>
         ) : null}

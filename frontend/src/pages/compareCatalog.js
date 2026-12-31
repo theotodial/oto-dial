@@ -1,6 +1,7 @@
 import { OPENPHONE, RINGCENTRAL } from './compareData';
 import { NEW_COMPARISONS } from './compareMore1';
 import { NEW_COMPARISONS_2 } from './compareMore2';
+import { NEW_COMPARISONS_3 } from './compareMore3';
 
 const OTO_LIMITS = [
   'No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).',
@@ -80,7 +81,36 @@ export const COMPARISONS = [
   enrich({ ...RINGCENTRAL, ...EXISTING_EXTRAS['/compare/ringcentral'] }),
   ...NEW_COMPARISONS.map(enrich),
   ...NEW_COMPARISONS_2.map(enrich),
+  ...NEW_COMPARISONS_3.map(enrich),
 ];
+
+export const COMPARE_CATEGORIES = [
+  { id: 'small', label: 'Small business phone' },
+  { id: 'contact', label: 'Contact center / sales dialer' },
+  { id: 'second', label: 'Second-number apps' },
+  { id: 'enterprise', label: 'Enterprise UCaaS' },
+];
+
+const CATEGORY_BY_SLUG = {
+  openphone: 'small',
+  ringcentral: 'enterprise',
+  'google-voice': 'small',
+  numero: 'second',
+  dialpad: 'enterprise',
+  grasshopper: 'small',
+  nextiva: 'enterprise',
+  aircall: 'contact',
+  vonage: 'enterprise',
+  '8x8': 'enterprise',
+  'zoom-phone': 'enterprise',
+  justcall: 'contact',
+  ooma: 'small',
+};
+
+export function comparisonCategory(c) {
+  return c.category || CATEGORY_BY_SLUG[c.slug] || 'small';
+}
+
 
 export const COMPARE_PATHS = ['/compare', ...COMPARISONS.map((c) => c.path)];
 

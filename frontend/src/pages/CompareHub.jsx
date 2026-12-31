@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
@@ -6,10 +6,10 @@ import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerC
 import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd } from '../components/dialer-landing/Seo';
 import { Faq, Heading, Section, reveal, VIEWPORT } from './DialerLanding';
 import { trackCtaClick, trackPageView } from '../utils/analytics';
-import { COMPARISONS } from './compareCatalog';
+import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory } from './compareCatalog';
 
 const HUB_FAQ = [
-  { q: 'Which OTO DIAL alternative pages are available?', a: 'OTO DIAL has detailed comparisons with OpenPhone (Quo), RingCentral, Google Voice, Numero eSIM, Dialpad, Grasshopper, Nextiva, Aircall, Vonage, 8x8, Zoom Phone, JustCall and Ooma.' },
+  { q: 'Which OTO DIAL alternative pages are available?', a: 'OTO DIAL has a comparison page for each provider listed on this page, including OpenPhone (Quo), RingCentral, Google Voice and the other providers in the comparison list.' },
   { q: 'How much does OTO DIAL cost?', a: 'Basic is $19.99/mo for 1 user, 1 line and 1 US number. Super is $29.99/mo for 2 users and 2 concurrent lines with 250 SMS segments/mo. Extra seats are $12/mo and extra US numbers are $3.99/mo.' },
   { q: 'Can I use OTO DIAL outside the US without a VPN?', a: 'Yes. OTO DIAL works in the browser and on Android from anywhere with internet, with no VPN needed.' },
   { q: 'Are call recordings and transcripts included?', a: 'Yes. Call recordings and post-call transcripts are free on Basic and Super.' },
@@ -20,6 +20,16 @@ export default function CompareHub() {
   useEffect(() => {
     trackPageView('/compare', 'OTO DIAL Comparisons');
   }, []);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('all');
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return COMPARISONS.filter((c) => {
+      if (category !== 'all' && comparisonCategory(c) !== category) return false;
+      if (!q) return true;
+      return (c.name + ' ' + (c.card || '') + ' ' + c.slug).toLowerCase().includes(q);
+    });
+  }, [query, category]);
   return (
     <div className="min-h-screen w-full min-w-0 overflow-x-clip bg-white text-slate-900 dark:bg-[#09090B] dark:text-white">
       <RouteSeo
@@ -66,8 +76,18 @@ export default function CompareHub() {
 
         <Section className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
           <Heading eyebrow="All comparisons" title="Pick a provider to compare" sub="Competitor facts come from official pricing pages, as of Dec 2026." />
+          <div className="mx-auto mt-8 flex w-full max-w-3xl min-w-0 flex-col gap-3">
+            <label className="sr-only" htmlFor="compare-search">Search comparisons</label>
+            <input id="compare-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search providers" className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-teal-500 dark:border-white/10 dark:bg-[#111114] dark:text-white" />
+            <div className="flex min-w-0 flex-wrap justify-center gap-2">
+              <button type="button" onClick={() => setCategory('all')} className={category === 'all' ? 'rounded-full bg-teal-600 px-3 py-1.5 text-sm font-semibold text-white' : 'rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200'}>All</button>
+              {COMPARE_CATEGORIES.map((cat) => (
+                <button key={cat.id} type="button" onClick={() => setCategory(cat.id)} className={category === cat.id ? 'rounded-full bg-teal-600 px-3 py-1.5 text-sm font-semibold text-white' : 'rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200'}>{cat.label}</button>
+              ))}
+            </div>
+          </div>
           <div className="mt-10 grid min-w-0 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {COMPARISONS.map((c, i) => (
+            {filtered.map((c, i) => (
               <motion.div key={c.path} custom={i % 3} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0">
                 <Link to={c.path} onClick={() => trackCtaClick('compare_hub_' + c.slug, '/compare')} className="group flex h-full min-w-0 flex-col rounded-3xl border border-slate-200 bg-white p-6 transition-all hover:-translate-y-1 hover:border-teal-500/50 hover:shadow-xl dark:border-white/10 dark:bg-[#111114]">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">OTO DIAL vs</span>
