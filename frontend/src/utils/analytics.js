@@ -53,3 +53,12 @@ export default {
   trackSignUp,
   trackSubscription
 };
+
+/** CTA click tracking for marketing pages (safe no-op when analytics is not configured). */
+export const trackCtaClick = (cta, page, props = {}) => {
+  try {
+    clientTrack('cta_click', { cta, page: page || (typeof window !== 'undefined' ? window.location.pathname : ''), ...props }, { category: 'cta', ga: true });
+  } catch {
+    /* analytics must never break the page */
+  }
+};

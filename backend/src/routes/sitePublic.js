@@ -151,7 +151,11 @@ router.get("/sitemap.xml", async (_req, res) => {
         priority: "0.9",
         lastmod: new Date().toISOString()
       },
-      { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.8" }
+      { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.8" },
+      // OTO DIAL marketing pages (prerendered by frontend/scripts/prerender-public.mjs)
+      { loc: `${baseUrl}/dialer`, changefreq: "weekly", priority: "0.9" },
+      { loc: `${baseUrl}/compare/openphone`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/ringcentral`, changefreq: "monthly", priority: "0.7" }
     ];
     for (const post of posts || []) {
       if (!post?.slug) continue;

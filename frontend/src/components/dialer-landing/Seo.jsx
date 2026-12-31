@@ -1,0 +1,72 @@
+import { Helmet } from 'react-helmet-async';
+
+/**
+ * RouteSeo — per-route <head> tags for the OTO DIAL marketing pages.
+ * Works with react-helmet-async on the client and is snapshotted into static HTML
+ * by scripts/prerender-public.mjs at build time.
+ */
+export function RouteSeo({ title, description, canonical, keywords = [], jsonLd = [], image = 'https://otodial.com/assets/dialer/web-recents-light.webp' }) {
+  return (
+    <Helmet>
+      <title>{title}</title>
+      <meta name="description" content={description} />
+      {keywords.length ? <meta name="keywords" content={keywords.join(', ')} /> : null}
+      <meta name="robots" content="index, follow" />
+      <link rel="canonical" href={canonical} />
+      <meta property="og:type" content="website" />
+      <meta property="og:site_name" content="OTODIAL" />
+      <meta property="og:url" content={canonical} />
+      <meta property="og:title" content={title} />
+      <meta property="og:description" content={description} />
+      <meta property="og:image" content={image} />
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content={title} />
+      <meta name="twitter:description" content={description} />
+      <meta name="twitter:image" content={image} />
+      {jsonLd.map((obj, i) => (
+        <script key={i} type="application/ld+json">{JSON.stringify(obj)}</script>
+      ))}
+    </Helmet>
+  );
+}
+
+export const SITE = 'https://otodial.com';
+
+export function softwareApplicationLd() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'OTO DIAL',
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Web browser, Android',
+    url: SITE + '/dialer',
+    description:
+      'OTO DIAL is a browser-based US business phone system with US numbers, unlimited US/Canada calling, free call recordings and free post-call transcripts.',
+    offers: [
+      { '@type': 'Offer', name: 'Basic', price: '19.99', priceCurrency: 'USD', description: 'Unlimited US/Canada calling, 1 user, 1 line, 1 US number' },
+      { '@type': 'Offer', name: 'Super', price: '29.99', priceCurrency: 'USD', description: 'Unlimited US/Canada calling, 2 users / 2 concurrent lines, 250 SMS segments per month' },
+    ],
+  };
+}
+
+export function faqLd(items) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: items.map((it) => ({
+      '@type': 'Question',
+      name: it.q,
+      acceptedAnswer: { '@type': 'Answer', text: it.a },
+    })),
+  };
+}
+
+export function breadcrumbLd(items) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((it, i) => ({ '@type': 'ListItem', position: i + 1, name: it.name, item: SITE + it.path })),
+  };
+}
+
+export default RouteSeo;

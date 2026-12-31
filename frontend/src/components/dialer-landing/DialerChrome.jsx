@@ -1,0 +1,166 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Menu, X, ArrowRight } from 'lucide-react';
+import PrefetchLink from '../PrefetchLink';
+import ThemeToggle from './ThemeToggle';
+import { cn } from '../../lib/utils';
+import { trackCtaClick } from '../../utils/analytics';
+import logo from '../../assets/otodial-logo.png';
+
+const NAV = [
+  { href: '/dialer#features', label: 'Features' },
+  { href: '/dialer#pricing', label: 'Pricing' },
+  { href: '/dialer#download', label: 'Android app' },
+  { href: '/dialer#compare', label: 'Compare' },
+  { href: '/dialer#faq', label: 'FAQ' },
+];
+
+export function DialerHeader() {
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const fn = () => setScrolled(window.scrollY > 8);
+    fn();
+    window.addEventListener('scroll', fn, { passive: true });
+    return () => window.removeEventListener('scroll', fn);
+  }, []);
+  return (
+    <header
+      className={cn(
+        'sticky top-0 z-50 w-full border-b transition-colors',
+        scrolled
+          ? 'border-slate-200/80 bg-white/85 backdrop-blur-xl dark:border-white/10 dark:bg-[#09090B]/85'
+          : 'border-transparent bg-white dark:bg-[#09090B]'
+      )}
+    >
+      <div className="mx-auto flex h-16 w-full max-w-7xl min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
+        <Link to="/dialer" className="flex min-w-0 items-center gap-2.5" aria-label="OTO DIAL home">
+          <img src={logo} alt="" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
+          <span className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+            OTO <span className="text-teal-600 dark:text-teal-400">DIAL</span>
+          </span>
+        </Link>
+        <nav className="hidden items-center gap-7 md:flex" aria-label="OTO DIAL">
+          {NAV.map((n) => (
+            <a key={n.href} href={n.href} className="text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">
+              {n.label}
+            </a>
+          ))}
+        </nav>
+        <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
+          <PrefetchLink to="/login" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 sm:inline-flex">
+            Sign in
+          </PrefetchLink>
+          <PrefetchLink
+            to="/signup"
+            onClick={() => trackCtaClick('header_get_started', '/dialer')}
+            className="hidden items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-500 sm:inline-flex"
+          >
+            Get started <ArrowRight className="h-4 w-4" aria-hidden />
+          </PrefetchLink>
+          <button
+            type="button"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 dark:border-white/10 dark:text-slate-200 md:hidden"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+      </div>
+      {open ? (
+        <div className="border-t border-slate-200 bg-white px-4 py-3 dark:border-white/10 dark:bg-[#09090B] md:hidden">
+          <nav className="flex flex-col gap-1" aria-label="OTO DIAL mobile">
+            {NAV.map((n) => (
+              <a key={n.href} href={n.href} onClick={() => setOpen(false)} className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5">
+                {n.label}
+              </a>
+            ))}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <PrefetchLink to="/login" className="rounded-xl border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">Sign in</PrefetchLink>
+              <PrefetchLink to="/signup" onClick={() => trackCtaClick('mobile_menu_get_started', '/dialer')} className="rounded-xl bg-teal-600 px-3 py-2.5 text-center text-sm font-semibold text-white">Get started</PrefetchLink>
+            </div>
+          </nav>
+        </div>
+      ) : null}
+    </header>
+  );
+}
+
+export function DialerFooter() {
+  const cols = [
+    {
+      title: 'OTO DIAL',
+      links: [
+        { to: '/dialer', label: 'OTO DIAL overview' },
+        { to: '/dialer#features', label: 'Features', anchor: true },
+        { to: '/dialer#pricing', label: 'Pricing', anchor: true },
+        { to: '/dialer#download', label: 'Download Android APK', anchor: true },
+        { to: '/billing', label: 'Plans & billing' },
+      ],
+    },
+    {
+      title: 'Comparisons',
+      links: [
+        { to: '/compare/openphone', label: 'OTO DIAL vs OpenPhone (Quo)' },
+        { to: '/compare/ringcentral', label: 'OTO DIAL vs RingCentral' },
+      ],
+    },
+    {
+      title: 'Company',
+      links: [
+        { to: '/contact', label: 'Contact' },
+        { to: '/blog', label: 'Blog' },
+        { to: '/affiliate', label: 'Affiliate' },
+      ],
+    },
+    {
+      title: 'Support',
+      links: [
+        { to: '/login', label: 'Sign in' },
+        { to: '/signup', label: 'Create account' },
+        { to: '/privacy', label: 'Privacy Policy' },
+        { to: '/terms', label: 'Terms of Service' },
+      ],
+    },
+  ];
+  return (
+    <footer className="w-full border-t border-slate-200 bg-[#F8FAFC] dark:border-white/10 dark:bg-[#0b0b0e]">
+      <div className="mx-auto grid w-full max-w-7xl min-w-0 gap-10 px-4 py-14 sm:px-6 md:grid-cols-5">
+        <div className="min-w-0 md:col-span-1">
+          <div className="flex items-center gap-2.5">
+            <img src={logo} alt="" className="h-8 w-8 rounded-lg object-contain" />
+            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">OTO DIAL</span>
+          </div>
+          <p className="mt-4 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            A US business phone system that runs in your browser and on Android. Sign up from anywhere, no VPN needed.
+          </p>
+        </div>
+        {cols.map((c) => (
+          <div key={c.title} className="min-w-0">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{c.title}</h3>
+            <ul className="mt-4 space-y-2.5">
+              {c.links.map((l) => (
+                <li key={l.label}>
+                  {l.anchor ? (
+                    <a href={l.to} className="text-sm text-slate-600 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">{l.label}</a>
+                  ) : (
+                    <PrefetchLink to={l.to} className="text-sm text-slate-600 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">{l.label}</PrefetchLink>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-slate-200 dark:border-white/10">
+        <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-slate-500 dark:text-slate-400 sm:flex-row sm:px-6">
+          <span>© 2026 OTODIAL. All rights reserved.</span>
+          <span>OpenPhone and Quo are trademarks of their owner. RingCentral is a trademark of RingCentral, Inc.</span>
+        </div>
+      </div>
+    </footer>
+  );
+}

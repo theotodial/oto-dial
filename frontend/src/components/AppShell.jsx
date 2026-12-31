@@ -76,7 +76,20 @@ import {
   Blog,
   BlogPost,
   FreeUsVirtualNumber,
+  DialerLanding,
+  CompareOpenPhone,
+  CompareRingCentral,
 } from '../routes/lazyPages';
+
+function DialerRoute() {
+  const { token } = useAuth();
+  if (token) return <Navigate to="/recents" replace />;
+  return (
+    <Suspense fallback={<RouteFallback />}>
+      <DialerLanding />
+    </Suspense>
+  );
+}
 
 function HomeOrRedirect() {
   const { token, user } = useAuth();
@@ -348,7 +361,24 @@ export default function AppShell() {
         />
         <Route path="/dashboard" element={<ProtectedRoute><DashboardLayout><Dashboard /></DashboardLayout></ProtectedRoute>} />
         <Route path="/analytics" element={<ProtectedRoute><DashboardLayout><Analytics /></DashboardLayout></ProtectedRoute>} />
-        <Route path="/dialer" element={<Navigate to="/recents" replace />} />
+        {/* Logged-in users keep the old /dialer -> /recents redirect; logged-out visitors see the OTO DIAL landing. */}
+        <Route path="/dialer" element={<DialerRoute />} />
+        <Route
+          path="/compare/openphone"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <CompareOpenPhone />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/compare/ringcentral"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <CompareRingCentral />
+            </Suspense>
+          }
+        />
         <Route path="/chat" element={<Navigate to="/recents" replace />} />
         <Route path="/contacts" element={<ProtectedRoute><DashboardLayout><Contacts /></DashboardLayout></ProtectedRoute>} />
         <Route path="/billing" element={<DashboardLayout><Billing /></DashboardLayout>} />

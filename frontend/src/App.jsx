@@ -1,5 +1,6 @@
 import { useRef, useEffect } from 'react';
 import { BrowserRouter } from 'react-router-dom';
+import { HelmetProvider } from 'react-helmet-async';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppStateProvider } from './context/AppStateContext';
 import { AuthProvider } from './context/AuthContext';
@@ -58,6 +59,7 @@ function App() {
 
   return (
     <ErrorBoundary>
+      <HelmetProvider>
       <ThemeProvider>
         <BrowserRouter>
           <AppStateProvider>
@@ -71,6 +73,7 @@ function App() {
           </AppStateProvider>
         </BrowserRouter>
       </ThemeProvider>
+      </HelmetProvider>
     </ErrorBoundary>
   );
 }
