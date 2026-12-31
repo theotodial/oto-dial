@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import MarketingFooter from '../site/MarketingFooter';
 import { canonicalPath } from '../../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
@@ -93,6 +94,10 @@ export function DialerHeader() {
 }
 
 export function DialerFooter() {
+  return <MarketingFooter />;
+}
+
+function LegacyDialerFooter() {
   const cols = [
     {
       title: 'OTO DIAL',

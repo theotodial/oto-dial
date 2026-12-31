@@ -5,7 +5,7 @@ import WhyOtodialSection from '../components/homepage/WhyOtodialSection';
 import NewHowItWorks from '../components/homepage/NewHowItWorks';
 import NewPricingSection from '../components/homepage/NewPricingSection';
 import FaqSection from '../components/homepage/FaqSection';
-import NewFooter from '../components/homepage/NewFooter';
+import MarketingFooter from '../components/site/MarketingFooter';
 import { applySeoSettingsToDocument } from '../utils/seo';
 
 const PAGE_SEO = {
@@ -691,7 +691,7 @@ function FreeUsVirtualNumber() {
       </article>
       </main>
 
-      <NewFooter />
+      <MarketingFooter />
     </div>
   );
 }

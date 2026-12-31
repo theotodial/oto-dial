@@ -8,6 +8,7 @@ import { SubscriptionProvider } from './context/SubscriptionContext';
 import { TelephonyProvider } from './context/TelephonyProvider';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppShell from './components/AppShell';
+import AppRouteRobots from './components/AppRouteRobots';
 import { ensureOtodialDebug } from './utils/otodialDebug';
 import { runtimeMarkRenderCommitted, runtimeStage } from './utils/otodialRuntime';
 
@@ -62,6 +63,7 @@ function App() {
       <HelmetProvider>
       <ThemeProvider>
         <BrowserRouter>
+          <AppRouteRobots />
           <AppStateProvider>
             <AuthProvider>
               <SubscriptionProvider>

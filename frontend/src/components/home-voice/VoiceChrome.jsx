@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import MarketingFooter from '../site/MarketingFooter';
 import { Link } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
 import PrefetchLink from '../PrefetchLink';
@@ -99,6 +100,10 @@ export function VoiceHeader() {
 }
 
 export function VoiceFooter() {
+  return <MarketingFooter mobilePad />;
+}
+
+function LegacyVoiceFooter() {
   const voice = COMPARISONS.filter((c) => comparisonCategory(c) === 'voice');
   const dialer = COMPARISONS.filter((c) => comparisonCategory(c) !== 'voice');
   const cols = [

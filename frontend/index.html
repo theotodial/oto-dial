@@ -21,6 +21,13 @@
         try {
           var p = location.pathname.replace(/\/+$/, '') || '/';
           if (p !== '/') document.title = 'OTODIAL';
+          // App-only routes: keep them out of Google results and sitelinks (/login and /signup stay indexable).
+          var app = ['/recents','/voice','/campaign','/dashboard','/analytics','/chat','/contacts','/billing','/pricing','/team','/buy-number','/subscription-details','/select-subscription','/sms-campaign','/sms','/profile','/identity-verification','/support','/recordings','/transcripts','/otovoice','/adminbobby','/forgot-password','/reset-password','/oauth','/oauth-success','/affiliate/dashboard','/affiliate/login','/affiliate/signup','/affiliate/oauth-success'];
+          var lp = p.toLowerCase();
+          if (app.some(function (x) { return lp === x || lp.indexOf(x + '/') === 0; })) {
+            var r = document.querySelector('meta[name="robots"]');
+            if (r) { r.setAttribute('content', 'noindex,follow'); r.setAttribute('data-oto-app-noindex', '1'); }
+          }
         } catch (e) {}
       })();
     </script>
