@@ -46,6 +46,7 @@ class ScreenshotTest {
         override fun before() {
             when (auditSize) {
                 "small" -> org.robolectric.RuntimeEnvironment.setQualifiers("w360dp-h640dp-hdpi")
+                "20x9" -> org.robolectric.RuntimeEnvironment.setQualifiers("w360dp-h800dp-hdpi")
                 "large" -> org.robolectric.RuntimeEnvironment.setQualifiers("w430dp-h932dp-hdpi")
                 "tall" -> org.robolectric.RuntimeEnvironment.setQualifiers("w360dp-h2200dp-mdpi")
             }

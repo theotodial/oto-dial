@@ -3,6 +3,7 @@ package com.otodial.app.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -51,58 +52,93 @@ fun SignalBackdrop(modifier: Modifier = Modifier, animate: Boolean = true) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeScreen(onGoogle: () -> Unit, onLogin: () -> Unit, onSignup: () -> Unit, googleLoading: Boolean = false, animate: Boolean = true) {
     val o = Oto.c
-    Box(Modifier.fillMaxSize()) {
+    val ink = if (o.dark) Color.White else Color(0xFF262626)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         SignalBackdrop(animate = animate)
-      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
-        val compact = maxHeight < 720.dp
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).height(IntrinsicSize.Min).padding(horizontal = 26.dp)) {
-            Spacer(Modifier.height(if (compact) 12.dp else 36.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LogoMark(if (compact) 36.dp else 44.dp)
-                Spacer(Modifier.width(12.dp))
-                Text("otodial", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp), color = o.ink)
+        BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
+            val compact = maxHeight < 720.dp
+            val veryShort = maxHeight < 540.dp
+            Column(
+                Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight).height(IntrinsicSize.Min).padding(horizontal = if (compact) 22.dp else 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.otodial.app.R.drawable.otodial_mark),
+                    contentDescription = null,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink),
+                    modifier = Modifier.size(if (compact) 40.dp else 64.dp)
+                )
+                Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+                Text("OTO DIAL", color = ink, fontSize = if (compact) 18.sp else 24.sp,
+                    lineHeight = if (compact) 22.sp else 28.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = if (compact) 2.sp else 3.sp, maxLines = 1)
+
+                Spacer(Modifier.height(if (compact) 14.dp else 24.dp))
+                Spacer(Modifier.weight(1f))
+                HeroLineCard(compact)
+                Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                if (!veryShort) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("No VPN", "US numbers", "Recordings & transcripts").forEach { label ->
+                            Text(label, color = o.inkSoft, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                                maxLines = 1, modifier = Modifier.clip(RoundedCornerShape(50)).background(o.card)
+                                    .border(1.dp, o.stroke, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(if (compact) 14.dp else 24.dp))
+                Text("Your business line,\nalive in your pocket.",
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (compact) 28.sp else 34.sp, lineHeight = if (compact) 33.sp else 40.sp),
+                    color = o.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+                Text("Call and text from your Otodial number anywhere. Calls ring even when the app is closed.",
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                    color = o.inkSoft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(if (compact) 16.dp else 24.dp))
+                Spacer(Modifier.weight(1f))
+                GoogleButton(onGoogle, loading = googleLoading)
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                PrimaryButton("Create free account", onSignup)
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
+                    Text("I already have an account", color = o.brand, style = MaterialTheme.typography.labelLarge)
+                }
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
             }
-            Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
-            Spacer(Modifier.weight(1f))
-            // Hero: a stylised "line card" preview, the app's signature object.
-            HeroLineCard(compact)
-            Spacer(Modifier.height(if (compact) 16.dp else 30.dp))
-            Text("Your business line,\nalive in your pocket.", style = MaterialTheme.typography.headlineLarge.copy(fontSize = if (compact) 28.sp else 34.sp, lineHeight = if (compact) 33.sp else 40.sp), color = o.ink)
-            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-            Text("Call and text from your Otodial number anywhere. Calls ring even when the app is closed.", style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = o.inkSoft)
-            Spacer(Modifier.height(if (compact) 16.dp else 28.dp))
-            GoogleButton(onGoogle, loading = googleLoading)
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton("Create free account", onSignup)
-            Spacer(Modifier.height(6.dp))
-            TextButton(onClick = onLogin, modifier = Modifier.fillMaxWidth()) {
-                Text("I already have an account", color = o.brand, style = MaterialTheme.typography.labelLarge)
-            }
-            Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
         }
-      }
     }
 }
 
 @Composable
 private fun HeroLineCard(compact: Boolean = false) {
-    Box(Modifier.fillMaxWidth().height(if (compact) 112.dp else 170.dp).clip(RoundedCornerShape(30.dp)).background(Brand.gradient)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brand.gradient)) {
         Canvas(Modifier.matchParentSize()) {
-            for (i in 0..5) drawCircle(Color.White.copy(alpha = 0.06f), radius = size.height * (0.35f + i * 0.22f), center = Offset(size.width * 0.92f, size.height * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
+            for (i in 0..5) drawCircle(Color.White.copy(alpha = 0.08f), radius = size.height * (0.35f + i * 0.22f),
+                center = Offset(size.width * 0.92f, size.height * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f))
         }
-        Column(Modifier.fillMaxSize().padding(if (compact) 16.dp else 22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(Color(0xFF7CF5C4), 7.dp, pulse = true)
-                Text("LINE LIVE", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelSmall)
-                Spacer(Modifier.weight(1f))
-                Text("HD VOICE · SMS", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = if (compact) 14.dp else 22.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("UNLIMITED CALLING", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                Box(Modifier.size(if (compact) 30.dp else 38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Call, null, tint = Color.White, modifier = Modifier.size(if (compact) 17.dp else 21.dp))
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Text("(415) 555-0100", color = Color.White, maxLines = 1, style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light, fontSize = if (compact) 28.sp else 34.sp))
-            Text("Your Otodial number", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
+            Text("Your US business number", color = Color.White,
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = if (compact) 21.sp else 22.sp, lineHeight = if (compact) 26.sp else 28.sp))
+            Spacer(Modifier.height(5.dp))
+            Text("Calls and texts in one place", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -226,12 +262,21 @@ fun OnboardingScreen(items: List<OnboardItem>, onDone: () -> Unit) {
         val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 720
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp)) {
             Spacer(Modifier.height(if (compact) 16.dp else 34.dp))
-            LogoMark(if (compact) 40.dp else 52.dp)
+            val ink = if (o.dark) Color.White else Color(0xFF262626)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.otodial.app.R.drawable.otodial_mark),
+                    contentDescription = null,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink),
+                    modifier = Modifier.size(if (compact) 40.dp else 48.dp))
+                Spacer(Modifier.width(12.dp))
+                Text("OTO DIAL", color = ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, maxLines = 1)
+            }
             Spacer(Modifier.height(if (compact) 12.dp else 20.dp))
             Text("Let's make your line ring", style = MaterialTheme.typography.headlineMedium, color = o.ink)
             Spacer(Modifier.height(6.dp))
             Text("A few permissions so calls reach you instantly, even when your phone is locked.", style = MaterialTheme.typography.bodyLarge, color = o.inkSoft)
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(if (compact) 14.dp else 22.dp))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items.forEach { it ->
                     OtoCard(padding = PaddingValues(if (compact) 12.dp else 16.dp), onClick = if (!it.done) it.onFix else null) {
