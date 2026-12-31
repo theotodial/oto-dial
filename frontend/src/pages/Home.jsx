@@ -41,16 +41,11 @@ function Home() {
           fetchPublicSeoSettings().catch(() => null),
         ]);
         if (!isMountedRef.current) return;
-        if (seo) {
+        const cmsHomepagePublished = homepage?.published === true && Array.isArray(homepage?.sections) && homepage.sections.length > 0;
+        // The static OTO Voice homepage owns its <head> through RouteSeo. Only the published CMS homepage
+        // applies the CMS SEO settings, which would otherwise overwrite the OTO Voice title and Twitter tags.
+        if (seo && cmsHomepagePublished) {
           applySeoSettingsToDocument(seo, { sections: homepage?.sections || [] });
-        } else if (
-          !(
-            homepage?.published === true &&
-            Array.isArray(homepage?.sections) &&
-            homepage.sections.length > 0
-          )
-        ) {
-          applySeoSettingsToDocument(DEFAULT_HOME_DOCUMENT_SEO, { sections: homepage?.sections || [] });
         }
         if (
           homepage?.published === true &&
@@ -66,7 +61,6 @@ function Home() {
         if (!isMountedRef.current) return;
         setDynamic(null);
         setDynamicError('error');
-        applySeoSettingsToDocument(DEFAULT_HOME_DOCUMENT_SEO, { sections: [] });
       } finally {
         clearTimeout(fallbackTimer);
       }

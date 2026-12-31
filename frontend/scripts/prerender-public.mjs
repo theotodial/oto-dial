@@ -450,6 +450,15 @@ if (pw && chrome) {
       html = '<!DOCTYPE html>\n' + html.replace(/^<!DOCTYPE html>\n?/i, '');
       // Drop the static homepage tags that react-helmet-async replaced (canonical, description, OG/Twitter).
       html = html.replace(/<(link|meta)(?![^>]*data-rh=)[^>]*(?:rel="canonical"|name="description"|name="keywords"|property="og:(?:url|title|description)"|(?:name|property)="twitter:(?:url|title|description)")[^>]*>\s*/g, '');
+      // Keep exactly one <title>: drop the static shell title when react-helmet-async rendered the route title.
+      if (route.path !== '/' && (html.match(/<title[\s>]/g) || []).length > 1) {
+        const shellTitle = (readFileSync(join(dist, 'index.html'), 'utf8').match(/<title[^>]*>([^<]*)<\/title>/) || [])[1];
+        if (shellTitle) html = html.replace(new RegExp('<title[^>]*>' + shellTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '<\/title>\s*'), '');
+      }
+      // Keep exactly one meta description.
+      if (/<meta[^>]*name="description"[^>]*data-rh="true"|<meta[^>]*data-rh="true"[^>]*name="description"/.test(html)) {
+        html = html.replace(/<meta(?![^>]*data-rh=)[^>]*name="description"[^>]*>\s*/g, '');
+      }
       // Logged-in users opening /dialer go straight to the app (same as the old client redirect), before paint.
       if (route.path === '/') {
         // dist/index.html is also the SPA fallback for every client route. Hide the prerendered homepage
