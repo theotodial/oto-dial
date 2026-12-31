@@ -51,6 +51,7 @@ const TEAM_SHARED_PREFIXES = [
   "/api/sms/",
   "/api/messages/",
   "/api/contacts/",
+  "/api/leads/",
   "/api/recordings/",
   "/api/webrtc/",
   "/api/conference/",

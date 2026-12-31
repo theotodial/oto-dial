@@ -131,6 +131,7 @@ import resendWebhook from "./src/routes/resend-webhook.js";
 import adminRoutes from "./src/routes/admin/adminRoutes.js";
 import adminAuthRoutes from "./src/routes/admin/adminAuth.js";
 import contactRoutes from "./src/routes/contactRoutes.js";
+import leadRoutes from "./src/routes/leadRoutes.js"; // OTO DIAL leads import + scheduled callbacks
 import publicContactRoutes from "./src/routes/publicContactRoutes.js";
 import userRoutes from "./src/routes/userRoutes.js";
 import messageRoutes from "./src/routes/messageRoutes.js";
@@ -604,6 +605,7 @@ app.use(
 );
 app.use("/api/messages", authenticateUser, loadSubscription, messageRoutes);
 app.use("/api/contacts", authenticateUser, contactRoutes);
+app.use("/api/leads", authenticateUser, loadSubscription, requireActiveSubscription, leadRoutes); // OTO DIAL leads + callbacks (Basic + Super)
 app.use("/api/push", pushRoutes);
 app.use("/api/mobile", authenticateUser, mobileRoutes); // native Android app: FCM devices + decline
 app.use("/api/webrtc", authenticateUser, loadSubscription, requireActiveSubscription, requireVoiceEnabled, webrtcRoutes);
