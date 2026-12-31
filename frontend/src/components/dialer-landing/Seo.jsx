@@ -13,6 +13,9 @@ export function RouteSeo({ title, description, canonical, keywords = [], jsonLd 
       {keywords.length ? <meta name="keywords" content={keywords.join(', ')} /> : null}
       <meta name="robots" content="index, follow" />
       <link rel="canonical" href={canonical} />
+      <link rel="preconnect" href="https://fonts.googleapis.com" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
       <meta property="og:type" content="website" />
       <meta property="og:site_name" content="OTODIAL" />
       <meta property="og:url" content={canonical} />

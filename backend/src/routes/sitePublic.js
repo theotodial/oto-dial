@@ -154,8 +154,20 @@ router.get("/sitemap.xml", async (_req, res) => {
       { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.8" },
       // OTO DIAL marketing pages (prerendered by frontend/scripts/prerender-public.mjs)
       { loc: `${baseUrl}/dialer`, changefreq: "weekly", priority: "0.9" },
+      { loc: `${baseUrl}/compare`, changefreq: "monthly", priority: "0.8" },
       { loc: `${baseUrl}/compare/openphone`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/ringcentral`, changefreq: "monthly", priority: "0.7" }
+      { loc: `${baseUrl}/compare/ringcentral`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/google-voice`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/numero`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/dialpad`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/grasshopper`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/nextiva`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/aircall`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/vonage`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/8x8`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/zoom-phone`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/justcall`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/ooma`, changefreq: "monthly", priority: "0.7" }
     ];
     for (const post of posts || []) {
       if (!post?.slug) continue;

@@ -76,4 +76,6 @@ export const FreeUsVirtualNumber = lazy(() => import('../pages/FreeUsVirtualNumb
 export const DialerLanding = lazy(() => import('../pages/DialerLanding.jsx'));
 export const CompareOpenPhone = lazy(() => import('../pages/CompareOpenPhone.jsx'));
 export const CompareRingCentral = lazy(() => import('../pages/CompareRingCentral.jsx'));
+export const CompareHub = lazy(() => import('../pages/CompareHub.jsx'));
+export const CompareSlug = lazy(() => import('../pages/CompareSlug.jsx'));
 export const OtoVoiceApp = lazy(() => import('../otovoice/OtoVoiceApp.jsx'));

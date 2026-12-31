@@ -28,6 +28,11 @@ export const PRERENDER_ROUTES = [
     description: 'OTO DIAL is a browser-based US business phone system with US numbers, unlimited US/Canada calling, free call recordings and free post-call transcripts. Sign up from anywhere, no VPN needed.',
   },
   {
+    path: '/compare',
+    title: 'OTO DIAL Comparisons — Alternatives to OpenPhone, RingCentral, Google Voice & More',
+    description: 'Compare OTO DIAL with OpenPhone (Quo), RingCentral, Google Voice, Numero, Dialpad, Grasshopper, Nextiva, Aircall, Vonage, 8x8, Zoom Phone, JustCall and Ooma. Pricing, features and seat math, as of Dec 2026.',
+  },
+  {
     path: '/compare/openphone',
     title: 'OpenPhone Alternative (Quo Alternative) — OTO DIAL vs OpenPhone',
     description: 'Looking for an OpenPhone alternative or Quo alternative? Compare OTO DIAL and Quo on pricing, seat math, US numbers, free call transcripts and calling from anywhere without a VPN.',
@@ -36,6 +41,61 @@ export const PRERENDER_ROUTES = [
     path: '/compare/ringcentral',
     title: 'RingCentral Alternative for Small Teams — OTO DIAL vs RingCentral',
     description: 'A RingCentral alternative for small teams: OTO DIAL is browser VoIP without hardware, with unlimited US/Canada calling, concurrent lines pricing, free recordings and free post-call transcripts.',
+  },
+  {
+    path: '/compare/google-voice',
+    title: 'Google Voice Alternative for Business — OTO DIAL vs Google Voice',
+    description: 'A Google Voice alternative for business: OTO DIAL gives you a US business number, unlimited US/Canada calling, free recordings and free post-call transcripts, with no Google Workspace subscription required and no VPN needed.',
+  },
+  {
+    path: '/compare/numero',
+    title: 'Numero eSIM Alternative for a US Business Number — OTO DIAL vs Numero',
+    description: 'A Numero eSIM alternative for business calling: OTO DIAL is a US business phone system with unlimited US/Canada calling, team lines, free recordings and free post-call transcripts, in the browser and on Android.',
+  },
+  {
+    path: '/compare/dialpad',
+    title: 'Dialpad Alternative for Small Teams — OTO DIAL vs Dialpad',
+    description: 'A Dialpad alternative for small teams that call the US: OTO DIAL offers plan-based pricing, unlimited US/Canada calling, free recordings and free post-call transcripts, with no VPN needed.',
+  },
+  {
+    path: '/compare/grasshopper',
+    title: 'Grasshopper Alternative — OTO DIAL vs Grasshopper for Small Business',
+    description: 'A Grasshopper alternative for small businesses: OTO DIAL is a browser and Android business phone with unlimited US/Canada calling, free call recordings and free post-call transcripts.',
+  },
+  {
+    path: '/compare/nextiva',
+    title: 'Nextiva Alternative for Small Business — OTO DIAL vs Nextiva',
+    description: 'A Nextiva alternative for small businesses: OTO DIAL offers unlimited US/Canada calling, free call recordings and free post-call transcripts with simple plan pricing, in the browser and on Android.',
+  },
+  {
+    path: '/compare/aircall',
+    title: 'Aircall Alternative for Small Teams — OTO DIAL vs Aircall',
+    description: 'An Aircall alternative for small teams: OTO DIAL has no minimum seat count, plan pricing from $19.99/mo, unlimited US/Canada calling, free recordings and free post-call transcripts.',
+  },
+  {
+    path: '/compare/vonage',
+    title: 'Vonage Alternative for Small Business — OTO DIAL vs Vonage',
+    description: 'A Vonage alternative for small businesses: OTO DIAL offers plan-based pricing, unlimited US/Canada calling, free call recordings and free post-call transcripts, in the browser and on Android.',
+  },
+  {
+    path: '/compare/8x8',
+    title: '8x8 Alternative for Small Teams — OTO DIAL vs 8x8',
+    description: 'An 8x8 alternative for small teams: OTO DIAL publishes simple plan pricing, with unlimited US/Canada calling, free call recordings and free post-call transcripts, in the browser and on Android.',
+  },
+  {
+    path: '/compare/zoom-phone',
+    title: 'Zoom Phone Alternative — OTO DIAL vs Zoom Phone',
+    description: 'A Zoom Phone alternative for small teams: OTO DIAL offers unlimited US/Canada calling, free call recordings and free post-call transcripts with simple plan pricing, and no VPN needed.',
+  },
+  {
+    path: '/compare/justcall',
+    title: 'JustCall Alternative for Small Teams — OTO DIAL vs JustCall',
+    description: 'A JustCall alternative for small teams: OTO DIAL has no two-license minimum, plan pricing from $19.99/mo, unlimited US/Canada calling, free recordings and free post-call transcripts.',
+  },
+  {
+    path: '/compare/ooma',
+    title: 'Ooma Office Alternative — OTO DIAL vs Ooma for Small Business',
+    description: 'An Ooma Office alternative: OTO DIAL is a browser-based US business phone with unlimited US/Canada calling, free recordings and free post-call transcripts, and extra numbers at $3.99/mo.',
   },
 ];
 

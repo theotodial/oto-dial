@@ -104,8 +104,12 @@ export function DialerFooter() {
     {
       title: 'Comparisons',
       links: [
+        { to: '/compare', label: 'All comparisons' },
         { to: '/compare/openphone', label: 'OTO DIAL vs OpenPhone (Quo)' },
         { to: '/compare/ringcentral', label: 'OTO DIAL vs RingCentral' },
+        { to: '/compare/google-voice', label: 'OTO DIAL vs Google Voice' },
+        { to: '/compare/dialpad', label: 'OTO DIAL vs Dialpad' },
+        { to: '/compare/aircall', label: 'OTO DIAL vs Aircall' },
       ],
     },
     {

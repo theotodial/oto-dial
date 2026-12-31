@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowRight, Check, Minus } from 'lucide-react';
+import { ArrowRight, Check, Minus, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
 import { BrowserMockup } from '../components/dialer-landing/Mockups';
 import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd } from '../components/dialer-landing/Seo';
@@ -15,7 +15,7 @@ function Cell({ v }) {
   return <span>{v}</span>;
 }
 
-export default function ComparePage({ data }) {
+export default function ComparePage({ data, others = [] }) {
   useEffect(() => {
     trackPageView(data.path, data.title);
   }, [data.path, data.title]);
@@ -27,7 +27,7 @@ export default function ComparePage({ data }) {
         canonical={'https://otodial.com' + data.path}
         keywords={data.keywords}
         jsonLd={[
-          breadcrumbLd([{ name: 'OTO DIAL', path: '/dialer' }, { name: 'Comparisons', path: '/dialer#compare' }, { name: data.crumb, path: data.path }]),
+          breadcrumbLd([{ name: 'OTO DIAL', path: '/dialer' }, { name: 'Comparisons', path: '/compare' }, { name: data.crumb, path: data.path }]),
           softwareApplicationLd(),
           faqLd(data.faq),
         ]}
@@ -41,7 +41,7 @@ export default function ComparePage({ data }) {
               <ol className="flex flex-wrap items-center gap-1.5">
                 <li><Link to="/dialer" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
                 <li aria-hidden>/</li>
-                <li><a href="/dialer#compare" className="hover:text-teal-700 dark:hover:text-teal-300">Comparisons</a></li>
+                <li><Link to="/compare" className="hover:text-teal-700 dark:hover:text-teal-300">Comparisons</Link></li>
                 <li aria-hidden>/</li>
                 <li aria-current="page" className="text-slate-700 dark:text-slate-200">{data.crumb}</li>
               </ol>
@@ -65,6 +65,22 @@ export default function ComparePage({ data }) {
             </motion.div>
           </div>
         </section>
+
+        {data.whoFor ? (
+          <Section>
+            <Heading eyebrow="Who it's for" title={`Is OTO DIAL or ${data.name || data.competitor} the better fit?`} sub="An honest look at which product suits which kind of team." />
+            <div className="mt-10 grid min-w-0 gap-6 md:grid-cols-2">
+              <motion.div variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0 rounded-3xl border border-teal-500/30 bg-teal-500/5 p-6 sm:p-8">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">Choose OTO DIAL if you are…</h3>
+                <ul className="mt-4 space-y-3">{data.whoFor.oto.map((t) => <li key={t} className="flex gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-200 md:text-base"><Check className="mt-0.5 h-5 w-5 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden />{t}</li>)}</ul>
+              </motion.div>
+              <motion.div custom={1} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-white/10 dark:bg-[#111114]">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">{data.competitor} may suit you if you are…</h3>
+                <ul className="mt-4 space-y-3">{data.whoFor.them.map((t) => <li key={t} className="flex gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-200 md:text-base"><Check className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" aria-hidden />{t}</li>)}</ul>
+              </motion.div>
+            </div>
+          </Section>
+        ) : null}
 
         <Section className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
           <Heading eyebrow="Side by side" title={data.tableTitle} sub="Competitor prices are from their official pricing pages, as of Dec 2026, in USD before taxes and fees." />
@@ -118,7 +134,7 @@ export default function ComparePage({ data }) {
 
         <Section className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
           <div className="grid min-w-0 gap-6 md:grid-cols-2">
-            {data.sections.map((s, i) => (
+            {(data.sections || []).map((s, i) => (
               <motion.article key={s.title} custom={i} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className={cn('min-w-0 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-white/10 dark:bg-[#111114]', s.wide && 'md:col-span-2')}>
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white md:text-2xl">{s.title}</h2>
                 {s.paragraphs.map((p) => (
@@ -129,7 +145,72 @@ export default function ComparePage({ data }) {
           </div>
         </Section>
 
+        {data.pros ? (
+          <Section>
+            <Heading eyebrow="Pros & cons" title={`OTO DIAL and ${data.name || data.competitor}: strengths and trade-offs`} sub="Every phone system involves trade-offs. Here is where each one is stronger." />
+            <div className="mt-10 grid min-w-0 gap-6 md:grid-cols-2">
+              {[{ label: 'OTO DIAL', pros: data.pros.oto, cons: data.cons.oto, accent: true }, { label: data.competitor, pros: data.pros.them, cons: data.cons.them }].map((c, i) => (
+                <motion.div key={c.label} custom={i} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className={cn('min-w-0 rounded-3xl border bg-white p-6 sm:p-8 dark:bg-[#111114]', c.accent ? 'border-teal-500/30' : 'border-slate-200 dark:border-white/10')}>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">{c.label}</h3>
+                  <p className="mt-4 flex items-center gap-2 text-sm font-semibold text-teal-700 dark:text-teal-300"><ThumbsUp className="h-4 w-4" aria-hidden /> Pros</p>
+                  <ul className="mt-2 space-y-2">{c.pros.map((t) => <li key={t} className="flex gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-200"><Check className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden />{t}</li>)}</ul>
+                  <p className="mt-5 flex items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400"><ThumbsDown className="h-4 w-4" aria-hidden /> Cons</p>
+                  <ul className="mt-2 space-y-2">{c.cons.map((t) => <li key={t} className="flex gap-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"><Minus className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />{t}</li>)}</ul>
+                </motion.div>
+              ))}
+            </div>
+          </Section>
+        ) : null}
+
+        {data.useCases ? (
+          <Section className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
+            <Heading eyebrow="Use cases" title={`Where OTO DIAL fits compared with ${data.name || data.competitor}`} />
+            <div className="mt-10 grid min-w-0 gap-6 md:grid-cols-3">
+              {data.useCases.map((u, i) => (
+                <motion.article key={u.title} custom={i} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0 rounded-3xl border border-slate-200 bg-white p-6 dark:border-white/10 dark:bg-[#111114]">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">{u.title}</h3>
+                  <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{u.text}</p>
+                </motion.article>
+              ))}
+            </div>
+          </Section>
+        ) : null}
+
+        {data.migration ? (
+          <Section>
+            <Heading eyebrow="Switching" title={`How to move from ${data.name || data.competitor} to OTO DIAL`} sub="Most teams can be calling from a US number the same day." />
+            <ol className="mx-auto mt-10 grid w-full max-w-5xl min-w-0 gap-4 md:grid-cols-4">
+              {data.migration.map((step, i) => (
+                <motion.li key={step} custom={i} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0 rounded-3xl border border-slate-200 bg-white p-5 dark:border-white/10 dark:bg-[#111114]">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-teal-600 text-sm font-bold text-white">{i + 1}</span>
+                  <p className="mt-3 text-sm leading-relaxed text-slate-700 dark:text-slate-200">{step}</p>
+                </motion.li>
+              ))}
+            </ol>
+          </Section>
+        ) : null}
+
         <Faq items={data.faq} />
+
+        {data.source ? (
+          <Section className="!py-8">
+            <p className="mx-auto max-w-3xl text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Sources: {data.source.label} (<a href={data.source.url} target="_blank" rel="noopener noreferrer nofollow" className="underline hover:text-teal-700 dark:hover:text-teal-300">{data.source.url.replace(/^https:\/\//, '')}</a>), as of Dec 2026. Competitor names and trademarks belong to their owners. Prices exclude taxes and fees and can change; check the vendor site before you buy.
+            </p>
+          </Section>
+        ) : null}
+
+        {others.length ? (
+          <Section className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
+            <Heading eyebrow="Other comparisons" title="Compare OTO DIAL with more providers" />
+            <div className="mx-auto mt-8 flex w-full max-w-4xl min-w-0 flex-wrap justify-center gap-3">
+              {others.map((o) => (
+                <Link key={o.path} to={o.path} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">OTO DIAL vs {o.name}</Link>
+              ))}
+              <Link to="/compare" className="rounded-full bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">All comparisons</Link>
+            </div>
+          </Section>
+        ) : null}
 
         <Section className="!py-16">
           <div className="min-w-0 rounded-3xl bg-gradient-to-br from-teal-600 to-emerald-600 px-6 py-12 text-center sm:px-12">
@@ -137,7 +218,7 @@ export default function ComparePage({ data }) {
             <p className="mx-auto mt-3 max-w-xl text-base text-teal-50">Unlimited US/Canada calling, a US number, free recordings and free post-call transcripts.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <Link to="/signup" onClick={() => trackCtaClick('compare_bottom_cta', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Create your account <ArrowRight className="h-5 w-5" aria-hidden /></Link>
-              <Link to={data.other.path} className="inline-flex items-center justify-center rounded-2xl border border-white/60 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10">{data.other.label}</Link>
+              <Link to="/compare" className="inline-flex items-center justify-center rounded-2xl border border-white/60 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10">See all comparisons</Link>
             </div>
           </div>
         </Section>

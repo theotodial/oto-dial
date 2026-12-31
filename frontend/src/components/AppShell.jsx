@@ -79,6 +79,8 @@ import {
   DialerLanding,
   CompareOpenPhone,
   CompareRingCentral,
+  CompareHub,
+  CompareSlug,
 } from '../routes/lazyPages';
 
 function DialerRoute() {
@@ -364,6 +366,14 @@ export default function AppShell() {
         {/* Logged-in users keep the old /dialer -> /recents redirect; logged-out visitors see the OTO DIAL landing. */}
         <Route path="/dialer" element={<DialerRoute />} />
         <Route
+          path="/compare"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <CompareHub />
+            </Suspense>
+          }
+        />
+        <Route
           path="/compare/openphone"
           element={
             <Suspense fallback={<RouteFallback />}>
@@ -376,6 +386,14 @@ export default function AppShell() {
           element={
             <Suspense fallback={<RouteFallback />}>
               <CompareRingCentral />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/compare/:slug"
+          element={
+            <Suspense fallback={<RouteFallback />}>
+              <CompareSlug />
             </Suspense>
           }
         />
