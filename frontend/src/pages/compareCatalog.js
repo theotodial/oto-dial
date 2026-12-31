@@ -71,7 +71,8 @@ const EXISTING_EXTRAS = {
 
 function enrich(d) {
   const slug = d.slug || d.path.replace('/compare/', '');
-  return { ...d, slug, crumb: d.crumb || 'vs ' + d.name };
+  const path = d.path || `/compare/${slug}`;
+  return { ...d, slug, path, crumb: d.crumb || 'vs ' + d.name };
 }
 
 export const COMPARISONS = [
