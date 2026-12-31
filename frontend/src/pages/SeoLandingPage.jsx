@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { canonicalPath } from '../lib/canonicalPath';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
@@ -17,7 +18,7 @@ export default function SeoLandingPage() {
     if (data) trackPageView(data.path, data.title);
   }, [data]);
 
-  if (!data) return <Navigate to="/dialer" replace />;
+  if (!data) return <Navigate to="/dialer/" replace />;
   const others = SEO_LANDING_PAGES.filter((p) => p.path !== data.path);
 
   return (
@@ -41,7 +42,7 @@ export default function SeoLandingPage() {
             <div className="min-w-0">
               <nav aria-label="Breadcrumb" className="text-sm text-slate-500 dark:text-slate-400">
                 <ol className="flex flex-wrap items-center gap-1.5">
-                  <li><Link to="/dialer" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
+                  <li><Link to="/dialer/" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
                   <li aria-hidden>/</li>
                   <li aria-current="page" className="text-slate-700 dark:text-slate-200">{data.eyebrow}</li>
                 </ol>
@@ -53,7 +54,7 @@ export default function SeoLandingPage() {
                 <Link to="/signup" onClick={() => trackCtaClick('seo_landing_get_started', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
                   Get your US number <ArrowRight className="h-5 w-5" aria-hidden />
                 </Link>
-                <Link to="/dialer#pricing" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">
+                <Link to="/dialer/#pricing" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">
                   See pricing
                 </Link>
               </div>
@@ -113,10 +114,10 @@ export default function SeoLandingPage() {
             <h2 className="text-xl font-bold tracking-tight">More ways to use OTO DIAL</h2>
             <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {others.map((p) => (
-                <li key={p.path}><Link to={p.path} className="text-sm text-teal-700 hover:underline dark:text-teal-300">{p.h1}</Link></li>
+                <li key={p.path}><Link to={canonicalPath(p.path)} className="text-sm text-teal-700 hover:underline dark:text-teal-300">{p.h1}</Link></li>
               ))}
-              <li><Link to="/compare" className="text-sm text-teal-700 hover:underline dark:text-teal-300">Compare OTO DIAL with other providers</Link></li>
-              <li><Link to="/dialer" className="text-sm text-teal-700 hover:underline dark:text-teal-300">OTO DIAL overview</Link></li>
+              <li><Link to="/compare/" className="text-sm text-teal-700 hover:underline dark:text-teal-300">Compare OTO DIAL with other providers</Link></li>
+              <li><Link to="/dialer/" className="text-sm text-teal-700 hover:underline dark:text-teal-300">OTO DIAL overview</Link></li>
             </ul>
           </div>
         </section>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
@@ -55,7 +56,7 @@ export default function CompareHub() {
           <div className="relative mx-auto w-full max-w-5xl min-w-0 text-center">
             <nav aria-label="Breadcrumb" className="text-sm text-slate-500 dark:text-slate-400">
               <ol className="flex flex-wrap items-center justify-center gap-1.5">
-                <li><Link to="/dialer" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
+                <li><Link to="/dialer/" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
                 <li aria-hidden>/</li>
                 <li aria-current="page" className="text-slate-700 dark:text-slate-200">Comparisons</li>
               </ol>
@@ -89,7 +90,7 @@ export default function CompareHub() {
           <div className="mt-10 grid min-w-0 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((c, i) => (
               <motion.div key={c.path} custom={i % 3} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0">
-                <Link to={c.path} onClick={() => trackCtaClick('compare_hub_' + c.slug, '/compare')} className="group flex h-full min-w-0 flex-col rounded-3xl border border-slate-200 bg-white p-6 transition-all hover:-translate-y-1 hover:border-teal-500/50 hover:shadow-xl dark:border-white/10 dark:bg-[#111114]">
+                <Link to={canonicalPath(c.path)} onClick={() => trackCtaClick('compare_hub_' + c.slug, '/compare')} className="group flex h-full min-w-0 flex-col rounded-3xl border border-slate-200 bg-white p-6 transition-all hover:-translate-y-1 hover:border-teal-500/50 hover:shadow-xl dark:border-white/10 dark:bg-[#111114]">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{c.product === 'voice' ? (c.roundup ? 'Roundup' : 'OTO Voice vs') : 'OTO DIAL vs'}</span>
                   <span className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{c.name}</span>
                   <span className="mt-3 flex-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{c.card}</span>

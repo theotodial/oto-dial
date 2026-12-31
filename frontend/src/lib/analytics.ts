@@ -159,6 +159,29 @@ export async function reportFirstTestCall(source: 'test_lab' | 'app', props: Pro
   } catch { /* ignore */ }
 }
 
+/**
+ * first_call (OTO DIAL): asks the backend to claim the per-user first successful
+ * outbound/inbound call flag. Fires the event only when the backend says this was the first claim.
+ */
+export async function reportOtodialFirstCall(): Promise<void> {
+  if (!isPostHogEnabled()) return;
+  try {
+    const localKey = 'otodial_first_call_done';
+    if (localStorage.getItem(localKey) === '1') return;
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    if (!token) return;
+    const res = await fetch('/api/dialer/funnel/first-call', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: '{}',
+    });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({} as any));
+    if (data && (data.already || data.first)) { try { localStorage.setItem(localKey, '1'); } catch { /* ignore */ } }
+    if (data && data.first) captureEvent('first_call', { product: 'otodial', direction: data.direction || 'outbound' });
+  } catch { /* ignore */ }
+}
+
 export default {
   isPostHogEnabled,
   captureEvent,
@@ -167,4 +190,5 @@ export default {
   trackSignupCompleted,
   trackCheckoutStarted,
   reportFirstTestCall,
+  reportOtodialFirstCall,
 };

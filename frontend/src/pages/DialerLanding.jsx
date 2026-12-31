@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence, useScroll, useTransform, useReducedMotion } from 'framer-motion';
 import {
@@ -543,7 +544,7 @@ function CompareTeaser() {
       <div className="mx-auto mt-12 grid w-full max-w-5xl min-w-0 gap-6 md:grid-cols-2">
         {cards.map((c, i) => (
           <motion.div key={c.to} custom={i} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0">
-            <Link to={c.to} className="dl-card group flex h-full min-w-0 flex-col p-7">
+            <Link to={canonicalPath(c.to)} className="dl-card group flex h-full min-w-0 flex-col p-7">
               <span className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">OTO DIAL vs</span>
               <span className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">{c.name}</span>
               <span className="mt-3 flex-1 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">{c.line}</span>
@@ -554,11 +555,11 @@ function CompareTeaser() {
       </div>
       <div className="mt-8 flex flex-wrap justify-center gap-2">
         {COMPARISONS.filter((c) => c.slug !== 'openphone' && c.slug !== 'ringcentral').map((c) => (
-          <Link key={c.path} to={c.path} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">vs {c.name}</Link>
+          <Link key={c.path} to={canonicalPath(c.path)} className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">vs {c.name}</Link>
         ))}
       </div>
       <div className="mt-6 text-center">
-        <Link to="/compare" className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700 hover:text-teal-700 dark:text-slate-200 dark:hover:text-teal-300">See all comparisons <ArrowRight className="h-4 w-4" aria-hidden /></Link>
+        <Link to="/compare/" className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700 hover:text-teal-700 dark:text-slate-200 dark:hover:text-teal-300">See all comparisons <ArrowRight className="h-4 w-4" aria-hidden /></Link>
       </div>
     </Section>
   );
@@ -605,7 +606,7 @@ export function CtaBand({ title = 'Start calling the US today', secondary }) {
           <Link to="/signup" onClick={() => trackCtaClick('footer_cta_get_started', '/dialer')} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-bold text-slate-900 shadow-lg transition-transform hover:-translate-y-0.5">
             Create your account <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>
-          {secondary ? <Link to={secondary.to} className="inline-flex items-center justify-center rounded-2xl border border-white/30 px-7 py-3.5 text-base font-bold text-white hover:bg-white/10">{secondary.label}</Link> : null}
+          {secondary ? <Link to={canonicalPath(secondary.to)} className="inline-flex items-center justify-center rounded-2xl border border-white/30 px-7 py-3.5 text-base font-bold text-white hover:bg-white/10">{secondary.label}</Link> : null}
         </div>
       </motion.div>
     </Section>

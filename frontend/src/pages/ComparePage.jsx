@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check, Minus, ThumbsUp, ThumbsDown } from 'lucide-react';
@@ -46,9 +47,9 @@ export default function ComparePage({ data }) {
           <div className="relative mx-auto w-full max-w-5xl min-w-0">
             <nav aria-label="Breadcrumb" className="text-sm text-slate-500 dark:text-slate-400">
               <ol className="flex flex-wrap items-center gap-1.5">
-                <li><Link to="/dialer" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
+                <li><Link to="/dialer/" className="hover:text-teal-700 dark:hover:text-teal-300">OTO DIAL</Link></li>
                 <li aria-hidden>/</li>
-                <li><Link to="/compare" className="hover:text-teal-700 dark:hover:text-teal-300">Comparisons</Link></li>
+                <li><Link to="/compare/" className="hover:text-teal-700 dark:hover:text-teal-300">Comparisons</Link></li>
                 <li aria-hidden>/</li>
                 <li aria-current="page" className="text-slate-700 dark:text-slate-200">{data.crumb}</li>
               </ol>
@@ -63,7 +64,7 @@ export default function ComparePage({ data }) {
               <Link to="/signup" onClick={() => trackCtaClick('compare_get_started', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
                 Try OTO DIAL <ArrowRight className="h-5 w-5" aria-hidden />
               </Link>
-              <Link to="/dialer" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">
+              <Link to="/dialer/" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">
                 See OTO DIAL features
               </Link>
             </motion.div>
@@ -219,7 +220,7 @@ export default function ComparePage({ data }) {
                     <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{cat.label}</h3>
                     <div className="mt-3 flex min-w-0 flex-wrap gap-2">
                       {group.map((o) => (
-                        <Link key={o.path} to={o.path} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">{comparisonLabel(o)}</Link>
+                        <Link key={o.path} to={canonicalPath(o.path)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">{comparisonLabel(o)}</Link>
                       ))}
                     </div>
                   </div>
@@ -228,7 +229,7 @@ export default function ComparePage({ data }) {
               {!showAllOthers && ranked.length > 12 ? (
                 <div className="hidden">
                   {ranked.slice(12).map((o) => (
-                    <Link key={o.path} to={o.path}>{comparisonLabel(o)}</Link>
+                    <Link key={o.path} to={canonicalPath(o.path)}>{comparisonLabel(o)}</Link>
                   ))}
                 </div>
               ) : null}
@@ -238,7 +239,7 @@ export default function ComparePage({ data }) {
                     {showAllOthers ? 'Show fewer' : 'Show all'}
                   </button>
                 ) : null}
-                <Link to="/compare" className="rounded-full bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">All comparisons</Link>
+                <Link to="/compare/" className="rounded-full bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500">All comparisons</Link>
               </div>
             </div>
           </Section>
@@ -250,7 +251,7 @@ export default function ComparePage({ data }) {
             <p className="mx-auto mt-3 max-w-xl text-base text-teal-50">Unlimited US/Canada calling, a US number, free recordings and free post-call transcripts.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <Link to="/signup" onClick={() => trackCtaClick('compare_bottom_cta', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Create your account <ArrowRight className="h-5 w-5" aria-hidden /></Link>
-              <Link to="/compare" className="inline-flex items-center justify-center rounded-2xl border border-white/60 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10">See all comparisons</Link>
+              <Link to="/compare/" className="inline-flex items-center justify-center rounded-2xl border border-white/60 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10">See all comparisons</Link>
             </div>
           </div>
         </Section>

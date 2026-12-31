@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import MobileDock from '../components/MobileDock';
+import { reportOtodialFirstCall } from '../lib/analytics';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import API from '../api';
@@ -329,6 +330,22 @@ function Recents() {
     mq.addEventListener('change', fn);
     return () => mq.removeEventListener('change', fn);
   }, []);
+
+  // first_call analytics: check on open and shortly after each call ends (backend claims once per user).
+  useEffect(() => {
+    const t = setTimeout(() => { reportOtodialFirstCall(); }, 3000);
+    return () => clearTimeout(t);
+  }, []);
+  const firstCallWasBusyRef = useRef(false);
+  useEffect(() => {
+    const busy = Boolean(callContext?.isInCall || callContext?.calling);
+    if (!busy && firstCallWasBusyRef.current) {
+      const t = setTimeout(() => { reportOtodialFirstCall(); }, 4000);
+      firstCallWasBusyRef.current = busy;
+      return () => clearTimeout(t);
+    }
+    firstCallWasBusyRef.current = busy;
+  }, [callContext?.isInCall, callContext?.calling]);
 
   const callIdleRef = useRef(true);
   useEffect(() => {

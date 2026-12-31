@@ -1,3 +1,4 @@
+import { BLOG_SEO_OVERRIDES } from '../src/lib/blogSeoOverrides.js';
 /**
  * Prerender public OTO DIAL marketing routes into static HTML after `vite build`.
  *
@@ -412,8 +413,9 @@ try {
     if (!b?.slug) continue;
     PRERENDER_ROUTES.push({
       path: '/blog/' + b.slug,
-      title: (b.metaTitle || b.title || 'Blog') + ' | OTO DIAL Blog',
-      description: b.metaDescription || b.excerpt || '',
+      title: ((BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].metaTitle) || b.metaTitle || b.title || 'Blog') + ' | OTO DIAL Blog',
+      description: (BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].metaDescription) || b.metaDescription || b.excerpt || '',
+      canonicalSlug: (BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].canonicalSlug) || null,
       h1: b.title || '',
       intro: b.excerpt || '',
     });
@@ -458,7 +460,14 @@ if (pw && chrome) {
         html = html.replace('<head>', `<head>\n    <script>(function(){try{if(localStorage.getItem('token')){location.replace('/recents');}}catch(e){}})();</script>`);
       }
       if (/^\/(blog|free-us-virtual-number)/.test(route.path)) {
-        const want = SITE + route.path + '/';
+        const want = SITE + (route.canonicalSlug ? '/blog/' + route.canonicalSlug : route.path) + '/';
+        if (route.canonicalSlug) {
+          html = html.replace(/<title>[\s\S]*?<\/title>/, '<title>' + esc(route.title) + '</title>');
+          html = html.replace(/<meta[^>]*(?:property|name)="(?:og|twitter):(?:title|description)"[^>]*>\s*/g, '');
+          html = html.replace('</head>', '    <meta property="og:title" content="' + esc(route.title) + '">\n    <meta property="og:description" content="' + esc(route.description || '') + '">\n  </head>');
+          html = html.replace(/<meta[^>]*name="description"[^>]*>\s*/g, '');
+          html = html.replace('</head>', '    <meta name="description" content="' + esc(route.description || '') + '">\n  </head>');
+        }
         html = html.replace(/<link[^>]*rel="canonical"[^>]*>\s*/g, '');
         html = html.replace('</head>', '    <link rel="canonical" href="' + want + '">\n  </head>');
         html = html.replace(/<meta[^>]*(?:property|name)="og:url"[^>]*>\s*/g, '');

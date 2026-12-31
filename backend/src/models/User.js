@@ -539,6 +539,9 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Analytics: set once when the user's first successful OTO DIAL call is reported (additive).
+userSchema.add({ otodialFirstCallAt: { type: Date, default: null } });
+
 userSchema.plugin(mongoPerformancePlugin, { label: "users" });
 userSchema.index({ createdAt: -1 });
 

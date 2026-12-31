@@ -111,6 +111,7 @@ if (_resendKey && !_resendKey.startsWith("re_")) {
 // ========================
 // ROUTES
 // ========================
+import dialerFunnelRoutes from "./src/routes/dialerFunnelRoutes.js";
 import authRoutes from "./src/routes/auth.js";
 import affiliateAuthRoutes from "./src/routes/affiliateAuth.js";
 import affiliateRoutes from "./src/routes/affiliateRoutes.js";
@@ -586,6 +587,7 @@ app.post(PHONE_ACTION_PATH, (req, res) => handlePhoneAction(req, res).catch(() =
 app.post(PHONE_REPORT_PATH, (req, res) => handlePhoneReport(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
 const otovoiceBillingRouter = createOtoVoiceBillingRouter();
 app.use("/api/billing", authenticateUser, otovoiceBillingRouter); // OTO Voice Stripe checkout / portal / summary
+app.use("/api/dialer/funnel", authenticateUser, dialerFunnelRoutes); // OTO DIAL first_call analytics (additive)
 app.use("/api/otovoice/billing", authenticateUser, otovoiceBillingRouter);
 app.use("/api/otovoice", authenticateUser, otovoiceRoutes); // user call recordings (Opus, VPS temp <=12h, delivered to device)
 startRecordingCleanup();

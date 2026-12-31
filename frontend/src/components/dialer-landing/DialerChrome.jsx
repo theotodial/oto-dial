@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { canonicalPath } from '../../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { Menu, X, ArrowRight } from 'lucide-react';
 import PrefetchLink from '../PrefetchLink';
@@ -10,11 +11,11 @@ import { COMPARISONS, comparisonLabel } from '../../pages/compareCatalog';
 import { SEO_LANDING_PAGES } from '../../pages/seoLandingPages';
 
 const NAV = [
-  { href: '/dialer#features', label: 'Features' },
-  { href: '/dialer#pricing', label: 'Pricing' },
-  { href: '/dialer#download', label: 'Android app' },
-  { href: '/dialer#compare', label: 'Compare' },
-  { href: '/dialer#faq', label: 'FAQ' },
+  { href: '/dialer/#features', label: 'Features' },
+  { href: '/dialer/#pricing', label: 'Pricing' },
+  { href: '/dialer/#download', label: 'Android app' },
+  { href: '/dialer/#compare', label: 'Compare' },
+  { href: '/dialer/#faq', label: 'FAQ' },
 ];
 
 export function DialerHeader() {
@@ -36,7 +37,7 @@ export function DialerHeader() {
       )}
     >
       <div className="mx-auto flex h-16 w-full max-w-7xl min-w-0 items-center justify-between gap-3 px-4 sm:px-6">
-        <Link to="/dialer" className="flex min-w-0 items-center gap-2.5" aria-label="OTO DIAL home">
+        <Link to="/dialer/" className="flex min-w-0 items-center gap-2.5" aria-label="OTO DIAL home">
           <img src={logo} alt="" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
           <span className="truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
             OTO DIAL
@@ -96,10 +97,10 @@ export function DialerFooter() {
     {
       title: 'OTO DIAL',
       links: [
-        { to: '/dialer', label: 'OTO DIAL overview' },
-        { to: '/dialer#features', label: 'Features', anchor: true },
-        { to: '/dialer#pricing', label: 'Pricing', anchor: true },
-        { to: '/dialer#download', label: 'Download Android APK', anchor: true },
+        { to: '/dialer/', label: 'OTO DIAL overview' },
+        { to: '/dialer/#features', label: 'Features', anchor: true },
+        { to: '/dialer/#pricing', label: 'Pricing', anchor: true },
+        { to: '/dialer/#download', label: 'Download Android APK', anchor: true },
         { to: '/billing', label: 'Plans & billing' },
       ],
     },
@@ -162,9 +163,9 @@ export function DialerFooter() {
               {c.links.map((l) => (
                 <li key={l.label}>
                   {l.anchor ? (
-                    <a href={l.to} className="text-sm text-slate-600 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">{l.label}</a>
+                    <a href={canonicalPath(l.to)} className="text-sm text-slate-600 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">{l.label}</a>
                   ) : (
-                    <PrefetchLink to={l.to} className="text-sm text-slate-600 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">{l.label}</PrefetchLink>
+                    <PrefetchLink to={canonicalPath(l.to)} className="text-sm text-slate-600 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">{l.label}</PrefetchLink>
                   )}
                 </li>
               ))}

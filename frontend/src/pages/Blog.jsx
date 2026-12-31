@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import API from '../api';
 import Navbar from '../components/Navbar';
@@ -205,7 +206,7 @@ function Blog() {
                     {blogs.map((blog) => (
                       <Link
                         key={blog._id}
-                        to={`/blog/${blog.slug}`}
+                        to={canonicalPath(`/blog/${blog.slug}`)}
                         className="block bg-white dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-shadow overflow-hidden h-fit"
                       >
                         {blog.featuredImage && (

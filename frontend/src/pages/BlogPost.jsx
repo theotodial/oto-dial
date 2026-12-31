@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { canonicalPath } from '../lib/canonicalPath';
+import { applyBlogSeoOverride } from '../lib/blogSeoOverrides';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import API from '../api';
 import Navbar from '../components/Navbar';
@@ -46,7 +48,7 @@ function BlogPost() {
       const response = await API.get(`/api/blog/${slug}`);
       if (response.data?.success) {
         const normalizedBlog = normalizeBlogPayload(response.data.blog);
-        setBlog(normalizedBlog);
+        setBlog(applyBlogSeoOverride(normalizedBlog));
         fetchRelatedBlogs(normalizedBlog);
         fetchSidebarBlogs(normalizedBlog);
       } else {
@@ -147,14 +149,14 @@ function BlogPost() {
       }
       updateMetaTag('og:title', metaTitle);
       updateMetaTag('og:description', blog.metaDescription || blog.excerpt || '');
-      updateMetaTag('og:url', `https://otodial.com/blog/${blog.slug}`);
+      updateMetaTag('og:url', `https://otodial.com/blog/${blog.seoCanonicalSlug || blog.slug}/`);
       let canonicalEl = document.querySelector('link[rel="canonical"]');
       if (!canonicalEl) {
         canonicalEl = document.createElement('link');
         canonicalEl.setAttribute('rel', 'canonical');
         document.head.appendChild(canonicalEl);
       }
-      canonicalEl.setAttribute('href', `https://otodial.com/blog/${blog.slug}/`);
+      canonicalEl.setAttribute('href', `https://otodial.com/blog/${blog.seoCanonicalSlug || blog.slug}/`);
     }
   }, [blog]);
 
@@ -203,7 +205,7 @@ function BlogPost() {
           {items.map((item) => (
             <Link
               key={item._id}
-              to={`/blog/${item.slug}`}
+              to={canonicalPath(`/blog/${item.slug}`)}
               className="group block rounded-lg p-2 hover:bg-gray-50 dark:hover:bg-slate-700/60 transition-colors"
             >
               <div className="flex gap-3 items-start">
@@ -273,7 +275,7 @@ function BlogPost() {
             <nav className="text-sm text-gray-600 dark:text-gray-400">
               <Link to="/" className="hover:text-indigo-600">Home</Link>
               {' / '}
-              <Link to="/blog" className="hover:text-indigo-600">Blog</Link>
+              <Link to="/blog/" className="hover:text-indigo-600">Blog</Link>
               {' / '}
               <span className="text-gray-900 dark:text-white">{blog.title}</span>
             </nav>
@@ -337,7 +339,7 @@ function BlogPost() {
                     {blog.tags.map((tag) => (
                       <Link
                         key={tag}
-                        to={`/blog?tag=${encodeURIComponent(tag)}`}
+                        to={`/blog/?tag=${encodeURIComponent(tag)}`}
                         className="px-3 py-1 bg-gray-100 dark:bg-slate-700 text-gray-700 dark:text-gray-300 rounded-full text-sm hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors"
                       >
                         #{tag}
@@ -358,7 +360,7 @@ function BlogPost() {
                     {relatedBlogs.map((related) => (
                       <Link
                         key={related._id}
-                        to={`/blog/${related.slug}`}
+                        to={canonicalPath(`/blog/${related.slug}`)}
                         className="block bg-white dark:bg-slate-800 rounded-lg border border-gray-200 dark:border-slate-700 hover:shadow-lg transition-shadow overflow-hidden h-fit"
                       >
                         {related.featuredImage && (
