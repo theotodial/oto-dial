@@ -85,6 +85,7 @@ test("destination resolver refuses delivery (missed call) when balance can't cov
     const deps = (sub) => ({
       findUser: async () => ({ _id: uid, status: "active" }),
       loadSubscription: async () => sub,
+      checkInboundVoiceAllowed: async () => ({ fairUse: false }),
       findCredential: async () => ({ userId: uid, status: "ready", telnyxCredentialId: "c1", sipUsername: "gencredABC123" }),
     });
     const broke = await resolveInboundDeliveryDestination({ ...base, deps: deps({ isCallEnabled: true, remainingCredits: 1, reservedCredits: 0 }) });

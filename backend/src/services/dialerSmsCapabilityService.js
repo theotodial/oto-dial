@@ -68,6 +68,8 @@ async function loadLatestDialerSubscription(userId) {
   return Subscription.collection.find({ userId: uid }).sort({ createdAt: -1 }).limit(1).next();
 }
 
+export const INBOUND_SMS_RESERVE_SEGMENTS = Math.max(1, Number(process.env.DIALER_INBOUND_SMS_RESERVE_SEGMENTS || 10));
+
 export async function resolveDialerSmsAccess(userId) {
   if (!isDialerFairUseEnabled()) return { fairUse: false, allowed: true, reason: "fair_use_off" };
 
@@ -108,7 +110,11 @@ export async function resolveDialerSmsAccess(userId) {
   }
   const remaining = Math.max(0, Number(ctx.fairUse.includedSmsSegmentsRemaining ?? ctx.limits.includedSmsSegments));
   const wallet = await getWalletBalanceMills(ctx.userId);
-  if (remaining <= 0 && wallet < DIALER_RATES.smsMillsPerSegment) {
+  // Conservative anti-bleed threshold: an inbound message can carry several segments (multipart SMS up to
+  // 10 parts, MMS). Detach at Telnyx as soon as the remaining quota plus wallet cannot cover a
+  // worst-case inbound message, so Telnyx stops accepting before an overrun can be billed to us.
+  const affordableSegments = remaining + Math.floor(wallet / DIALER_RATES.smsMillsPerSegment);
+  if (affordableSegments < INBOUND_SMS_RESERVE_SEGMENTS) {
     return {
       fairUse: true,
       allowed: false,

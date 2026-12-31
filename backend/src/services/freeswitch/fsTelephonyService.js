@@ -186,7 +186,20 @@ export async function authorizeFsOutboundCall(call) {
     throw e;
   }
   const exp = Math.floor(Date.now() / 1000) + fsSettings().outboundAuthTtlSec;
-  await fsApi(`hash insert/${AUTH_REALM}/${String(call._id)}/${String(call.user)}|${to}|${from}|${exp}`);
+  // Per-user FreeSWITCH channel limit = plan concurrency (incl. extra seats), min 1, max 10 (account limit).
+  // Appended as an optional 5th field; older Lua ignores nothing only after the Lua update, so the Lua
+  // accepts both 4- and 5-field records.
+  let chanLimit = 10;
+  try {
+    const { getFairUseContext } = await import("../dialerFairUseService.js");
+    const ctx = await getFairUseContext(call.user, { fresh: true });
+    if (ctx?.limits?.maxConcurrentCalls) {
+      chanLimit = Math.min(10, Math.max(1, Math.floor(Number(ctx.limits.maxConcurrentCalls) || 1)));
+    }
+  } catch {
+    chanLimit = 10;
+  }
+  await fsApi(`hash insert/${AUTH_REALM}/${String(call._id)}/${String(call.user)}|${to}|${from}|${exp}|${chanLimit}`);
   await Call.updateOne(
     { _id: call._id },
     { $set: { provider: "freeswitch", toNumber: to, fromNumber: from } }

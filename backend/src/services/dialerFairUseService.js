@@ -417,6 +417,135 @@ export async function reserveDailyOutboundCall(subscriptionId, cap, now = new Da
   return res ? { ok: true, count: res.fairUse?.dailyOutboundCalls || 1 } : { ok: false };
 }
 
+
+/**
+ * Atomic unanswered-call and ringing-seconds reservations (anti-bleed).
+ * Each allowed outbound attempt reserves 1 unanswered slot and RING_RESERVE_SECONDS of ringing on the
+ * subscription. When the call is metered (terminal), an answered call gives its unanswered slot back and
+ * the ringing reservation is replaced by the actual ringing seconds. Counters reset per UTC day and are
+ * seeded from today's call records, so simultaneous dials cannot overshoot the caps.
+ */
+export const RING_RESERVE_SECONDS = Math.max(15, Number(process.env.DIALER_RING_RESERVE_SECONDS || 60));
+
+async function seedBleedCounters(userId, now) {
+  const stats = await countTodayOutboundStats(userId, now);
+  const open = await Call.collection.countDocuments({
+    user: oid(userId),
+    direction: "outbound",
+    createdAt: { $gte: utcDayStart(now) },
+    callAnsweredAt: null,
+    status: { $in: ACTIVE_OUTBOUND_STATUSES },
+  });
+  return { unanswered: stats.unanswered + open, ringing: stats.ringingSeconds + open * RING_RESERVE_SECONDS };
+}
+
+export async function reserveBleedCaps(ctx, now = new Date()) {
+  const today = utcDayKey(now);
+  const subId = oid(ctx.subscriptionId);
+  const uCap = Number(ctx.limits.dailyUnansweredCallCap);
+  const rCap = Number(ctx.limits.dailyRingingSecondsCap);
+  const tryInc = async () => {
+    const r = await Subscription.collection.findOneAndUpdate(
+      {
+        _id: subId,
+        "fairUse.bleedDayKey": today,
+        "fairUse.bleedUnanswered": { $lt: uCap },
+        "fairUse.bleedRingingSeconds": { $lte: rCap - RING_RESERVE_SECONDS },
+      },
+      { $inc: { "fairUse.bleedUnanswered": 1, "fairUse.bleedRingingSeconds": RING_RESERVE_SECONDS } },
+      { returnDocument: "after", projection: { fairUse: 1 } }
+    );
+    return r ? { ok: true } : null;
+  };
+  const sub = await Subscription.collection.findOne({ _id: subId }, { projection: { fairUse: 1 } });
+  if (!sub) return { ok: true, skipped: true };
+  if (sub.fairUse?.bleedDayKey !== today) {
+    const seed = await seedBleedCounters(ctx.userId, now);
+    await Subscription.collection.updateOne(
+      { _id: subId, "fairUse.bleedDayKey": { $ne: today } },
+      { $set: { "fairUse.bleedDayKey": today, "fairUse.bleedUnanswered": seed.unanswered, "fairUse.bleedRingingSeconds": seed.ringing } }
+    );
+  }
+  const got = await tryInc();
+  if (got) return { ok: true, day: today };
+  const after = await Subscription.collection.findOne({ _id: subId }, { projection: { fairUse: 1 } });
+  const u = Number(after?.fairUse?.bleedUnanswered || 0);
+  if (u >= uCap) {
+    return block(429, "DAILY_UNANSWERED_CAP", "Calling is temporarily paused on this account. Please contact support.");
+  }
+  return block(
+    429,
+    "DAILY_RINGING_CAP",
+    "You've reached today's ringing limit on the " + ctx.limits.planName + " plan. Outbound calling resumes at 00:00 UTC."
+  );
+}
+
+export async function releaseBleedCaps(subscriptionId, day, now = new Date()) {
+  if (!subscriptionId) return;
+  const key = day || utcDayKey(now);
+  await Subscription.collection.updateOne(
+    { _id: oid(subscriptionId), "fairUse.bleedDayKey": key, "fairUse.bleedUnanswered": { $gt: 0 } },
+    { $inc: { "fairUse.bleedUnanswered": -1 } }
+  );
+  await Subscription.collection.updateOne(
+    { _id: oid(subscriptionId), "fairUse.bleedDayKey": key },
+    [
+      {
+        $set: {
+          "fairUse.bleedRingingSeconds": {
+            $max: [0, { $subtract: [{ $ifNull: ["$fairUse.bleedRingingSeconds", 0] }, RING_RESERVE_SECONDS] }],
+          },
+        },
+      },
+    ]
+  );
+}
+
+export async function markBleedReservation(callId, gate) {
+  if (!callId || !gate?.bleedReserved) return;
+  await Call.collection.updateOne(
+    { _id: oid(callId) },
+    { $set: { bleedReserved: true, bleedReserveDay: gate.bleedDay, bleedSubscriptionId: gate.subscriptionId } }
+  );
+}
+
+export async function settleBleedReservation(call) {
+  if (!call?.bleedReserved || call.bleedSettledAt) return;
+  const lock = await Call.collection.updateOne(
+    { _id: call._id, bleedReserved: true, bleedSettledAt: { $exists: false } },
+    { $set: { bleedSettledAt: new Date() } }
+  );
+  if (!lock.modifiedCount) return;
+  const subId = oid(call.bleedSubscriptionId);
+  if (!subId) return;
+  const answered = Boolean(call.callAnsweredAt);
+  const actualRing = Math.max(0, Math.floor(ringingSecondsOf(call)));
+  const dayFilter = { _id: subId, "fairUse.bleedDayKey": call.bleedReserveDay };
+  if (answered) {
+    await Subscription.collection.updateOne(
+      { ...dayFilter, "fairUse.bleedUnanswered": { $gt: 0 } },
+      { $inc: { "fairUse.bleedUnanswered": -1 } }
+    );
+  }
+  await Subscription.collection.updateOne(dayFilter, [
+    {
+      $set: {
+        "fairUse.bleedRingingSeconds": {
+          $max: [
+            0,
+            {
+              $add: [
+                { $subtract: [{ $ifNull: ["$fairUse.bleedRingingSeconds", 0] }, RING_RESERVE_SECONDS] },
+                actualRing,
+              ],
+            },
+          ],
+        },
+      },
+    },
+  ]);
+}
+
 /**
  * Full outbound-call gate for fair-use plans, run before the call row is created:
  * pause flag, over-cap wallet, concurrency, 1 CPS per user, daily cap (reserved atomically).
@@ -473,8 +602,12 @@ export async function checkOutboundCallAllowed({ accountUserId, actorUserId = nu
     return block(429, "CPS_LIMIT", "Please wait a second between calls (1 call per second per user).", { retryAfterMs: 1000 });
   }
 
+  const bleed = await reserveBleedCaps(ctx, now);
+  if (!bleed.ok) return bleed;
+
   const daily = await reserveDailyOutboundCall(ctx.subscriptionId, ctx.limits.dailyOutboundCallCap, now);
   if (!daily.ok) {
+    if (bleed.day) await releaseBleedCaps(ctx.subscriptionId, bleed.day, now).catch(() => {});
     return block(
       429,
       "DAILY_CALL_CAP",
@@ -489,6 +622,8 @@ export async function checkOutboundCallAllowed({ accountUserId, actorUserId = nu
     subscriptionId: ctx.subscriptionId,
     dailyOutboundCalls: daily.count,
     limits: ctx.limits,
+    bleedReserved: Boolean(bleed.day),
+    bleedDay: bleed.day || null,
   };
 }
 
@@ -534,6 +669,7 @@ export async function meterCompletedCall(callOrId) {
   if (!callId) return { ok: false, reason: "no_call" };
   const call = await Call.collection.findOne({ _id: callId });
   if (!call || !call.user) return { ok: false, reason: "call_not_found" };
+  if (TERMINAL_STATUSES.includes(String(call.status))) await settleBleedReservation(call).catch(() => {});
   if (call.fairUseMeteredAt) return { ok: true, duplicate: true };
   if (!TERMINAL_STATUSES.includes(String(call.status))) return { ok: true, skipped: true, reason: "not_terminal" };
   const ctx = await getFairUseContext(call.user, { fresh: true });

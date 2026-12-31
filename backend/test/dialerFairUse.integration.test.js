@@ -150,10 +150,12 @@ test("Basic: 1 concurrent call, 1 CPS, 150 calls/day", { skip }, async () => {
   const conc = await S.fu.checkOutboundCallAllowed({ accountUserId: userId, actorUserId: userId });
   assert.equal(conc.code, "CONCURRENCY_LIMIT");
   assert.equal(conc.httpStatus, 429);
-  assert.match(conc.error, /Upgrade to Super/);
+  assert.match(conc.error, /Concurrent call limit reached/);
   await M.Call.collection.deleteMany({ user: userId });
   await M.Subscription.collection.updateOne({ _id: subId }, { $set: { "fairUse.dailyOutboundCalls": 150, "fairUse.dailyKey": S.fu.utcDayKey() } });
   S.fu.invalidateFairUseCache(userId);
+  // Enough connected calls so the cold-call connect-rate block does not fire before the daily cap.
+  await M.Call.collection.insertMany(Array.from({ length: 80 }, () => ({ user: userId, direction: "outbound", status: "completed", callAnsweredAt: new Date(), createdAt: new Date(), updatedAt: new Date() })));
   const daily = await S.fu.checkOutboundCallAllowed({ accountUserId: userId, actorUserId: userId });
   assert.equal(daily.code, "DAILY_CALL_CAP");
   assert.match(daily.error, /temporarily paused on this account/);
@@ -202,7 +204,7 @@ test("Super: 2 concurrent calls (0 seats) and 3 with 1 extra seat; 300 vs 450 ca
   await M.User.collection.updateOne({ _id: a.userId }, { $set: { "dialerGuard.lastOutboundCallAt": new Date(0) } });
   const blocked = await S.fu.checkOutboundCallAllowed({ accountUserId: a.userId, actorUserId: a.userId });
   assert.equal(blocked.code, "CONCURRENCY_LIMIT");
-  assert.match(blocked.error, /\$12\/mo/);
+  assert.match(blocked.error, /Concurrent call limit reached/);
 
   const b = await makeAccount({ plan: "super", seats: 1 });
   assert.equal(b.ctx.limits.maxConcurrentCalls, 3);
@@ -216,6 +218,7 @@ test("Super: 2 concurrent calls (0 seats) and 3 with 1 extra seat; 300 vs 450 ca
   await M.Call.collection.deleteMany({ user: b.userId });
   await M.User.collection.updateOne({ _id: b.userId }, { $set: { "dialerGuard.lastOutboundCallAt": new Date(0) } });
   S.fu.invalidateFairUseCache(b.userId);
+  await M.Call.collection.insertMany(Array.from({ length: 300 }, () => ({ user: b.userId, direction: "outbound", status: "completed", callAnsweredAt: new Date(), createdAt: new Date(), updatedAt: new Date() })));
   assert.equal((await S.fu.checkOutboundCallAllowed({ accountUserId: b.userId, actorUserId: b.userId })).ok, true);
   await M.User.collection.updateOne({ _id: b.userId }, { $set: { "dialerGuard.lastOutboundCallAt": new Date(0) } });
   assert.equal((await S.fu.checkOutboundCallAllowed({ accountUserId: b.userId, actorUserId: b.userId })).code, "DAILY_CALL_CAP");

@@ -48,6 +48,8 @@ import {
   getFairUseContext,
   meterCompletedCall,
   releaseDailyOutboundCall,
+  releaseBleedCaps,
+  markBleedReservation,
 } from "../services/dialerFairUseService.js";
 import { finalizeTelecomCallAccounting } from "../services/telecomCallAccountingService.js";
 import { applyOutboundProfitThrottle, getUserProfitGuardrails } from "../services/profitGuardrailService.js";
@@ -553,6 +555,7 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
           { phoneNumber, fromNumber, toNumber },
           creditGate.code || "INSUFFICIENT_CREDITS"
         );
+        if (fairUseGate?.bleedReserved) { await releaseBleedCaps(fairUseGate.subscriptionId, fairUseGate.bleedDay).catch(() => {}); await releaseDailyOutboundCall(fairUseGate.subscriptionId).catch(() => {}); }
         return res.status(creditGate.httpStatus || 403).json({
           success: false,
           error: creditGate.error ||
@@ -618,6 +621,10 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
       });
     }
 
+    if (call?._id && direction === "outbound" && fairUseGate?.bleedReserved) {
+      await markBleedReservation(call._id, fairUseGate).catch(() => {});
+    }
+
     // Fair-use plans: re-check the concurrent-call limit now that this call row exists (race-safe).
     if (direction === "outbound" && fairUseGate?.ok && fairUseGate.fairUse && fairUseGate.limits) {
       const slot = await confirmConcurrencySlot({
@@ -628,6 +635,7 @@ router.post("/", requireActiveSubscriptionUnlessDebug, async (req, res) => {
       if (!slot.ok) {
         await Call.deleteOne({ _id: call._id }).catch(() => {});
         await releaseDailyOutboundCall(fairUseGate.subscriptionId).catch(() => {});
+        if (fairUseGate.bleedReserved) await releaseBleedCaps(fairUseGate.subscriptionId, fairUseGate.bleedDay).catch(() => {});
         const n = fairUseGate.limits.maxConcurrentCalls;
         return res.status(429).json({
           success: false,

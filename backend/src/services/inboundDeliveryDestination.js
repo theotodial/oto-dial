@@ -128,7 +128,8 @@ export async function resolveInboundDeliveryDestination({
   // mid-call). Fails open when the balance is unknown.
   let creditGate = (deps?.evaluateCreditGate || evaluateInboundCallCreditGate)(sub);
   try {
-    const { checkInboundVoiceAllowed } = await import("./dialerFairUseService.js");
+    const checkInboundVoiceAllowed =
+      deps?.checkInboundVoiceAllowed || (await import("./dialerFairUseService.js")).checkInboundVoiceAllowed;
     const fairUseGate = await checkInboundVoiceAllowed(userId);
     if (fairUseGate.fairUse) creditGate = fairUseGate.ok ? { ok: true, reason: "fair_use" } : { ok: false, reason: fairUseGate.code || "fair_use_wallet_empty" };
   } catch (fuErr) {

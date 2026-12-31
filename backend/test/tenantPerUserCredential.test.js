@@ -208,6 +208,7 @@ test("inbound destination lookups run concurrently and still enforce owner rules
     deps: {
       findUser: slow({ _id: uid, status: "active" }),
       loadSubscription: slow({ isCallEnabled: true }),
+      checkInboundVoiceAllowed: async () => ({ fairUse: false }),
       findCredential: slow({ userId: uid, status: "ready", telnyxCredentialId: "c1", sipUsername: "gencredABC123" }),
     },
   });
@@ -221,6 +222,7 @@ test("inbound destination lookups run concurrently and still enforce owner rules
     deps: {
       findUser: slow({ _id: uid, status: "suspended" }),
       loadSubscription: slow(null),
+      checkInboundVoiceAllowed: async () => ({ fairUse: false }),
       findCredential: slow({ userId: uid, status: "ready", telnyxCredentialId: "c1", sipUsername: "gencredABC123" }),
     },
   });

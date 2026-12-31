@@ -228,6 +228,10 @@ export function createConferenceService(deps = {}) {
       source: 'conference',
       provider: 'freeswitch'
     });
+    if (fairUseGate?.bleedReserved) {
+      const { markBleedReservation } = await import('./dialerFairUseService.js');
+      await markBleedReservation(call._id, fairUseGate).catch(() => {});
+    }
 
     const reserve = await reserveCredits(call, { reservationMultiplier: guard?.reservationMultiplier });
     if (!reserve?.ok) {
