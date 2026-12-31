@@ -432,7 +432,7 @@ export async function checkOutboundCallAllowed({ accountUserId, actorUserId = nu
     return block(
       429,
       "DAILY_UNANSWERED_CAP",
-      `You've reached today's limit of ${ctx.limits.dailyUnansweredCallCap} unanswered outbound calls on the ${ctx.limits.planName} plan. It resets at 00:00 UTC.`,
+      "Calling is temporarily paused on this account. Please contact support.",
       { unanswered: todayStats.unanswered, limit: ctx.limits.dailyUnansweredCallCap }
     );
   }

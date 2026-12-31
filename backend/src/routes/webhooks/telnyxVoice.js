@@ -45,6 +45,7 @@ import { resolveInboundDeliveryDestination } from "../../services/inboundDeliver
 import {
   evaluateOutboundCallerId,
   isPerUserCredentialConnection,
+  isDialerCredentialConnection,
 } from "../../services/outboundCallerIdGuard.js";
 import {
   billConnectedDurationIntervals,
@@ -664,6 +665,34 @@ router.post("/", async (req, res) => {
     // ===============================
     // call.initiated — INBOUND; outbound parked WebRTC → Dial PSTN (Call Control)
     // ===============================
+    // Anti-bleed: every human-dialer call goes browser -> FreeSWITCH (one-shot backend authorization)
+    // -> Telnyx IP trunk. A call placed straight on a Telnyx SIP credential connection (leaked or old
+    // credentials, direct SIP client) skips every backend guard, so hang up its PSTN-bound leg.
+    if (
+      event === "call.initiated" &&
+      String(process.env.DIALER_BLOCK_DIRECT_SIP_CREDENTIALS || "true").toLowerCase() !== "false" &&
+      isDialerCredentialConnection(callPayload.connection_id)
+    ) {
+      const toRaw = String(callPayload.to || "");
+      const dir = String(callPayload.direction || "").toLowerCase();
+      const pstnBound = Boolean(toRaw) && !/gencred|^sips?:/i.test(toRaw) && /\d{7,}/.test(toRaw);
+      const serverLeg = dir === "outgoing" || dir === "outbound";
+      if (pstnBound && !serverLeg) {
+        console.warn("[ANTI-BLEED] direct SIP credential call rejected", {
+          callControlId,
+          connectionId: callPayload.connection_id,
+          direction: dir || null,
+          toPrefix: toRaw.slice(0, 5),
+        });
+        try {
+          await hangupTelnyxCallLeg(callControlId, process.env.TELNYX_API_KEY?.trim());
+        } catch (e) {
+          console.error("[ANTI-BLEED] hangup failed:", e?.message || e);
+        }
+        return res.sendStatus(200);
+      }
+    }
+
     if (event === "call.initiated" && isPerUserCredentialConnection(callPayload.connection_id)) {
       // Browser outbound leg on the per-user credential connection: enforce caller ID server-side.
       console.log("[OUTBOUND CALLER-ID] per-user leg", {

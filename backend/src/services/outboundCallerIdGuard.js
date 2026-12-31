@@ -21,6 +21,16 @@ export function isPerUserCredentialConnection(connectionId, env = process.env) {
   return Boolean(id && connectionId && String(connectionId) === id);
 }
 
+/** Telnyx SIP credential connections that end users could register to directly (per-user + legacy shared). */
+export function isDialerCredentialConnection(connectionId, env = process.env) {
+  const id = String(connectionId || "").trim();
+  if (!id) return false;
+  const ids = [env.TELNYX_PER_USER_CREDENTIAL_CONNECTION_ID, env.TELNYX_CONNECTION_ID]
+    .map((v) => cleanEnvStr(v))
+    .filter(Boolean);
+  return ids.includes(id);
+}
+
 export function normalizeCallerE164(raw) {
   let s = String(raw || "").trim();
   if (!s) return null;
