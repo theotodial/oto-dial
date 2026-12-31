@@ -143,6 +143,12 @@ async function performAdminAssignSubscription({ userId, planId, loadedCreditsInp
   }
 
   await subscription.save();
+  try {
+    const { resetDialerCycleAllowances } = await import("../../services/dialerCycleResetService.js");
+    await resetDialerCycleAllowances(subscription._id, { resetUsage: true });
+  } catch (resetErr) {
+    console.warn("Admin assign cycle reset failed:", resetErr?.message || resetErr);
+  }
 
   await User.findByIdAndUpdate(userId, {
     $set: {
@@ -471,6 +477,12 @@ router.post("/subscription/change-plan", requireAdmin, async (req, res) => {
     }
 
     await subscription.save();
+    try {
+      const { resetDialerCycleAllowances } = await import("../../services/dialerCycleResetService.js");
+      await resetDialerCycleAllowances(subscription._id, { resetUsage: true });
+    } catch (resetErr) {
+      console.warn("Admin change-plan cycle reset failed:", resetErr?.message || resetErr);
+    }
 
     await applyUserEntitlementsForPlan(userId, plan);
 

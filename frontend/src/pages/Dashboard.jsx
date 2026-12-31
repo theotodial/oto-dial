@@ -678,19 +678,21 @@ function Dashboard() {
               Open billing
             </button>
           </div>
-          <div className="mb-3 grid gap-3 sm:grid-cols-2">
+          <div className="mb-3 grid gap-3 sm:grid-cols-3">
             <div className="oto-metric">
               <p className="oto-muted text-xs font-medium">Current plan</p>
               <strong className="!mt-2 !text-[22px]">{packageDetails.planName || 'No Plan'}</strong>
             </div>
             <div className="oto-metric">
-              <p className="oto-muted text-xs font-medium">
-                {fairUse ? 'Prepaid wallet' : isSmsCampaignPlan ? 'SMS remaining' : 'Remaining credits'}
-              </p>
+              <p className="oto-muted text-xs font-medium">OTO DIAL Wallet</p>
               <strong className="!mt-2 !text-[22px]">
-                {fairUse
-                  ? `$${Number(dialerUsage.wallet?.balanceUsd || 0).toFixed(2)}`
-                  : isSmsCampaignPlan ? smsDisplay : creditDisplay}
+                ${Number(productAccess?.otodial?.walletUsd ?? dialerUsage?.wallet?.balanceUsd ?? 0).toFixed(2)}
+              </strong>
+            </div>
+            <div className="oto-metric">
+              <p className="oto-muted text-xs font-medium">OTO Voice Wallet</p>
+              <strong className="!mt-2 !text-[22px]">
+                ${Number(productAccess?.otovoice?.walletUsd ?? productAccess?.otovoice?.balanceUsd ?? 0).toFixed(2)}
               </strong>
             </div>
           </div>

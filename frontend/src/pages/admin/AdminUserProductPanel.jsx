@@ -10,6 +10,7 @@ const TABS = [
 ];
 
 const QUICK = [15, 25, 50, 100];
+const TRIALS = [7, 14, 30];
 
 function pill(status) {
   const s = String(status || 'none').toLowerCase();
@@ -55,8 +56,10 @@ export default function AdminUserProductPanel({ userId }) {
   const [reason, setReason] = useState('');
   const [confirm, setConfirm] = useState(null);
   const [trialDays, setTrialDays] = useState(7);
-  const [customAmount, setCustomAmount] = useState('');
+  const [dialerCustom, setDialerCustom] = useState('');
+  const [voiceCustom, setVoiceCustom] = useState('');
   const [numberLimit, setNumberLimit] = useState(1);
+  const [assignNumber, setAssignNumber] = useState('');
 
   const token = () => localStorage.getItem('adminToken');
   const headers = () => ({ Authorization: `Bearer ${token()}` });
@@ -98,6 +101,34 @@ export default function AdminUserProductPanel({ userId }) {
     }
   };
 
+  const assignDialerNumber = async () => {
+    if (String(reason).trim().length < 3) {
+      setError('Enter a reason note before making this change.');
+      return;
+    }
+    if (!String(assignNumber).trim()) {
+      setError('Enter a phone number to assign.');
+      return;
+    }
+    setBusy('Assign number');
+    setError('');
+    try {
+      const res = await API.post('/api/admin/actions/telnyx/assign-number', {
+        userId,
+        phoneNumber: String(assignNumber).trim(),
+        reason,
+      }, { headers: headers() });
+      if (res.error || res.data?.success === false) throw new Error(res.error || res.data?.error || 'Assign failed');
+      setToast('Number assigned');
+      setAssignNumber('');
+      await load();
+    } catch (err) {
+      setError(err?.response?.data?.error || err.message || 'Assign failed');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const ask = (label, path, body) => setConfirm({ label, path, body });
 
   if (loading && !snap) {
@@ -117,7 +148,7 @@ export default function AdminUserProductPanel({ userId }) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Product controls</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">OTO DIAL and OTO Voice are billed separately. Admin grants never charge the card.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">OTO DIAL and OTO Voice are billed separately. Either product can be granted even if the other is already active. Admin grants never charge the card.</p>
         </div>
         {toast && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">{toast}</span>}
       </div>
@@ -150,13 +181,13 @@ export default function AdminUserProductPanel({ userId }) {
       {tab === 'overview' && (
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-xl border border-gray-200 p-4 dark:border-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">OTO DIAL Wallet</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">OTO DIAL Wallet: ${Number(dialer.walletUsd || 0).toFixed(2)}</p>
             <p className="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">${Number(dialer.walletUsd || 0).toFixed(2)}</p>
             <p className="mt-1 text-sm text-gray-500">{dialer.plan || 'No plan'} · {dialer.status || 'locked'}</p>
             <div className="mt-2"><StatusPills snap={snap} product="otodial" /></div>
           </div>
           <div className="rounded-xl border border-gray-200 p-4 dark:border-slate-700">
-            <p className="text-xs font-semibold uppercase tracking-wide text-sky-600">OTO Voice Wallet</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-sky-600">OTO Voice Wallet: ${Number(voice.balanceUsd || 0).toFixed(2)}</p>
             <p className="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">${Number(voice.balanceUsd || 0).toFixed(2)}</p>
             <p className="mt-1 text-sm text-gray-500">{voice.plan || 'none'} · {voice.status || 'none'}</p>
             <div className="mt-2"><StatusPills snap={snap} product="otovoice" /></div>
@@ -166,7 +197,9 @@ export default function AdminUserProductPanel({ userId }) {
 
       {tab === 'otodial' && (
         <div className="space-y-4">
+          <p className="text-sm text-gray-500">OTO DIAL controls stay available even if this user already has OTO Voice.</p>
           <StatusPills snap={snap} product="otodial" />
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">OTO DIAL Wallet: ${Number(dialer.walletUsd || 0).toFixed(2)}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!!busy} onClick={() => run('/otodial/plan', { planKey: 'basic', autoRenew: true }, 'Assign Basic')} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white hover:bg-indigo-700">Assign Basic $19.99</button>
             <button type="button" disabled={!!busy} onClick={() => run('/otodial/plan', { planKey: 'super', autoRenew: true }, 'Assign Super')} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white hover:bg-indigo-700">Assign Super $29.99</button>
@@ -174,17 +207,20 @@ export default function AdminUserProductPanel({ userId }) {
             <button type="button" disabled={!!busy} onClick={() => run('/otodial/auto-renew', { autoRenew: false }, 'No Renew')} className="rounded-lg bg-gray-600 px-3 py-2 text-sm text-white">No Renew</button>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="text-sm">Trial days
+            {TRIALS.map((d) => (
+              <button key={d} type="button" disabled={!!busy} onClick={() => { setTrialDays(d); run('/otodial/trial', { days: d, planKey: 'basic' }, `Grant ${d}-day trial`); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white">{d} days</button>
+            ))}
+            <label className="text-sm">Custom days
               <input type="number" min="1" max="90" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} className="ml-2 w-20 rounded border px-2 py-1 dark:bg-slate-900" />
             </label>
-            <button type="button" disabled={!!busy} onClick={() => run('/otodial/trial', { days: Number(trialDays), planKey: 'basic' }, 'Grant trial')} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white">Grant trial</button>
+            <button type="button" disabled={!!busy} onClick={() => run('/otodial/trial', { days: Number(trialDays), planKey: 'basic' }, 'Grant trial')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white">Grant trial</button>
           </div>
           <div className="flex flex-wrap gap-2">
             {QUICK.map((n) => (
-              <button key={n} type="button" disabled={!!busy} onClick={() => ask(`Credit OTO DIAL wallet $${n}`, '/otodial/wallet', { amountUsd: n })} className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700">${n}</button>
+              <button key={n} type="button" disabled={!!busy} onClick={() => ask(`Credit OTO DIAL wallet $${n}`, '/otodial/wallet', { amountUsd: n })} className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700">+${n}</button>
             ))}
-            <input value={customAmount} onChange={(e) => setCustomAmount(e.target.value)} placeholder="Custom $" className="w-24 rounded border px-2 py-1 text-sm dark:bg-slate-900" />
-            <button type="button" disabled={!!busy} onClick={() => ask('Credit custom OTO DIAL amount', '/otodial/wallet', { amountUsd: Number(customAmount) })} className="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white">Credit</button>
+            <input value={dialerCustom} onChange={(e) => setDialerCustom(e.target.value)} placeholder="Custom $" className="w-24 rounded border px-2 py-1 text-sm dark:bg-slate-900" />
+            <button type="button" disabled={!!busy} onClick={() => ask('Credit custom OTO DIAL amount', '/otodial/wallet', { amountUsd: Number(dialerCustom) })} className="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white">Credit</button>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => ask('Suspend OTO DIAL', '/otodial/access', { mode: 'suspend' })} className="rounded-lg bg-orange-600 px-3 py-2 text-sm text-white">Suspend</button>
@@ -196,24 +232,31 @@ export default function AdminUserProductPanel({ userId }) {
 
       {tab === 'otovoice' && (
         <div className="space-y-4">
+          <p className="text-sm text-gray-500">OTO Voice controls stay available even if this user already has OTO DIAL Basic or Super.</p>
           <StatusPills snap={snap} product="otovoice" />
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">OTO Voice Wallet: ${Number(voice.balanceUsd || 0).toFixed(2)}</p>
           <div className="flex flex-wrap gap-2">
             {['payg', 'starter', 'pro', 'elite'].map((key) => (
-              <button key={key} type="button" disabled={!!busy} onClick={() => run('/otovoice/plan', { planKey: key, autoRenew: true }, `Assign ${key}`)} className="rounded-lg bg-sky-600 px-3 py-2 text-sm text-white hover:bg-sky-700">{key}</button>
+              <button key={key} type="button" disabled={!!busy} onClick={() => run('/otovoice/plan', { planKey: key, autoRenew: true }, `Assign ${key}`)} className="rounded-lg bg-sky-600 px-3 py-2 text-sm text-white hover:bg-sky-700">{key === 'payg' ? 'PAYG' : key === 'starter' ? 'Starter $25' : key === 'pro' ? 'Pro $99.99' : 'Elite $299'}</button>
             ))}
             <button type="button" disabled={!!busy} onClick={() => run('/otovoice/auto-renew', { autoRenew: true }, 'Voice renew')} className="rounded-lg bg-gray-800 px-3 py-2 text-sm text-white">Renew</button>
             <button type="button" disabled={!!busy} onClick={() => run('/otovoice/auto-renew', { autoRenew: false }, 'Voice no renew')} className="rounded-lg bg-gray-600 px-3 py-2 text-sm text-white">No Renew</button>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="text-sm">Trial days
+            {TRIALS.map((d) => (
+              <button key={d} type="button" disabled={!!busy} onClick={() => { setTrialDays(d); run('/otovoice/trial', { days: d, planKey: 'starter' }, `Voice ${d}-day trial`); }} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white">{d} days</button>
+            ))}
+            <label className="text-sm">Custom days
               <input type="number" min="1" max="90" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} className="ml-2 w-20 rounded border px-2 py-1 dark:bg-slate-900" />
             </label>
-            <button type="button" disabled={!!busy} onClick={() => run('/otovoice/trial', { days: Number(trialDays), planKey: 'starter' }, 'Voice trial')} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm text-white">Grant trial</button>
+            <button type="button" disabled={!!busy} onClick={() => run('/otovoice/trial', { days: Number(trialDays), planKey: 'starter' }, 'Voice trial')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm text-white">Grant trial</button>
           </div>
           <div className="flex flex-wrap gap-2">
             {QUICK.map((n) => (
-              <button key={n} type="button" disabled={!!busy} onClick={() => ask(`Credit OTO Voice wallet $${n}`, '/otovoice/wallet', { amountUsd: n })} className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700">${n}</button>
+              <button key={n} type="button" disabled={!!busy} onClick={() => ask(`Credit OTO Voice wallet $${n}`, '/otovoice/wallet', { amountUsd: n })} className="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700">+${n}</button>
             ))}
+            <input value={voiceCustom} onChange={(e) => setVoiceCustom(e.target.value)} placeholder="Custom $" className="w-24 rounded border px-2 py-1 text-sm dark:bg-slate-900" />
+            <button type="button" disabled={!!busy} onClick={() => ask('Credit custom OTO Voice amount', '/otovoice/wallet', { amountUsd: Number(voiceCustom) })} className="rounded-lg bg-blue-600 px-3 py-2 text-sm text-white">Credit</button>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-sm">Number limit override
@@ -230,26 +273,34 @@ export default function AdminUserProductPanel({ userId }) {
       )}
 
       {tab === 'numbers' && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div>
-            <h3 className="mb-2 text-sm font-semibold">OTO DIAL numbers</h3>
-            {(dialer.numbers || []).length === 0 && <p className="text-sm text-gray-500">None</p>}
-            {(dialer.numbers || []).map((n) => (
-              <div key={n.id} className="mb-2 flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
-                <span>{n.phoneNumber} · {n.status}</span>
-                <button type="button" onClick={() => ask('Release this OTO DIAL number', '/numbers/release', { product: 'otodial', numberId: n.id })} className="text-rose-600">Release</button>
-              </div>
-            ))}
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-sm">Assign OTO DIAL number
+              <input value={assignNumber} onChange={(e) => setAssignNumber(e.target.value)} placeholder="+1..." className="ml-2 rounded border px-2 py-1 text-sm dark:bg-slate-900" />
+            </label>
+            <button type="button" disabled={!!busy} onClick={assignDialerNumber} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm text-white">Assign</button>
           </div>
-          <div>
-            <h3 className="mb-2 text-sm font-semibold">OTO Voice numbers</h3>
-            {(voice.numbers || []).length === 0 && <p className="text-sm text-gray-500">None</p>}
-            {(voice.numbers || []).map((n) => (
-              <div key={n.id} className="mb-2 flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
-                <span>{n.phoneNumber} · {n.status}</span>
-                <button type="button" onClick={() => ask('Release this OTO Voice number', '/numbers/release', { product: 'otovoice', numberId: n.id })} className="text-rose-600">Release</button>
-              </div>
-            ))}
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-sm font-semibold">OTO DIAL numbers</h3>
+              {(dialer.numbers || []).length === 0 && <p className="text-sm text-gray-500">None</p>}
+              {(dialer.numbers || []).map((n) => (
+                <div key={n.id} className="mb-2 flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
+                  <span>{n.phoneNumber} · {n.status}</span>
+                  <button type="button" onClick={() => ask('Release this OTO DIAL number', '/numbers/release', { product: 'otodial', numberId: n.id })} className="text-rose-600">Release</button>
+                </div>
+              ))}
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-semibold">OTO Voice numbers</h3>
+              {(voice.numbers || []).length === 0 && <p className="text-sm text-gray-500">None</p>}
+              {(voice.numbers || []).map((n) => (
+                <div key={n.id} className="mb-2 flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
+                  <span>{n.phoneNumber} · {n.status}</span>
+                  <button type="button" onClick={() => ask('Release this OTO Voice number', '/numbers/release', { product: 'otovoice', numberId: n.id })} className="text-rose-600">Release</button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

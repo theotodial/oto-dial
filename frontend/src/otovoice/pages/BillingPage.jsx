@@ -132,7 +132,7 @@ export default function BillingPage() {
           </button>
         </div>
         <div className="flex flex-wrap gap-3" style={{ marginTop: 16 }}>
-          {chip("Wallet", loading ? "…" : money(balance), "#38bdf8")}
+          {chip("OTO Voice Wallet", loading ? "…" : money(balance), "#38bdf8")}
           {chip("Plan", loading ? "…" : activePlan ? activePlan.name : "Pay as you go", "#a78bfa")}
           {activePlan && chip("Minutes left", `${incLeft.toLocaleString()} / ${incTotal.toLocaleString()}`, "#34d399")}
         </div>

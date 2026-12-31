@@ -528,37 +528,38 @@ async function activateSubscriptionAtomic({
       { session }
     );
 
+    const alreadyAppliedThisInvoice = Boolean(invoiceId && previousInvoiceId && previousInvoiceId === String(invoiceId));
     const isRenewal = Boolean(previousInvoiceId && invoiceId && previousInvoiceId !== String(invoiceId));
-    target.telecomCredits = planCredits;
-    if (!isRenewal || !Number.isFinite(Number(target.remainingCredits))) {
+    // Every new paid cycle RESETS the included allowance. Never add leftover minutes onto the new month.
+    // invoice.paid and invoice.payment_succeeded share one invoice id: skip a second reset so mid-cycle usage is not restored.
+    if (!alreadyAppliedThisInvoice) {
+      target.telecomCredits = planCredits;
       target.remainingCredits = planCredits;
       target.totalCreditsUsed = 0;
-      target.lifetimeCreditsPurchased = 0;
+      target.reservedCredits = 0;
+      if (!isRenewal) {
+        target.lifetimeCreditsPurchased = 0;
+      }
     }
-    target.reservedCredits = 0;
     await target.save({ session });
 
     await session.commitTransaction();
     session.endSession();
 
     await updateAnalyticsForActivatedSubscription(user._id, target._id);
-    if (planCredits > 0 && invoiceId && isRenewal) {
-      await applyBillingEvent({
-        userId: user._id,
-        amount: planCredits,
-        type: "subscription_credit_grant",
-        reason: "stripe_invoice_paid_subscription_renewal",
-        metadata: {
-          subscriptionId: String(target._id),
-          invoiceId: String(invoiceId),
-          stripeSubscriptionId: stripeSubscriptionId || target.stripeSubscriptionId || null,
-        },
-        idempotencyKey: `subgrant:${String(target._id)}:${String(invoiceId)}`,
-        allowNegative: true,
-        sourceService: "stripeSubscriptionService.applyRenewalCredits",
-      }).catch((err) => {
-        console.warn("⚠️ subscription credit grant failed:", err?.message || err);
-      });
+    if (!alreadyAppliedThisInvoice) {
+      try {
+        const { resetDialerCycleAllowances } = await import("./dialerCycleResetService.js");
+        await resetDialerCycleAllowances(target._id, { resetUsage: true });
+      } catch (resetErr) {
+        console.warn("⚠️ dialer cycle allowance reset failed:", resetErr?.message || resetErr);
+      }
+    }
+    try {
+      const { syncUserCacheFromSubscription } = await import("./billingEnforcementGateway.js");
+      await syncUserCacheFromSubscription(user._id);
+    } catch (cacheErr) {
+      console.warn("⚠️ user credit cache sync failed:", cacheErr?.message || cacheErr);
     }
 
     const planDoc = await Plan.findById(target.planId).lean();
@@ -1223,6 +1224,14 @@ export async function processInvoicePaymentSucceeded(event, stripe) {
       invoiceId: invoice.id,
       skippedActivation: true,
       skippedAdminPanel: true,
+    };
+  }
+  if (metadata.app === "otovoice" || metadata.product === "otovoice" || invoice?.metadata?.app === "otovoice") {
+    return {
+      success: true,
+      invoiceId: invoice.id,
+      skippedActivation: true,
+      skippedOtoVoice: true,
     };
   }
   const linePriceIds = Array.isArray(invoice?.lines?.data)

@@ -9,6 +9,9 @@ import SMS from "../../models/SMS.js";
 import TelnyxCost from "../../models/TelnyxCost.js";
 import CustomPackage from "../../models/CustomPackage.js";
 import CreditLedger from "../../models/CreditLedger.js";
+import DialerWallet from "../../models/DialerWallet.js";
+import OtoVoiceWallet from "../../models/otovoice/OtoVoiceWallet.js";
+import { millsToUsd } from "../../config/dialerPlans.js";
 import { getActiveAddonAmounts } from "../../services/subscriptionAddonCreditService.js";
 import { getLatestSubscriptionCreditSnapshot } from "../../services/creditLedgerService.js";
 import {
@@ -475,11 +478,20 @@ router.get(
 
       const total = Number(totalRows[0]?.total || 0);
 
+      const userIds = users.map((user) => user._id);
+      const [dialerWallets, voiceWallets] = await Promise.all([
+        DialerWallet.find({ userId: { $in: userIds } }).select("userId balanceMills").lean(),
+        OtoVoiceWallet.find({ userId: { $in: userIds } }).select("userId balanceUsd plan subscriptionStatus").lean(),
+      ]);
+      const dialerWalletByUser = new Map(dialerWallets.map((w) => [String(w.userId), millsToUsd(w.balanceMills || 0)]));
+      const voiceWalletByUser = new Map(voiceWallets.map((w) => [String(w.userId), w]));
+
       const usersWithSubs = users.map((user) => {
         const effectiveSubscription = buildSubscriptionFromLookup(
           user.subscription || null,
           user.customPackage || null
         );
+        const voiceWallet = voiceWalletByUser.get(String(user._id));
         const paidInvoice = user.latestPaidStripeInvoice || null;
         const billingActive = ["active", "trialing", "pending_activation", "past_due"];
         const hasBillingActiveSub =
@@ -517,6 +529,12 @@ router.get(
             totalCreditsUsed: Number(user.subscription?.totalCreditsUsed || 0),
             reservedCredits: Number(user.subscription?.reservedCredits || 0),
             lifetimeCreditsPurchased: Number(user.subscription?.lifetimeCreditsPurchased || 0),
+          },
+          wallets: {
+            otodialUsd: Number(dialerWalletByUser.get(String(user._id)) || 0),
+            otovoiceUsd: Number(voiceWallet?.balanceUsd || 0),
+            otovoicePlan: voiceWallet?.plan || "none",
+            otovoiceStatus: voiceWallet?.subscriptionStatus || "none",
           },
           subscriptionStatus: effectiveSubscription?.status || "none",
           subscriptionPlan: effectiveSubscription?.planName || "none",

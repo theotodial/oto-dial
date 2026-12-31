@@ -1081,7 +1081,7 @@ function AdminUserDetail() {
               {/* Telecom Credits (authoritative balance) */}
               <div className="bg-white dark:bg-slate-800 rounded-lg shadow p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Telecom Credits</h2>
+                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Legacy included-minute ledger</h2>
                   <div className="flex items-center gap-2">
                     <a
                       href={`/adminbobby/analytics/billing-reconciliation?userId=${id}&tab=user`}

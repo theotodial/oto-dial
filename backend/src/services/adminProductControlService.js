@@ -163,6 +163,8 @@ export async function assignDialerPlan({ adminId, userId, planKey, autoRenew = t
   });
   applyPlanSnapshotToSubscription(subscription, plan);
   await subscription.save();
+  const { resetDialerCycleAllowances } = await import("./dialerCycleResetService.js");
+  await resetDialerCycleAllowances(subscription._id, { resetUsage: true });
   await User.findByIdAndUpdate(userId, { $set: { activeSubscriptionId: subscription._id, currentPlanId: plan._id, lastSubscriptionSyncAt: now } });
   await applyUserEntitlementsForPlan(userId, plan);
   await syncTelnyxMessagingProfile(userId).catch(() => {});
@@ -223,6 +225,8 @@ export async function grantDialerTrial({ adminId, userId, days = 7, planKey = "b
   });
   applyPlanSnapshotToSubscription(subscription, plan);
   await subscription.save();
+  const { resetDialerCycleAllowances } = await import("./dialerCycleResetService.js");
+  await resetDialerCycleAllowances(subscription._id, { resetUsage: true });
   await applyUserEntitlementsForPlan(userId, plan);
   await syncTelnyxMessagingProfile(userId).catch(() => {});
   const customerId = await stripeCustomerForDialer(user, stripe);

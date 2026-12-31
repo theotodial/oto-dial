@@ -8,6 +8,7 @@ import { MIN_WALLET_FOR_CALL_USD } from "./otovoice/billing/config.js";
 import Subscription from "../models/Subscription.js";
 import OtoVoiceWallet from "../models/otovoice/OtoVoiceWallet.js";
 import { getLatestSubscription } from "./subscriptionService.js";
+import { getWalletSummary } from "./dialerWalletService.js";
 
 export const PRODUCT_LOCK_MESSAGE =
   "OTO DIAL and OTO Voice are billed separately. Subscribe or top up to activate this product.";
@@ -64,9 +65,10 @@ export async function loadOtoVoiceAccess(userId) {
 }
 
 export async function loadProductAccess(userId) {
-  const [{ subscription, paid }, { wallet, live }] = await Promise.all([
+  const [{ subscription, paid }, { wallet, live }, dialerWallet] = await Promise.all([
     loadDialerAccess(userId),
     loadOtoVoiceAccess(userId),
+    getWalletSummary(userId).catch(() => ({ balanceUsd: 0 })),
   ]);
   return {
     otodial: {
@@ -75,12 +77,14 @@ export async function loadProductAccess(userId) {
       status: subscription?.status || null,
       trialEndsAt: subscription?.trialEndsAt || null,
       autoRenew: subscription?.autoRenew !== false,
+      walletUsd: Number(dialerWallet?.balanceUsd || 0),
     },
     otovoice: {
       active: live,
       plan: wallet?.plan || "none",
       status: wallet?.subscriptionStatus || "none",
       balanceUsd: Number(wallet?.balanceUsd || 0),
+      walletUsd: Number(wallet?.balanceUsd || 0),
       trialEndsAt: wallet?.trialEndsAt || null,
       autoRenew: wallet?.autoRenew !== false,
       suspended: Boolean(wallet?.adminSuspended || wallet?.blocked),

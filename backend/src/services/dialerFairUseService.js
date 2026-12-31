@@ -183,6 +183,7 @@ function cycleResetSet(planKey, extraUserSeats, { cycleKey, cycleStartedAt, invo
     "fairUse.monthlySecondsUsed": 0,
     "fairUse.monthlyOverageMinutes": 0,
     "fairUse.includedSmsSegmentsRemaining": limits.includedSmsSegments,
+    "fairUse.dailyOutboundCalls": 0,
     "fairUse.cycleKey": cycleKey,
     "fairUse.cycleStartedAt": cycleStartedAt,
     "fairUse.usageWindowStart": cycleStartedAt,
@@ -215,6 +216,12 @@ export async function ensureFairUseState(sub, now = new Date()) {
         { _id: current._id, "fairUse.cycleKey": current.fairUse?.cycleKey ?? null },
         { $set: cycleResetSet(planKey, current.extraUserSeats, { cycleKey: w.key, cycleStartedAt: w.start }) }
       );
+      try {
+        const { resetDialerCycleAllowances } = await import("./dialerCycleResetService.js");
+        await resetDialerCycleAllowances(current._id, { resetUsage: true });
+      } catch (capErr) {
+        console.warn("[FAIR USE] manual cycle credit reset failed", capErr?.message || capErr);
+      }
       current = await Subscription.collection.findOne({ _id: current._id });
     }
   }
@@ -854,6 +861,14 @@ export async function resetFairUseCycleForPaidInvoice(subscriptionOrId, { invoic
     }
   );
   invalidateFairUseCache(sub.userId);
+  if (res.modifiedCount) {
+    try {
+      const { resetDialerCycleAllowances } = await import("./dialerCycleResetService.js");
+      await resetDialerCycleAllowances(subId, { resetUsage: true });
+    } catch (capErr) {
+      console.warn("[FAIR USE] credit cap reset failed", capErr?.message || capErr);
+    }
+  }
   if (res.modifiedCount) {
     console.log("[FAIR USE] cycle reset", { subscriptionId: String(subId), invoiceId, source });
     import("./dialerSmsCapabilityService.js")

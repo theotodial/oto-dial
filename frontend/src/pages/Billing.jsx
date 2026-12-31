@@ -435,7 +435,7 @@ export default function Billing() {
           </div>
         </Section>
 
-        <Section id="wallet" kicker="Prepaid wallet" title={wallet ? `Balance ${usd(wallet.balanceUsd)}` : 'Prepaid wallet'}>
+        <Section id="wallet" kicker="OTO DIAL Wallet" title={wallet ? `OTO DIAL Wallet: ${usd(wallet.balanceUsd)}` : 'OTO DIAL Wallet'}>
           <p className="-mt-2 mb-4 text-sm text-gray-600 dark:text-gray-400">
             Your wallet pays for Super SMS beyond the 250 included segments ($0.02/segment, inbound and outbound), extra numbers ($3.99/mo) and minutes beyond fair use. Basic does not include SMS. The wallet is never charged automatically from your card.
           </p>
