@@ -18,7 +18,9 @@ import '../components/dialer-landing/dialer-landing.css';
 
 const A = '/assets/otovoice/';
 
-export const HOME_FAQ = [
+import { HOME_FAQ_EXTRA, appendExtras } from './faqContent';
+
+const HOME_FAQ_BASE = [
   { q: 'What is OTO Voice?', a: 'OTO Voice is a 24/7 AI voice receptionist and outbound calling platform. It answers inbound calls, qualifies leads, books appointments, runs outbound campaigns and sends call results to your CRM through signed webhooks.' },
   { q: 'How much does OTO Voice cost?', a: 'Pay as you go is $0.09/min for Standard voices and $0.12/min for Cartesia voices, from a prepaid wallet. The first top-up is $15. Monthly plans are Starter $25 (200 Standard voice minutes, 1 US number), Pro $99.99 (900 minutes, Cartesia voices included) and Elite $299 (3,000 minutes, Cartesia voices included).' },
   { q: 'Can I try an agent before going live?', a: 'Yes. After you create an account, the Test Lab lets you talk to your agent by voice or text chat in your browser and shows a per-turn latency breakdown.' },
@@ -28,6 +30,7 @@ export const HOME_FAQ = [
   { q: 'How is OTO Voice different from OTO DIAL?', a: 'OTO Voice is the AI agent that answers and makes calls for you. OTO DIAL is a US business phone for human teams, with unlimited US/Canada calling, free call recordings and free post-call transcripts. They are billed separately.' },
   { q: 'Do I need a US company to sign up?', a: 'No. You can create an OTODIAL account from anywhere with an internet connection, no VPN needed.' },
 ];
+export const HOME_FAQ = appendExtras(HOME_FAQ_BASE, HOME_FAQ_EXTRA);
 
 const BENTO = [
   { icon: PhoneCall, title: 'Answers every call, 24/7', text: 'An AI receptionist picks up inbound calls, greets callers in your business name and handles common questions from your knowledge base.' },

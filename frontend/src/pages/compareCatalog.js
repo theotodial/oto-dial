@@ -3,6 +3,7 @@ import { NEW_COMPARISONS } from './compareMore1';
 import { NEW_COMPARISONS_2 } from './compareMore2';
 import { NEW_COMPARISONS_3 } from './compareMore3';
 import { VOICE_COMPARISONS } from './compareVoice';
+import { withFaqExtras } from './faqContent';
 
 const OTO_LIMITS = [
   'No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).',
@@ -74,7 +75,7 @@ const EXISTING_EXTRAS = {
 function enrich(d) {
   const slug = d.slug || d.path.replace('/compare/', '');
   const path = d.path || `/compare/${slug}`;
-  return { ...d, slug, path, crumb: d.crumb || 'vs ' + d.name };
+  return { ...d, slug, path, crumb: d.crumb || 'vs ' + d.name, faq: withFaqExtras(path, d.faq) };
 }
 
 export const COMPARISONS = [

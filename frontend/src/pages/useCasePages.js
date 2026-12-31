@@ -1,6 +1,8 @@
 // OTO Voice use-case pages. Claims are limited to features that exist in OTO Voice.
 
-export const USE_CASES = [
+import { withFaqExtras } from './faqContent';
+
+const USE_CASES_BASE = [
   {
     path: '/ai-receptionist-for-clinics',
     navLabel: 'Clinics & dental',
@@ -107,6 +109,8 @@ export const USE_CASES = [
     ],
   },
 ];
+
+export const USE_CASES = USE_CASES_BASE.map((p) => ({ ...p, faq: withFaqExtras(p.path, p.faq) }));
 
 export function getUseCase(pathname) {
   const p = (pathname || '').replace(/\/+$/, '');

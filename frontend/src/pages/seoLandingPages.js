@@ -4,7 +4,9 @@
  * Never mention internal usage caps.
  */
 
-export const SEO_LANDING_PAGES = [
+import { withFaqExtras } from './faqContent';
+
+const SEO_LANDING_PAGES_BASE = [
   {
     path: '/us-number-pakistan',
     navLabel: 'US number in Pakistan',
@@ -189,5 +191,7 @@ export const SEO_LANDING_PAGES = [
     ],
   },
 ];
+
+export const SEO_LANDING_PAGES = SEO_LANDING_PAGES_BASE.map((p) => ({ ...p, faq: withFaqExtras(p.path, p.faq) }));
 
 export const getSeoLandingPage = (path) => SEO_LANDING_PAGES.find((p) => p.path === path) || null;
