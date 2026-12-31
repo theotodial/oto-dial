@@ -148,6 +148,13 @@ function BlogPost() {
       updateMetaTag('og:title', metaTitle);
       updateMetaTag('og:description', blog.metaDescription || blog.excerpt || '');
       updateMetaTag('og:url', `https://otodial.com/blog/${blog.slug}`);
+      let canonicalEl = document.querySelector('link[rel="canonical"]');
+      if (!canonicalEl) {
+        canonicalEl = document.createElement('link');
+        canonicalEl.setAttribute('rel', 'canonical');
+        document.head.appendChild(canonicalEl);
+      }
+      canonicalEl.setAttribute('href', `https://otodial.com/blog/${blog.slug}`);
     }
   }, [blog]);
 

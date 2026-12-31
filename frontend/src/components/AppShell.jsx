@@ -80,6 +80,7 @@ import {
   CompareOpenPhone,
   CompareRingCentral,
   CompareHub,
+  SeoLandingPage,
   CompareSlug,
 } from '../routes/lazyPages';
 
@@ -363,6 +364,15 @@ export default function AppShell() {
         />
         <Route path="/dashboard" element={<ProtectedRoute><DashboardLayout><Dashboard /></DashboardLayout></ProtectedRoute>} />
         <Route path="/analytics" element={<ProtectedRoute><DashboardLayout><Analytics /></DashboardLayout></ProtectedRoute>} />
+        <Route path="/us-number-pakistan" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/us-number-india" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/us-number-philippines" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/us-number-turkey" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/us-number-without-vpn" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/call-usa-online" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/virtual-us-number" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/us-number-for-recruiters" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/cold-calling-dialer" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
         {/* Logged-in users keep the old /dialer -> /recents redirect; logged-out visitors see the OTO DIAL landing. */}
         <Route path="/dialer" element={<DialerRoute />} />
         <Route

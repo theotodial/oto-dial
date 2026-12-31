@@ -1,4 +1,7 @@
 import express from "express";
+import { readFileSync, existsSync } from "fs";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
 import crypto from "crypto";
 
 import SiteBuilder from "../models/SiteBuilder.js";
@@ -8,6 +11,21 @@ import Blog from "../models/Blog.js";
 const router = express.Router();
 
 const SITE_KEY = "default";
+
+/** URLs prerendered by frontend/scripts/prerender-public.mjs (dist/sitemap-dialer.xml), so new pages are listed automatically. */
+function prerenderedSitemapUrls() {
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const file = join(here, "..", "..", "..", "frontend", "dist", "sitemap-dialer.xml");
+    if (!existsSync(file)) return [];
+    const xml = readFileSync(file, "utf8");
+    return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+
 
 function resolveFrontendBaseUrl() {
   const configured = String(process.env.FRONTEND_URL || process.env.APP_URL || "").trim();
@@ -120,7 +138,9 @@ router.get("/robots.txt", async (_req, res) => {
       .filter(Boolean)
       .join("\n");
 
-    const body = raw || fallback;
+    let body = raw || fallback;
+    const dialerSitemap = frontendBaseUrl ? `${frontendBaseUrl}/sitemap-dialer.xml` : "";
+    if (dialerSitemap && !body.includes(dialerSitemap)) body = `${body}\nSitemap: ${dialerSitemap}`;
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
     return res.status(200).send(body);
@@ -153,22 +173,30 @@ router.get("/sitemap.xml", async (_req, res) => {
       },
       { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.8" },
       // OTO DIAL marketing pages (prerendered by frontend/scripts/prerender-public.mjs)
-      { loc: `${baseUrl}/dialer`, changefreq: "weekly", priority: "0.9" },
-      { loc: `${baseUrl}/compare`, changefreq: "monthly", priority: "0.8" },
-      { loc: `${baseUrl}/compare/openphone`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/ringcentral`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/google-voice`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/numero`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/dialpad`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/grasshopper`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/nextiva`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/aircall`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/vonage`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/8x8`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/zoom-phone`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/justcall`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/ooma`, changefreq: "monthly", priority: "0.7" }
+      { loc: `${baseUrl}/dialer/`, changefreq: "weekly", priority: "0.9" },
+      { loc: `${baseUrl}/compare/`, changefreq: "monthly", priority: "0.8" },
+      { loc: `${baseUrl}/compare/openphone/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/ringcentral/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/google-voice/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/numero/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/dialpad/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/grasshopper/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/nextiva/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/aircall/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/vonage/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/8x8/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/zoom-phone/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/justcall/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/compare/ooma/`, changefreq: "monthly", priority: "0.7" }
     ];
+    const seen = new Set(urls.map((u) => u.loc.replace(/\/+$/, "")));
+    for (let loc of prerenderedSitemapUrls()) {
+      const key = loc.replace(/\/+$/, "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      loc = key + "/";
+      urls.push({ loc, changefreq: "weekly", priority: "0.7" });
+    }
     for (const post of posts || []) {
       if (!post?.slug) continue;
       urls.push({

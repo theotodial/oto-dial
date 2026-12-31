@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils';
 import { trackCtaClick } from '../../utils/analytics';
 import logo from '../../assets/otodial-logo.png';
 import { COMPARISONS } from '../../pages/compareCatalog';
+import { SEO_LANDING_PAGES } from '../../pages/seoLandingPages';
 
 const NAV = [
   { href: '/dialer#features', label: 'Features' },
@@ -103,6 +104,12 @@ export function DialerFooter() {
       ],
     },
     {
+      title: 'Solutions',
+      links: [
+        ...SEO_LANDING_PAGES.map((p) => ({ to: p.path, label: p.navLabel })),
+      ],
+    },
+    {
       title: 'Comparisons',
       links: [
         { to: '/compare', label: 'All comparisons' },
@@ -129,7 +136,7 @@ export function DialerFooter() {
   ];
   return (
     <footer className="w-full border-t border-slate-200 bg-[#F8FAFC] dark:border-white/10 dark:bg-[#0b0b0e]">
-      <div className="mx-auto grid w-full max-w-7xl min-w-0 gap-10 px-4 py-14 sm:px-6 md:grid-cols-5">
+      <div className="mx-auto grid w-full max-w-7xl min-w-0 gap-10 px-4 py-14 sm:px-6 md:grid-cols-3 lg:grid-cols-6">
         <div className="min-w-0 md:col-span-1">
           <div className="flex items-center gap-2.5">
             <img src={logo} alt="" className="h-8 w-8 rounded-lg object-contain" />

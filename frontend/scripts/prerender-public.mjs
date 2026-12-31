@@ -207,7 +207,72 @@ export const PRERENDER_ROUTES = [
     title: "Toky Alternative \u2014 OTO DIAL vs Toky",
     description: "A Toky alternative: compare OTO DIAL and Toky on pricing, users, US numbers, recordings and transcripts. OTO DIAL includes unlimited US/Canada calling, free call recordings and free post-call transcripts.",
   },
-];
+
+  {
+    path: "/us-number-pakistan",
+    title: "US Virtual Phone Number in Pakistan — Call the US, No VPN | OTO DIAL",
+    description: "Get a US virtual phone number from Pakistan and call US & Canada with unlimited calling. Works in the browser and on Android, no VPN needed. Free recordings and transcripts. From $19.99/mo.",
+    h1: "A US virtual phone number you can use from Pakistan",
+    intro: "OTO DIAL gives freelancers, agencies, recruiters and sales teams in Pakistan a real US phone number for business calls. Sign up from Pakistan, open the dialer in your browser or the Android app, and call US and Canadian numbers with your US caller ID. No VPN is needed.",
+  },
+  {
+    path: "/us-number-india",
+    title: "US Virtual Phone Number in India — Call USA Online, No VPN | OTO DIAL",
+    description: "Get a US virtual phone number from India and call USA & Canada online with unlimited calling. Browser and Android, no VPN needed, free call recordings and transcripts. From $19.99/mo.",
+    h1: "Call the USA online from India with your own US number",
+    intro: "OTO DIAL is a US business phone system for Indian freelancers, BPOs, recruiters and sales teams. Get a US number, call US and Canadian numbers from your browser or Android phone, and show a local US caller ID. No VPN is needed.",
+  },
+  {
+    path: "/us-number-philippines",
+    title: "US Virtual Phone Number in the Philippines — No VPN | OTO DIAL",
+    description: "Get a US virtual phone number from the Philippines for VA work, recruiting and sales. Call US & Canada with unlimited calling, in the browser or on Android, no VPN. From $19.99/mo.",
+    h1: "A US virtual phone number for teams in the Philippines",
+    intro: "Virtual assistants, recruiters, support and sales teams in the Philippines can get a US number with OTO DIAL and call US and Canadian numbers from the browser or Android. No VPN is needed.",
+  },
+  {
+    path: "/us-number-turkey",
+    title: "US Virtual Phone Number in Türkiye — Call the US, No VPN | OTO DIAL",
+    description: "Get a US virtual phone number from Türkiye and call US & Canada with unlimited calling. Browser and Android business phone, no VPN needed, free recordings and transcripts. From $19.99/mo.",
+    h1: "A US virtual phone number you can use from Türkiye",
+    intro: "Recruiters, agencies and exporters in Türkiye who work with US companies can get a US number with OTO DIAL and call US and Canadian numbers from the browser or Android. No VPN is needed.",
+  },
+  {
+    path: "/us-number-without-vpn",
+    title: "US Phone Number Without a VPN — Sign Up From Anywhere | OTO DIAL",
+    description: "Get a US business phone number without a VPN. OTO DIAL lets you sign up from anywhere and call US & Canada with unlimited calling, in the browser or on Android. From $19.99/mo.",
+    h1: "Get a US phone number without a VPN",
+    intro: "Many US phone apps are limited by country. OTO DIAL is built for global signup: create an account from anywhere, get a US number, and call US and Canadian numbers from your browser or Android phone. No VPN is needed.",
+  },
+  {
+    path: "/call-usa-online",
+    title: "Call USA Online From Anywhere — Online Dialer With a US Number | OTO DIAL",
+    description: "Call USA online from your browser or Android phone with your own US number. Unlimited US/Canada calling, free call recordings and post-call transcripts, no VPN. From $19.99/mo.",
+    h1: "Call USA online with your own US number",
+    intro: "OTO DIAL is an online dialer for calling US and Canadian numbers from anywhere. Open it in your browser or the Android app, dial from the keypad, and your US number shows as the caller ID.",
+  },
+  {
+    path: "/virtual-us-number",
+    title: "Virtual US Number for Business — US Business Phone System | OTO DIAL",
+    description: "Get a virtual US number for your business with unlimited US/Canada calling, free call recordings and free post-call transcripts. Browser and Android, global signup, no VPN. From $19.99/mo.",
+    h1: "A virtual US number for your business",
+    intro: "OTO DIAL gives your business a US phone number that works in the browser and on Android. Call and receive calls, keep free recordings and transcripts, and add teammates or extra numbers as you grow.",
+  },
+  {
+    path: "/us-number-for-recruiters",
+    title: "US Phone Number for Recruiters — Call US Candidates | OTO DIAL",
+    description: "A US phone number for recruiters and staffing agencies calling US candidates. Unlimited US/Canada calling, free recordings and post-call transcripts, browser and Android, no VPN. From $19.99/mo.",
+    h1: "A US phone number for recruiters calling US candidates",
+    intro: "Recruiters and staffing agencies, including overseas teams hiring for US roles, can call US candidates from a US number with OTO DIAL. Review free post-call transcripts after each conversation and keep notes with every contact.",
+  },
+  {
+    path: "/cold-calling-dialer",
+    title: "Cold Calling Dialer With a US Number — Unlimited US Calling | OTO DIAL",
+    description: "A cold calling dialer for small sales teams: US number, unlimited US/Canada calling, free call recordings and post-call transcripts, browser and Android. Basic $19.99/mo, Super $29.99/mo.",
+    h1: "A cold calling dialer with your own US number",
+    intro: "OTO DIAL is a browser and Android dialer for cold callers and small sales teams. Call US and Canadian numbers with unlimited calling, record calls for free, and read post-call transcripts to improve your pitch.",
+  },
+  { path: '/free-us-virtual-number', title: 'Free US Virtual Number | Included with Every Calling Plan', description: 'Claim your free US virtual phone number. No setup friction, no documentation, and no VPN required. Try the ultimate browser dialer for freelancers now.' },
+  { path: '/blog', title: 'Blog - OTO DIAL | Virtual Phone Numbers & Cloud Calling', description: 'Read our blog about virtual phone numbers, cloud calling, international SMS, and remote work tips. Learn how to use OTO DIAL for your business.' },];
 
 if (process.env.OTODIAL_SKIP_PRERENDER === '1') {
   console.log('[prerender] skipped (OTODIAL_SKIP_PRERENDER=1)');
@@ -224,6 +289,11 @@ function serveDist() {
   return new Promise((res) => {
     const server = http.createServer((req, resp) => {
       const url = decodeURIComponent((req.url || '/').split('?')[0]);
+      if (url.startsWith('/api/')) {
+        return fetch('https://otodial.com' + (req.url || url))
+          .then(async (r) => { resp.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' }); resp.end(Buffer.from(await r.arrayBuffer())); })
+          .catch(() => { resp.writeHead(502); resp.end('{}'); });
+      }
       let file = join(dist, url);
       if (existsSync(file) && !file.endsWith('/')) {
         try {
@@ -274,7 +344,13 @@ const FALLBACK_BODY = {
       <p>OTO DIAL Super: $29.99/mo for 2 users and 2 concurrent lines. RingEX Core: $30 per user/mo billed monthly.</p>`,
 };
 
+function landingFallback(route) {
+  if (!route.h1) return '';
+  return '<h1>' + esc(route.h1) + '</h1><p>' + esc(route.intro || route.description) + '</p><p>Basic $19.99/mo · Super $29.99/mo · Extra US numbers $3.99/mo. <a href="/signup">Create account</a></p>';
+}
+
 function fallbackHtml(route) {
+  if (route.h1 && !FALLBACK_BODY[route.path]) FALLBACK_BODY[route.path] = landingFallback(route);
   let html = readFileSync(join(dist, 'index.html'), 'utf8');
   const canonical = SITE + route.path;
   html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(route.title)}</title>`);
@@ -303,8 +379,26 @@ function writeRoute(route, html) {
 
 function writeSitemap() {
   const today = new Date().toISOString().slice(0, 10);
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PRERENDER_ROUTES.map((r) => `<url><loc>${SITE}${r.path}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PRERENDER_ROUTES.map((r) => `<url><loc>${SITE}${r.path}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`;
   writeFileSync(join(dist, 'sitemap-dialer.xml'), xml);
+}
+
+// Published blog posts: prerender each one so crawlers get its content and a self canonical.
+try {
+  const r = await fetch('https://otodial.com/api/blog?limit=200');
+  const j = await r.json();
+  for (const b of j.blogs || []) {
+    if (!b?.slug) continue;
+    PRERENDER_ROUTES.push({
+      path: '/blog/' + b.slug,
+      title: (b.metaTitle || b.title || 'Blog') + ' | OTO DIAL Blog',
+      description: b.metaDescription || b.excerpt || '',
+      h1: b.title || '',
+      intro: b.excerpt || '',
+    });
+  }
+} catch (e) {
+  console.warn('[prerender] could not list blog posts:', e?.message || e);
 }
 
 const pw = await loadPlaywright();
@@ -332,10 +426,24 @@ if (pw && chrome) {
       let html = await page.content();
       html = '<!DOCTYPE html>\n' + html.replace(/^<!DOCTYPE html>\n?/i, '');
       // Drop the static homepage tags that react-helmet-async replaced (canonical, description, OG/Twitter).
-      html = html.replace(/<(link|meta)(?![^>]*data-rh=)[^>]*(?:rel="canonical"|name="description"|name="keywords"|property="og:(?:url|title|description)"|name="twitter:(?:title|description)")[^>]*>\s*/g, '');
+      html = html.replace(/<(link|meta)(?![^>]*data-rh=)[^>]*(?:rel="canonical"|name="description"|name="keywords"|property="og:(?:url|title|description)"|(?:name|property)="twitter:(?:url|title|description)")[^>]*>\s*/g, '');
       // Logged-in users opening /dialer go straight to the app (same as the old client redirect), before paint.
       if (route.path === '/dialer') {
         html = html.replace('<head>', `<head>\n    <script>(function(){try{if(localStorage.getItem('token')){location.replace('/recents');}}catch(e){}})();</script>`);
+      }
+      if (!/<link rel="canonical"/.test(html)) {
+        html = html.replace('</head>', '    <link rel="canonical" href="' + SITE + route.path + '">\n  </head>');
+      } else if (/^\/(blog|free-us-virtual-number)/.test(route.path)) {
+        html = html.replace(/<link rel="canonical" href="[^"]*"/, '<link rel="canonical" href="' + SITE + route.path + '"');
+      }
+      if (/^\/(blog|free-us-virtual-number)/.test(route.path)) {
+        html = html.replace(/<meta property="og:url" content="[^"]*"/, '<meta property="og:url" content="' + SITE + route.path + '"');
+      }
+      if (!/<meta name="description"/.test(html) && route.description) {
+        html = html.replace('</head>', '    <meta name="description" content="' + esc(route.description) + '">\n  </head>');
+      }
+      if (!/property="og:title"/.test(html)) {
+        html = html.replace('</head>', '    <meta property="og:title" content="' + esc(route.title) + '">\n    <meta property="og:description" content="' + esc(route.description || '') + '">\n    <meta property="og:url" content="' + SITE + route.path + '">\n  </head>');
       }
       html = html.replace('<head>', '<head>\n    <!-- prerendered by scripts/prerender-public.mjs -->');
       writeRoute(route, html);

@@ -5,7 +5,17 @@ import { Helmet } from 'react-helmet-async';
  * Works with react-helmet-async on the client and is snapshotted into static HTML
  * by scripts/prerender-public.mjs at build time.
  */
-export function RouteSeo({ title, description, canonical, keywords = [], jsonLd = [], image = 'https://otodial.com/assets/dialer/web-recents-light.webp' }) {
+/**
+ * nginx serves prerendered directory routes at the trailing-slash URL (/dialer -> 301 /dialer/).
+ * Point canonical/og:url at the final 200 URL so sitemap, canonical and served URL agree.
+ */
+export function finalUrl(url) {
+  if (!url || url === SITE + '/' || url === SITE) return url;
+  return url.endsWith('/') ? url : url + '/';
+}
+
+export function RouteSeo({ title, description, canonical: canonicalProp, keywords = [], jsonLd = [], image = 'https://otodial.com/assets/dialer/web-recents-light.webp' }) {
+  const canonical = finalUrl(canonicalProp);
   return (
     <Helmet>
       <title>{title}</title>
@@ -42,7 +52,7 @@ export function softwareApplicationLd() {
     name: 'OTO DIAL',
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web browser, Android',
-    url: SITE + '/dialer',
+    url: SITE + '/dialer/',
     description:
       'OTO DIAL is a browser-based US business phone system with US numbers, unlimited US/Canada calling, free call recordings and free post-call transcripts.',
     offers: [
@@ -68,7 +78,7 @@ export function breadcrumbLd(items) {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
-    itemListElement: items.map((it, i) => ({ '@type': 'ListItem', position: i + 1, name: it.name, item: SITE + it.path })),
+    itemListElement: items.map((it, i) => ({ '@type': 'ListItem', position: i + 1, name: it.name, item: finalUrl(SITE + it.path) })),
   };
 }
 
