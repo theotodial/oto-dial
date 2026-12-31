@@ -10,6 +10,7 @@ export { default as Signup } from '../pages/Signup.jsx';
 /** Secondary authenticated — lazy OK */
 export const Campaign = lazy(() => import('../pages/Campaign.jsx'));
 export const Contacts = lazy(() => import('../pages/Contacts.jsx'));
+export const Leads = lazy(() => import('../pages/Leads.jsx'));
 export const Billing = lazy(() => import('../pages/Billing.jsx'));
 export const Team = lazy(() => import('../pages/Team.jsx'));
 export const TeamAcceptInvite = lazy(() => import('../pages/TeamAcceptInvite.jsx'));

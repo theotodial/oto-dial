@@ -8,6 +8,7 @@ import { MobileSidebarContext } from '../context/MobileSidebarContext';
 import { useAuth } from '../context/AuthContext';
 import { shouldShowIdentityBanner } from '../utils/identityBanner';
 import RecordingAutoDownloader from './RecordingAutoDownloader';
+import CallbackReminder from './leads/CallbackReminder';
 
 const MenuIcon = () => (
   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -50,7 +51,8 @@ function DashboardLayout({ children }) {
     '/recents',
     '/voice',
     '/campaign',
-    '/support'
+    '/support',
+    '/leads'
   ];
 
   // Pages that have their own back button, so hide the mobile button completely
@@ -149,6 +151,7 @@ function DashboardLayout({ children }) {
         </div>
         {showDock && <MobileDock active={dockActive} onSelect={handleDockSelect} />}
         <RecordingAutoDownloader />
+        {Boolean(token) && voiceEnabled && <CallbackReminder />}
       </div>
     </MobileSidebarContext.Provider>
   );

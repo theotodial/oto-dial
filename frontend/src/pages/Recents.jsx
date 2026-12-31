@@ -26,6 +26,7 @@ import { BOOTSTRAP_PENDING_USER_ID } from '../context/AppStateContext';
 import TranscriptModal from '../components/TranscriptModal';
 import CallHistoryMediaModal from '../components/CallHistoryMediaModal';
 import { FileText as FileTextIcon, Volume2 as Volume2Icon } from 'lucide-react';
+import ScheduleCallbackModal from '../components/leads/ScheduleCallbackModal';
 
 /** Missed = inbound that never connected. Failed = outbound that never connected. */
 const MISSED_STATUSES = new Set(['no-answer', 'no_answer', 'missed', 'canceled', 'cancelled', 'busy', 'failed', 'rejected']);
@@ -399,6 +400,7 @@ function Recents() {
   // Contacts (synced with backend, visible on mobile + desktop)
   const [contacts, setContacts] = useState([]);
   const [showSaveContactModal, setShowSaveContactModal] = useState(false);
+  const [callbackTarget, setCallbackTarget] = useState(null); // { phoneNumber, name, callId } -> schedule callback
   const [saveContactNumber, setSaveContactNumber] = useState('');
   const [saveContactName, setSaveContactName] = useState('');
   const [savingContact, setSavingContact] = useState(false);
@@ -2002,6 +2004,15 @@ function Recents() {
                           >
                             <PlusIcon className="w-4 h-4" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setCallbackTarget({ phoneNumber, name: getContactName(phoneNumber) || '', callId: String(item.data?._id || item.data?.id || item.id || '').replace(/^call-/, '') }); }}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20"
+                            title="Schedule callback"
+                            aria-label="Schedule callback"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                          </button>
                           <button type="button" title={item.hasRecording ? 'Play / download recording' : 'Recording'} aria-label="Call recording" onClick={(e) => { e.stopPropagation(); setMediaTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasRecording ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300 hover:bg-indigo-100' : 'text-gray-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-700'}`}><Volume2Icon className="w-3.5 h-3.5" />{item.hasRecording ? <span>Rec</span> : null}</button>
                           <button type="button" title={item.hasTranscript ? 'View transcript' : 'Transcript'} aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasTranscript ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300 hover:bg-blue-100' : 'text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700'}`}><FileTextIcon className="w-3.5 h-3.5" />{item.hasTranscript ? <span>Text</span> : null}</button>
                           <button
@@ -2695,6 +2706,15 @@ function Recents() {
                               Save
                             </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setCallbackTarget({ phoneNumber, name: contactName || '', callId: String(item.data?._id || item.data?.id || item.id || '').replace(/^call-/, '') }); }}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-200"
+                            title="Schedule callback"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                            Callback
+                          </button>
                           <button type="button" title={item.hasRecording ? 'Play / download recording' : 'Recording'} aria-label="Call recording" onClick={(e) => { e.stopPropagation(); setMediaTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasRecording ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300 hover:bg-indigo-100' : 'text-gray-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-slate-700'}`}><Volume2Icon className="w-3.5 h-3.5" />{item.hasRecording ? <span>Rec</span> : null}</button>
                           <button type="button" title={item.hasTranscript ? 'View transcript' : 'Transcript'} aria-label="View transcript" onClick={(e) => { e.stopPropagation(); setTranscriptTarget(item); }} className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${item.hasTranscript ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300 hover:bg-blue-100' : 'text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-slate-700'}`}><FileTextIcon className="w-3.5 h-3.5" />{item.hasTranscript ? <span>Text</span> : null}</button>
                           <button
@@ -2825,6 +2845,15 @@ function Recents() {
           </div>
         </div>
       )}
+
+      <ScheduleCallbackModal
+        open={Boolean(callbackTarget)}
+        onClose={() => setCallbackTarget(null)}
+        phoneNumber={callbackTarget?.phoneNumber || ''}
+        name={callbackTarget?.name || ''}
+        callId={callbackTarget?.callId && /^[a-f0-9]{24}$/i.test(String(callbackTarget.callId)) ? callbackTarget.callId : null}
+        onSaved={() => setDialNotice('Callback scheduled. See it under Leads › Callbacks.')}
+      />
 
       {/* Save to contacts modal */}
       {showSaveContactModal && (

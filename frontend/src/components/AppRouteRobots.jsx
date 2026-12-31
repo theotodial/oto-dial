@@ -7,7 +7,7 @@ import { useLocation } from 'react-router-dom';
  * Only the robots meta is touched; routing and page behaviour are unchanged.
  */
 const APP_PREFIXES = [
-  '/recents', '/voice', '/campaign', '/dashboard', '/analytics', '/chat', '/contacts', '/billing', '/pricing',
+  '/recents', '/voice', '/campaign', '/dashboard', '/analytics', '/chat', '/contacts', '/leads', '/billing', '/pricing',
   '/team', '/buy-number', '/subscription-details', '/select-subscription', '/sms-campaign', '/sms', '/profile',
   '/identity-verification', '/support', '/recordings', '/transcripts', '/otovoice', '/adminbobby',
   '/forgot-password', '/reset-password', '/oauth', '/oauth-success',

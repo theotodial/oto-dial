@@ -26,6 +26,7 @@ import {
   Campaign,
   Dashboard,
   Contacts,
+  Leads,
   Billing,
   Team,
   TeamAcceptInvite,
@@ -415,6 +416,7 @@ export default function AppShell() {
         ))}
         <Route path="/chat" element={<Navigate to="/recents" replace />} />
         <Route path="/contacts" element={<ProtectedRoute><DashboardLayout><Contacts /></DashboardLayout></ProtectedRoute>} />
+        <Route path="/leads" element={<ProtectedRoute><DashboardLayout><FeatureProtectedRoute feature="voice"><Leads /></FeatureProtectedRoute></DashboardLayout></ProtectedRoute>} />
         <Route path="/billing" element={<DashboardLayout><Billing /></DashboardLayout>} />
         <Route path="/team" element={<ProtectedRoute><DashboardLayout><Team /></DashboardLayout></ProtectedRoute>} />
         <Route
