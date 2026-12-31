@@ -6,7 +6,7 @@ import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerC
 import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd } from '../components/dialer-landing/Seo';
 import { Faq, Heading, Section, reveal, VIEWPORT } from './DialerLanding';
 import { trackCtaClick, trackPageView } from '../utils/analytics';
-import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory } from './compareCatalog';
+import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory, comparisonLabel } from './compareCatalog';
 
 const HUB_FAQ = [
   { q: 'Which OTO DIAL alternative pages are available?', a: 'OTO DIAL has a comparison page for each provider listed on this page, including OpenPhone (Quo), RingCentral, Google Voice and the other providers in the comparison list.' },
@@ -44,7 +44,7 @@ export default function CompareHub() {
           {
             '@context': 'https://schema.org',
             '@type': 'ItemList',
-            itemListElement: COMPARISONS.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: 'OTO DIAL vs ' + c.name, url: 'https://otodial.com' + c.path })),
+            itemListElement: COMPARISONS.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: comparisonLabel(c), url: 'https://otodial.com' + c.path })),
           },
         ]}
       />
@@ -90,7 +90,7 @@ export default function CompareHub() {
             {filtered.map((c, i) => (
               <motion.div key={c.path} custom={i % 3} variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0">
                 <Link to={c.path} onClick={() => trackCtaClick('compare_hub_' + c.slug, '/compare')} className="group flex h-full min-w-0 flex-col rounded-3xl border border-slate-200 bg-white p-6 transition-all hover:-translate-y-1 hover:border-teal-500/50 hover:shadow-xl dark:border-white/10 dark:bg-[#111114]">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">OTO DIAL vs</span>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{c.product === 'voice' ? (c.roundup ? 'Roundup' : 'OTO Voice vs') : 'OTO DIAL vs'}</span>
                   <span className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{c.name}</span>
                   <span className="mt-3 flex-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{c.card}</span>
                   <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 dark:text-teal-300">{c.name} alternative <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden /></span>

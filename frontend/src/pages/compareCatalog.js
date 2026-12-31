@@ -2,6 +2,7 @@ import { OPENPHONE, RINGCENTRAL } from './compareData';
 import { NEW_COMPARISONS } from './compareMore1';
 import { NEW_COMPARISONS_2 } from './compareMore2';
 import { NEW_COMPARISONS_3 } from './compareMore3';
+import { VOICE_COMPARISONS } from './compareVoice';
 
 const OTO_LIMITS = [
   'No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).',
@@ -82,6 +83,7 @@ export const COMPARISONS = [
   ...NEW_COMPARISONS.map(enrich),
   ...NEW_COMPARISONS_2.map(enrich),
   ...NEW_COMPARISONS_3.map(enrich),
+  ...VOICE_COMPARISONS.map(enrich),
 ];
 
 export const COMPARE_CATEGORIES = [
@@ -89,6 +91,7 @@ export const COMPARE_CATEGORIES = [
   { id: 'contact', label: 'Contact center / sales dialer' },
   { id: 'second', label: 'Second-number apps' },
   { id: 'enterprise', label: 'Enterprise UCaaS' },
+  { id: 'voice', label: 'AI voice agents & receptionists' },
 ];
 
 const CATEGORY_BY_SLUG = {
@@ -116,4 +119,9 @@ export const COMPARE_PATHS = ['/compare', ...COMPARISONS.map((c) => c.path)];
 
 export function getComparison(slug) {
   return COMPARISONS.find((c) => c.slug === slug) || null;
+}
+
+export function comparisonLabel(c) {
+  if (c && c.product === 'voice') return c.roundup ? c.name : 'OTO Voice vs ' + c.name;
+  return 'OTO DIAL vs ' + (c ? c.name : '');
 }

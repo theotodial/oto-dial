@@ -8,6 +8,7 @@ import { listAgents, runTextTest, callMyPhoneToTest, getEngineStatus } from "../
 import { createEngineCall, preloadWebRTC } from "../engineClient";
 import { createBrowserCapture, blobToBase64 } from "../browserCapture";
 import { createVoicePlayer, bargeInProfile, defaultBargeLevel } from "../voicePlayer";
+import { trackDemoStarted, reportFirstTestCall } from "../../lib/analytics";
 import { PageHero, Card, EmptyState, Field, Tabs, errMsg } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
 
@@ -148,6 +149,13 @@ export default function TestLabPage() {
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceError, setVoiceError] = useState(null);
   const [sessionActive, setSessionActive] = useState(false);
+  useEffect(() => {
+    if (!sessionActive) return;
+    try {
+      trackDemoStarted('test_lab');
+      reportFirstTestCall('test_lab');
+    } catch (_) { /* analytics never breaks the Test Lab */ }
+  }, [sessionActive]);
   const [starting, setStarting] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [direction, setDirection] = useState(null);

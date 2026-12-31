@@ -33,6 +33,8 @@ const OtoVoiceWalletSchema = new Schema(
     adminGranted: { type: Boolean, default: false },
     adminSuspended: { type: Boolean, default: false },
     blocked: { type: Boolean, default: false },
+    // Funnel analytics (additive): set once when the user's first OTO Voice Test Lab or real call is reported.
+    firstTestCallAt: { type: Date, default: null },
     numberLimitOverride: { type: Number, default: 0 },
   },
   { collection: "otovoice_wallets", timestamps: true }

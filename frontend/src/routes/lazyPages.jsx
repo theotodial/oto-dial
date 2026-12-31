@@ -80,3 +80,5 @@ export const SeoLandingPage = lazy(() => import('../pages/SeoLandingPage.jsx'));
 export const CompareHub = lazy(() => import('../pages/CompareHub.jsx'));
 export const CompareSlug = lazy(() => import('../pages/CompareSlug.jsx'));
 export const OtoVoiceApp = lazy(() => import('../otovoice/OtoVoiceApp.jsx'));
+
+export const UseCasePage = lazy(() => import('../pages/UseCasePage.jsx'));

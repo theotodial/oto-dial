@@ -5,6 +5,7 @@ import { useSubscription } from '../context/SubscriptionContext';
 import API from '../api';
 import { trackSubscription } from '../utils/analytics';
 import { trackBeginCheckout } from '../utils/analyticsClient';
+import { trackCheckoutStarted } from '../lib/analytics';
 import DialerUsageCard from '../components/billing/DialerUsageCard';
 import useDialerUsage from '../components/billing/useDialerUsage';
 import ProductLockCard, { ProductBadges } from '../components/ProductLockCard';
@@ -231,6 +232,7 @@ export default function Billing() {
     setSuccess('');
     try {
       trackBeginCheckout({ planId: plan._id, planName: plan.name, value: Number(plan.price || 0), currency: 'usd' });
+      try { trackCheckoutStarted('otodial', { kind: 'plan', planId: plan._id, planName: plan.name, value: Number(plan.price || 0) }); } catch (_) { /* analytics never blocks checkout */ }
       const res = await API.post('/api/stripe/checkout', { planId: plan._id });
       if (res?.data?.url) {
         window.location.href = res.data.url;

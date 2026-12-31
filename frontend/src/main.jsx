@@ -36,6 +36,8 @@ Object.assign(dbg, {
 if (rt) rt.buildId = dbg.buildVersion;
 
 runtimeStage('react_bootstrap_start');
+// Prerendered homepage guard (see scripts/prerender-public.mjs): reveal the app once React takes over.
+try { document.documentElement.classList.remove('oto-hide-prerender'); } catch (_) { /* ignore */ }
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {

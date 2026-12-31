@@ -3,6 +3,7 @@ import { Wallet, ShieldCheck, AlertTriangle, Clock, FlaskConical, Zap, Receipt, 
 import { getBillingSummary, createBillingCheckout, openBillingPortal } from "../api";
 import { StatCard, Card, EmptyState, SkeletonRows, useToasts } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
+import { trackCheckoutStarted } from "../../lib/analytics";
 
 const money = (n) => `$${Number(n || 0).toFixed(2)}`;
 const billingErr = (e, fallback) => e?.response?.data?.message || e?.response?.data?.error || e?.message || fallback;
@@ -85,6 +86,13 @@ export default function BillingPage() {
   const canStd = data?.canCall?.standard;
 
   const checkout = async (payload, label) => {
+    try {
+      trackCheckoutStarted('otovoice', {
+        kind: payload?.plan ? 'plan' : payload?.topup ? 'topup' : 'other',
+        plan: payload?.plan || undefined,
+        topup: payload?.topup || undefined,
+      });
+    } catch (_) { /* analytics never blocks checkout */ }
     setBusy(label);
     try {
       const res = await createBillingCheckout(payload);

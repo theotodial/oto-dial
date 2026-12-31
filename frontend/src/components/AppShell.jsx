@@ -82,6 +82,7 @@ import {
   CompareHub,
   SeoLandingPage,
   CompareSlug,
+  UseCasePage,
 } from '../routes/lazyPages';
 
 function DialerRoute() {
@@ -407,6 +408,9 @@ export default function AppShell() {
             </Suspense>
           }
         />
+        {['/ai-receptionist-for-clinics', '/ai-receptionist-for-hvac', '/ai-receptionist-for-real-estate'].map((p) => (
+          <Route key={p} path={p} element={<Suspense fallback={<RouteFallback />}><UseCasePage /></Suspense>} />
+        ))}
         <Route path="/chat" element={<Navigate to="/recents" replace />} />
         <Route path="/contacts" element={<ProtectedRoute><DashboardLayout><Contacts /></DashboardLayout></ProtectedRoute>} />
         <Route path="/billing" element={<DashboardLayout><Billing /></DashboardLayout>} />

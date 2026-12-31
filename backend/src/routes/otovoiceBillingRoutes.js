@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import mongoose from "mongoose";
 import OtoVoiceWallet from "../models/otovoice/OtoVoiceWallet.js";
 import OtoVoiceWalletLedger from "../models/otovoice/OtoVoiceWalletLedger.js";
+import "../models/otovoice/OtoVoiceCall.js"; // registers OtoVoiceCall for the first_test_call funnel check
 import OtoVoiceUsageLog from "../models/otovoice/OtoVoiceUsageLog.js";
 import { PLANS, TOPUPS, publicCatalog, resolvePrice, priceIdFor, FIRST_DEPOSIT_PRICE_ENV, RELOAD_ONLY_PRICE_ENV, isOtoVoiceWebhookConfigured } from "../services/otovoice/billing/config.js";
 import { activePlan, quote, preCallCheck } from "../services/otovoice/billing/metering.js";
@@ -78,6 +79,34 @@ export function createBillingRouter(deps = {}) {
     { $setOnInsert: { userId, balanceUsd: 0, billingMode: "payg" } },
     { new: true, upsert: true }
   );
+
+  /**
+   * POST /funnel/first-test-call  { source: "test_lab" | "app" }
+   * Additive analytics helper: claims the per-user first-call flag exactly once.
+   * "test_lab" claims when a Test Lab session starts; "app" claims only if the user already has a real OTO Voice call.
+   * Returns { first: true } to the first caller only; later calls return { first: false, already: true }.
+   */
+  router.post("/funnel/first-test-call", h(async (req, res) => {
+    const userId = userIdOf(req);
+    if (!userId || !mongoose.isValidObjectId(userId)) return res.status(401).json({ error: "unauthorized" });
+    const source = String(req.body?.source || "app") === "test_lab" ? "test_lab" : "app";
+    const existing = await W.findOne({ userId }).select("firstTestCallAt").lean();
+    if (existing?.firstTestCallAt) return res.json({ first: false, already: true });
+    let kind = "test_lab";
+    if (source !== "test_lab") {
+      const OtoVoiceCall = mongoose.models.OtoVoiceCall;
+      const n = OtoVoiceCall ? await OtoVoiceCall.countDocuments({ userId }) : 0;
+      if (!n) return res.json({ first: false, already: false });
+      kind = "real_call";
+    }
+    await W.updateOne({ userId }, { $setOnInsert: { userId, balanceUsd: 0, billingMode: "payg" } }, { upsert: true });
+    const claimed = await W.findOneAndUpdate(
+      { userId, $or: [{ firstTestCallAt: null }, { firstTestCallAt: { $exists: false } }] },
+      { $set: { firstTestCallAt: new Date() } },
+      { new: true }
+    );
+    return res.json({ first: Boolean(claimed), already: !claimed, kind });
+  }));
 
   router.get("/summary", h(async (req, res) => {
     const userId = userIdOf(req);

@@ -20,6 +20,7 @@ import { BarChart3, Code2,
   Menu,
 } from "lucide-react";
 import "./otovoice.css";
+import { reportFirstTestCall } from "../lib/analytics";
 import logo from "../assets/otodial-logo.png";
 import { getProviderStatus, setTestMode as apiSetTestMode } from "./api";
 import ProductLockCard from "../components/ProductLockCard";
@@ -105,6 +106,8 @@ export default function OtoVoiceLayout({ children }) {
       .catch(() => setVoiceLocked(false));
   }, [location.pathname]);
   useEffect(() => setMobileOpen(false), [location.pathname]);
+  // Funnel: first_test_call for users whose first OTO Voice call was a real phone/widget/campaign call (fires once per user).
+  useEffect(() => { reportFirstTestCall('app'); }, []);
 
   useEffect(() => {
     if (theme === "system") {

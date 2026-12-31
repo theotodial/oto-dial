@@ -23,6 +23,14 @@ const SITE = 'https://otodial.com';
 
 export const PRERENDER_ROUTES = [
   {
+    path: '/',
+    title: 'OTO Voice — 24/7 AI Voice Receptionist & Outbound Calling Platform | OTODIAL',
+    description: 'OTO Voice is a 24/7 AI voice receptionist and outbound calling platform that answers calls, qualifies leads, books appointments and syncs CRMs. Pay as you go from $0.09/min, plans from $25/mo.',
+  },
+  { path: '/ai-receptionist-for-clinics', title: 'AI Receptionist for Clinics & Dental Offices | OTO Voice', description: 'An AI receptionist for dental and medical clinics.' },
+  { path: '/ai-receptionist-for-hvac', title: 'AI Receptionist for HVAC & Home Services | OTO Voice', description: 'An AI receptionist for HVAC and home service businesses.' },
+  { path: '/ai-receptionist-for-real-estate', title: 'AI Receptionist for Real Estate Agents & Teams | OTO Voice', description: 'An AI receptionist for real estate agents and teams.' },
+  {
     path: '/dialer',
     title: 'OTO DIAL — US Business Phone System, No VPN | Unlimited US/Canada Calling',
     description: 'OTO DIAL is a browser-based US business phone system with US numbers, unlimited US/Canada calling, free call recordings and free post-call transcripts. Sign up from anywhere, no VPN needed.',
@@ -368,6 +376,9 @@ function fallbackHtml(route) {
 }
 
 function outPath(route) {
+  // '/' is written to dist/home-prerender/index.html; copied over dist/index.html at the end,
+  // so the SPA shell stays intact while other routes are rendered.
+  if (route.path === '/') return join(dist, 'home-prerender', 'index.html');
   return join(dist, route.path.replace(/^\//, ''), 'index.html');
 }
 
@@ -381,6 +392,16 @@ function writeSitemap() {
   const today = new Date().toISOString().slice(0, 10);
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PRERENDER_ROUTES.map((r) => `<url><loc>${SITE}${r.path}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`;
   writeFileSync(join(dist, 'sitemap-dialer.xml'), xml);
+}
+
+// OTO Voice comparison pages (AI voice agents & receptionists).
+try {
+  const { VOICE_COMPARISONS } = await import('../src/pages/compareVoice.js');
+  for (const c of VOICE_COMPARISONS) {
+    PRERENDER_ROUTES.push({ path: '/compare/' + c.slug, title: c.title, description: c.description });
+  }
+} catch (e) {
+  console.warn('[prerender] could not list OTO Voice comparisons:', e?.message || e);
 }
 
 // Published blog posts: prerender each one so crawlers get its content and a self canonical.
@@ -428,6 +449,11 @@ if (pw && chrome) {
       // Drop the static homepage tags that react-helmet-async replaced (canonical, description, OG/Twitter).
       html = html.replace(/<(link|meta)(?![^>]*data-rh=)[^>]*(?:rel="canonical"|name="description"|name="keywords"|property="og:(?:url|title|description)"|(?:name|property)="twitter:(?:url|title|description)")[^>]*>\s*/g, '');
       // Logged-in users opening /dialer go straight to the app (same as the old client redirect), before paint.
+      if (route.path === '/') {
+        // dist/index.html is also the SPA fallback for every client route. Hide the prerendered homepage
+        // before paint unless this is a logged-out visit to '/', so app routes never flash homepage content.
+        html = html.replace('<head>', '<head>\n    <style>html.oto-hide-prerender #root{visibility:hidden}</style>\n    <script>(function(){try{var p=location.pathname.replace(/\\/+$/,\'\')||\'/\';var t=localStorage.getItem(\'token\')||sessionStorage.getItem(\'token\');if(p!==\'/\'||t){document.documentElement.classList.add(\'oto-hide-prerender\');}}catch(e){}})();<\/script>');
+      }
       if (route.path === '/dialer') {
         html = html.replace('<head>', `<head>\n    <script>(function(){try{if(localStorage.getItem('token')){location.replace('/recents');}}catch(e){}})();</script>`);
       }
@@ -468,4 +494,10 @@ for (const route of PRERENDER_ROUTES) {
   }
 }
 writeSitemap();
+if (existsSync(join(dist, 'home-prerender', 'index.html'))) {
+  const fsm = await import('node:fs');
+  fsm.copyFileSync(join(dist, 'home-prerender', 'index.html'), join(dist, 'index.html'));
+  fsm.rmSync(join(dist, 'home-prerender'), { recursive: true, force: true });
+  console.log('[prerender] homepage written to dist/index.html');
+}
 console.log(`[prerender] done (${rendered}/${PRERENDER_ROUTES.length} fully rendered)`);

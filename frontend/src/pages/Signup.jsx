@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { trackSignUp } from '../utils/analytics';
+import { trackSignupCompleted, rememberAttribution } from '../lib/analytics';
 import { track } from '../utils/analyticsClient';
 import { ANALYTICS_EVENTS } from '../constants/analyticsEvents';
 import { normalizeViteApiBaseUrl } from '../utils/viteApiBase';
@@ -109,6 +110,7 @@ function Signup() {
     return `${baseUrl}?affiliateCode=${encodeURIComponent(refCode)}`;
   };
 
+  useEffect(() => { rememberAttribution(); }, []);
   useEffect(() => {
     if (isAuthenticated) navigate('/dashboard');
   }, [isAuthenticated, navigate]);
@@ -166,6 +168,7 @@ function Signup() {
       if (result.user?.id) {
         await trackSignUp(result.user.id);
       }
+      try { trackSignupCompleted(result.user?.id || result.user?._id); } catch (_) { /* analytics never blocks signup */ }
 
       navigate('/dashboard');
     } catch (err) {

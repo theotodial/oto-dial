@@ -6,7 +6,7 @@ import ThemeToggle from './ThemeToggle';
 import { cn } from '../../lib/utils';
 import { trackCtaClick } from '../../utils/analytics';
 import logo from '../../assets/otodial-logo.png';
-import { COMPARISONS } from '../../pages/compareCatalog';
+import { COMPARISONS, comparisonLabel } from '../../pages/compareCatalog';
 import { SEO_LANDING_PAGES } from '../../pages/seoLandingPages';
 
 const NAV = [
@@ -110,10 +110,19 @@ export function DialerFooter() {
       ],
     },
     {
+      title: 'OTO Voice',
+      links: [
+        { to: '/', label: 'OTO Voice home' },
+        { to: '/ai-receptionist-for-clinics', label: 'AI receptionist for clinics & dental' },
+        { to: '/ai-receptionist-for-hvac', label: 'AI receptionist for HVAC & home services' },
+        { to: '/ai-receptionist-for-real-estate', label: 'AI receptionist for real estate' },
+      ],
+    },
+    {
       title: 'Comparisons',
       links: [
         { to: '/compare', label: 'All comparisons' },
-        ...COMPARISONS.map((c) => ({ to: c.path, label: 'OTO DIAL vs ' + c.name })),
+        ...COMPARISONS.map((c) => ({ to: c.path, label: comparisonLabel(c) })),
       ],
     },
     {

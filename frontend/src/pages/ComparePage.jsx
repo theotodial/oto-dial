@@ -8,7 +8,7 @@ import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd } from '../compone
 import { Faq, Heading, Section, reveal, VIEWPORT } from './DialerLanding';
 import { trackCtaClick, trackPageView } from '../utils/analytics';
 import { cn } from '../lib/utils';
-import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory } from './compareCatalog';
+import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory, comparisonLabel } from './compareCatalog';
 
 function Cell({ v }) {
   if (v === true) return <Check className="mx-auto h-5 w-5 text-teal-600 dark:text-teal-400" aria-label="Yes" />;
@@ -219,7 +219,7 @@ export default function ComparePage({ data }) {
                     <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{cat.label}</h3>
                     <div className="mt-3 flex min-w-0 flex-wrap gap-2">
                       {group.map((o) => (
-                        <Link key={o.path} to={o.path} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">OTO DIAL vs {o.name}</Link>
+                        <Link key={o.path} to={o.path} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500/50 hover:text-teal-700 dark:border-white/10 dark:bg-[#111114] dark:text-slate-200 dark:hover:text-teal-300">{comparisonLabel(o)}</Link>
                       ))}
                     </div>
                   </div>
@@ -228,7 +228,7 @@ export default function ComparePage({ data }) {
               {!showAllOthers && ranked.length > 12 ? (
                 <div className="hidden">
                   {ranked.slice(12).map((o) => (
-                    <Link key={o.path} to={o.path}>OTO DIAL vs {o.name}</Link>
+                    <Link key={o.path} to={o.path}>{comparisonLabel(o)}</Link>
                   ))}
                 </div>
               ) : null}

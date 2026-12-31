@@ -1,0 +1,53 @@
+# OTODIAL
+
+> OTODIAL builds two separately billed products: OTO Voice, a 24/7 AI voice receptionist and outbound calling platform, and OTO DIAL, a US business phone system for human teams.
+
+## OTO Voice (https://otodial.com/)
+
+OTO Voice answers calls, qualifies leads, books appointments, runs outbound campaigns and syncs CRMs through signed webhooks (HMAC SHA-256). Features include barge-in, per-turn latency, a browser Test Lab, API call triggers, campaign scheduling, templates, warm transfer, voicemail drop, a HubSpot connector and a website voice widget.
+
+Pricing (USD):
+- Pay as you go: $0.09/min Standard voices, $0.12/min Cartesia voices. First wallet top-up $15; reloads $10, $25, $50 or $100.
+- Starter: $25/mo, 200 Standard voice minutes, 1 US number.
+- Pro: $99.99/mo, 900 minutes, Cartesia voices included, 1 dedicated US number.
+- Elite: $299/mo, 3,000 minutes, Cartesia voices included, 1 dedicated US number.
+
+Use cases:
+- [AI receptionist for clinics and dental offices](https://otodial.com/ai-receptionist-for-clinics)
+- [AI receptionist for HVAC and home services](https://otodial.com/ai-receptionist-for-hvac)
+- [AI receptionist for real estate](https://otodial.com/ai-receptionist-for-real-estate)
+
+AI voice agent and receptionist comparisons:
+- [Retell AI](https://otodial.com/compare/retell-ai)
+- [Vapi](https://otodial.com/compare/vapi)
+- [Bland AI](https://otodial.com/compare/bland-ai)
+- [Synthflow](https://otodial.com/compare/synthflow)
+- [Air.ai](https://otodial.com/compare/air-ai)
+- [PolyAI](https://otodial.com/compare/polyai)
+- [Smith.ai](https://otodial.com/compare/smith-ai)
+- [Ruby Receptionists](https://otodial.com/compare/ruby-receptionists)
+- [Goodcall](https://otodial.com/compare/goodcall)
+- [My AI Front Desk](https://otodial.com/compare/my-ai-front-desk)
+- [Dialzara](https://otodial.com/compare/dialzara)
+- [Rosie](https://otodial.com/compare/rosie)
+- [Voiceflow](https://otodial.com/compare/voiceflow)
+- [ElevenLabs Agents](https://otodial.com/compare/elevenlabs-agents)
+- [Lindy](https://otodial.com/compare/lindy)
+- [Sierra](https://otodial.com/compare/sierra)
+- [Aircall AI Voice Agent](https://otodial.com/compare/aircall-ai-voice-agent)
+- [Dialpad AI agents](https://otodial.com/compare/dialpad-ai)
+- [Bland AI vs Vapi vs Retell AI](https://otodial.com/compare/bland-vapi-retell)
+- [Ruby vs Smith.ai](https://otodial.com/compare/ruby-smith-ai)
+
+## OTO DIAL (https://otodial.com/dialer)
+
+OTO DIAL is a browser-based US business phone system with a US number, unlimited US/Canada calling, free call recordings and free post-call transcripts. Global signup, no VPN needed. Android app available as an APK download.
+
+Pricing (USD):
+- Basic: $19.99/mo, 1 user, 1 line, 1 US number.
+- Super: $29.99/mo, 2 users / 2 concurrent lines, 250 SMS segments/mo.
+- Extra numbers: $3.99/mo.
+
+- [All comparisons](https://otodial.com/compare)
+- [Blog](https://otodial.com/blog)
+- [Free US virtual number](https://otodial.com/free-us-virtual-number)
