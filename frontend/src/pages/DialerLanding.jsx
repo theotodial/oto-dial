@@ -5,7 +5,7 @@ import {
   ArrowRight, Check, Globe, PhoneCall, Mic, FileText, Layers, Smartphone, Download,
   ShieldCheck, Users, MessageSquare, ChevronDown, Sparkles,
 } from 'lucide-react';
-import { BrowserMockup, PhoneMockup } from '../components/dialer-landing/Mockups';
+import { BrowserMockup, PhoneMockup, PhoneCarousel } from '../components/dialer-landing/Mockups';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
 import { RouteSeo, softwareApplicationLd, faqLd } from '../components/dialer-landing/Seo';
 import { PLANS, DIALER_FAQ } from './dialerLandingContent';
@@ -282,9 +282,11 @@ function ApkBlock() {
           {rel?.sha256 ? <p className="mt-3 break-all font-mono text-[11px] text-slate-500 dark:text-slate-400">SHA-256: {rel.sha256}</p> : null}
           <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Android may ask you to allow installs from your browser. Only download the APK from otodial.com.</p>
         </motion.div>
-        <motion.div variants={reveal} custom={1} initial="hidden" whileInView="show" viewport={VIEWPORT} className="grid min-w-0 grid-cols-2 gap-4 sm:gap-6">
-          <PhoneMockup src={A + 'app-activity-light.webp'} srcDark={A + 'app-activity-dark.webp'} alt="OTO DIAL Android app activity screen with call history" className="sm:translate-y-4" />
-          <PhoneMockup src={A + 'app-inbox-light.webp'} srcDark={A + 'app-inbox-dark.webp'} alt="OTO DIAL Android app inbox with message threads" className="sm:-translate-y-4" />
+        <motion.div variants={reveal} custom={1} initial="hidden" whileInView="show" viewport={VIEWPORT} className="min-w-0">
+          <PhoneCarousel>
+          <PhoneMockup src={A + 'app-activity-light.webp'} srcDark={A + 'app-activity-dark.webp'} alt="OTO DIAL Android app activity screen with call history" />
+          <PhoneMockup src={A + 'app-inbox-light.webp'} srcDark={A + 'app-inbox-dark.webp'} alt="OTO DIAL Android app inbox with message threads" className="md:-translate-y-4" />
+          </PhoneCarousel>
         </motion.div>
       </div>
     </Section>
@@ -452,9 +454,11 @@ export default function DialerLanding() {
 
         <Section>
           <div className="grid min-w-0 items-center gap-10 lg:grid-cols-2">
-            <motion.div variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="order-2 grid min-w-0 grid-cols-2 gap-4 lg:order-1">
+            <motion.div variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="order-2 min-w-0 lg:order-1">
+              <PhoneCarousel>
               <PhoneMockup src={A + 'app-dialer-light.webp'} srcDark={A + 'app-dialer-dark.webp'} alt="OTO DIAL Android app dial pad" />
-              <PhoneMockup src={A + 'app-activity-light.webp'} srcDark={A + 'app-activity-dark.webp'} alt="OTO DIAL Android app recent activity" className="mt-8" />
+              <PhoneMockup src={A + 'app-activity-light.webp'} srcDark={A + 'app-activity-dark.webp'} alt="OTO DIAL Android app recent activity" className="md:mt-8" />
+              </PhoneCarousel>
             </motion.div>
             <motion.div variants={reveal} custom={1} initial="hidden" whileInView="show" viewport={VIEWPORT} className="order-1 min-w-0 lg:order-2">
               <p className="text-sm font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400">Web + Android</p>
