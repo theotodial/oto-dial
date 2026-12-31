@@ -39,7 +39,7 @@ const COLUMNS = [
   },
   {
     title: 'Solutions',
-    links: SEO_LANDING_PAGES.map((p) => ({ to: p.path, label: p.navLabel })),
+    links: [...SEO_LANDING_PAGES.map((p) => ({ to: p.path, label: p.navLabel })), { to: '/dialer-for-insurance-agents', label: 'Dialer for insurance agents' }],
   },
   {
     title: 'Compare',

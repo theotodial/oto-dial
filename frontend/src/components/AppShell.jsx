@@ -83,6 +83,7 @@ import {
   SeoLandingPage,
   CompareSlug,
   UseCasePage,
+  InsuranceDialerPage,
 } from '../routes/lazyPages';
 
 function DialerRoute() {
@@ -374,6 +375,7 @@ export default function AppShell() {
         <Route path="/virtual-us-number" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
         <Route path="/us-number-for-recruiters" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
         <Route path="/cold-calling-dialer" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        <Route path="/dialer-for-insurance-agents" element={<Suspense fallback={<RouteFallback />}><InsuranceDialerPage /></Suspense>} />
         {/* Logged-in users keep the old /dialer -> /recents redirect; logged-out visitors see the OTO DIAL landing. */}
         <Route path="/dialer" element={<DialerRoute />} />
         <Route

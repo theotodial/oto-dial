@@ -82,3 +82,4 @@ export const CompareSlug = lazy(() => import('../pages/CompareSlug.jsx'));
 export const OtoVoiceApp = lazy(() => import('../otovoice/OtoVoiceApp.jsx'));
 
 export const UseCasePage = lazy(() => import('../pages/UseCasePage.jsx'));
+export const InsuranceDialerPage = lazy(() => import('../pages/InsuranceDialerPage.jsx'));

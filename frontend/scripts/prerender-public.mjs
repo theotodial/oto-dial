@@ -280,6 +280,7 @@ export const PRERENDER_ROUTES = [
     h1: "A cold calling dialer with your own US number",
     intro: "OTO DIAL is a browser and Android dialer for cold callers and small sales teams. Call US and Canadian numbers with unlimited calling, record calls for free, and read post-call transcripts to improve your pitch.",
   },
+  { path: '/dialer-for-insurance-agents', title: 'Dialer for Insurance Agents — Life, Health & Final Expense | OTO DIAL', description: 'An insurance dialer for life, health and final expense agents: unlimited US/Canada calling from $19.99/mo, browser and Android, local US numbers, free call recordings and post-call transcripts, plus OTO Voice AI follow-ups.' },
   { path: '/free-us-virtual-number', title: 'Free US Virtual Number | Included with Every Calling Plan', description: 'Claim your free US virtual phone number. No setup friction, no documentation, and no VPN required. Try the ultimate browser dialer for freelancers now.' },
   { path: '/blog', title: 'Blog - OTO DIAL | Virtual Phone Numbers & Cloud Calling', description: 'Read our blog about virtual phone numbers, cloud calling, international SMS, and remote work tips. Learn how to use OTO DIAL for your business.' },];
 
