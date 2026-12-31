@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence, useScroll, useTransform, useReducedMotion } from 'framer-motion';
@@ -567,25 +567,29 @@ function CompareTeaser() {
 
 export function Faq({ items }) {
   const [open, setOpen] = useState(0);
+  const uid = useId();
   return (
     <Section id="faq" className="bg-[#F8FAFC] dark:bg-[#0b0b0e]">
       <Heading eyebrow="FAQ" title="Questions, answered" />
       <div className="mx-auto mt-12 w-full max-w-3xl min-w-0 space-y-3">
         {items.map((it, i) => {
           const on = open === i;
+          const btnId = `${uid}-faq-btn-${i}`;
+          const panelId = `${uid}-faq-panel-${i}`;
           return (
             <div key={it.q} className={cn('min-w-0 rounded-2xl border bg-white transition-colors dark:bg-[#111114]', on ? 'border-teal-500/40 shadow-lg shadow-teal-600/5' : 'border-slate-200 dark:border-white/10')}>
-              <button type="button" onClick={() => setOpen(on ? -1 : i)} aria-expanded={on} className="flex w-full min-w-0 items-center justify-between gap-4 px-5 py-4 text-left sm:px-6">
-                <span className="text-base font-bold text-slate-900 dark:text-white">{it.q}</span>
-                <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors', on ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/5')}><ChevronDown className={cn('h-4 w-4 transition-transform', on && 'rotate-180')} aria-hidden /></span>
-              </button>
-              <AnimatePresence initial={false}>
-                {on ? (
-                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }} className="overflow-hidden">
-                    <p className="px-5 pb-5 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 sm:px-6">{it.a}</p>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
+              <h3 className="m-0 text-base font-bold">
+                <button type="button" id={btnId} onClick={() => setOpen(on ? -1 : i)} aria-expanded={on} aria-controls={panelId} className="flex w-full min-w-0 items-center justify-between gap-4 rounded-2xl px-5 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 sm:px-6">
+                  <span className="text-base font-bold text-slate-900 dark:text-white">{it.q}</span>
+                  <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors', on ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-white/5')}><ChevronDown className={cn('h-4 w-4 transition-transform duration-300', on && 'rotate-180')} aria-hidden /></span>
+                </button>
+              </h3>
+              {/* Answers stay in the DOM (collapsed with CSS) so the prerendered HTML contains every answer. */}
+              <div id={panelId} role="region" aria-labelledby={btnId} className={cn('grid transition-[grid-template-rows] duration-300 ease-out', on ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+                <div className="min-h-0 overflow-hidden">
+                  <p className="px-5 pb-5 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 sm:px-6">{it.a}</p>
+                </div>
+              </div>
             </div>
           );
         })}

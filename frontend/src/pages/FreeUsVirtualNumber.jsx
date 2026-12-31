@@ -87,60 +87,6 @@ const PAGE_SEO = {
     'free US virtual number',
   ],
   schema: {
-    customJsonLd: {
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity: [
-        {
-          '@type': 'Question',
-          name: 'Is a free US virtual number included with every OTODIAL plan?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes. Every OTODIAL calling package includes a fully functional US virtual phone number for outbound calling and SMS — bundled at no extra line-item cost.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Can non-US residents get a free US virtual number?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes. OTODIAL provides a free US virtual number for non-residents, international freelancers, and remote workers worldwide — no SSN, LLC, or US citizenship required. Activate from the Philippines, Europe, LATAM, or anywhere with a browser.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Is OTODIAL a Google Voice or TextNow alternative with a free US number?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes. OTODIAL is a professional Google Voice alternative and TextNow business alternative that bundles a free US virtual number with every plan — built for outbound sales, not consumer messaging bans.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'How is OTODIAL different from free apps like TextNow?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Unlike free consumer apps that ban business users, OTODIAL provides a professional, high-deliverability business line bundled directly into a web-dialer suite built for cold callers, freelancers, and sales teams.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Do I need documentation, SSN, or a VPN to get a US virtual number?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'No. OTODIAL requires no documentation, no SSN, no LLC, no VPN, and no SIM card. Buy calling credits or pick a plan and your free US number activates online in minutes.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'What is the best cheap US number package for freelancers abroad?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'OTODIAL bundles a free US business line for global freelancers with every calling plan — a budget web dialer with free US virtual number, transparent telecom credits, and browser-based dialing from any country.',
-          },
-        },
-      ],
-    },
     additionalJsonLd: [
       {
         '@context': 'https://schema.org',

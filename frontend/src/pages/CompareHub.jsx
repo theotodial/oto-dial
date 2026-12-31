@@ -9,13 +9,16 @@ import { Faq, Heading, Section, reveal, VIEWPORT } from './DialerLanding';
 import { trackCtaClick, trackPageView } from '../utils/analytics';
 import { COMPARISONS, COMPARE_CATEGORIES, comparisonCategory, comparisonLabel } from './compareCatalog';
 
-const HUB_FAQ = [
+import { HUB_FAQ_EXTRA, appendExtras } from './faqContent';
+
+const HUB_FAQ_BASE = [
   { q: 'Which OTO DIAL alternative pages are available?', a: 'OTO DIAL has a comparison page for each provider listed on this page, including OpenPhone (Quo), RingCentral, Google Voice and the other providers in the comparison list.' },
   { q: 'How much does OTO DIAL cost?', a: 'Basic is $19.99/mo for 1 user, 1 line and 1 US number. Super is $29.99/mo for 2 users and 2 concurrent lines with 250 SMS segments/mo. Extra seats are $12/mo and extra US numbers are $3.99/mo.' },
   { q: 'Can I use OTO DIAL outside the US without a VPN?', a: 'Yes. OTO DIAL works in the browser and on Android from anywhere with internet, with no VPN needed.' },
   { q: 'Are call recordings and transcripts included?', a: 'Yes. Call recordings and post-call transcripts are free on Basic and Super.' },
   { q: 'Where do the competitor prices come from?', a: 'Competitor prices and features come from each vendor\'s official pricing pages, as of Dec 2026. Where a price could not be verified, the comparison says "check vendor site".' },
 ];
+const HUB_FAQ = appendExtras(HUB_FAQ_BASE, HUB_FAQ_EXTRA);
 
 export default function CompareHub() {
   useEffect(() => {

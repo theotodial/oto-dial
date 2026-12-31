@@ -19,7 +19,7 @@ export default function UseCasePage() {
     if (d) { rememberAttribution('otovoice'); trackPageView(d.path, d.title); }
   }, [d]);
   if (!d) return <Navigate to="/" replace />;
-  const faq = d.faq.map(([q, a]) => ({ q, a }));
+  const faq = d.faq.map((f) => (Array.isArray(f) ? { q: f[0], a: f[1] } : f));
   return (
     <div className="dl-root min-h-screen w-full min-w-0 overflow-x-clip bg-white text-slate-900 dark:bg-[#09090B] dark:text-white">
       <RouteSeo

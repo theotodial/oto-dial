@@ -16,7 +16,9 @@ export const PLANS = [
   },
 ];
 
-export const DIALER_FAQ = [
+import { DIALER_FAQ_EXTRA, appendExtras } from './faqContent';
+
+const DIALER_FAQ_BASE = [
   {
     q: 'Can I use OTO DIAL from outside the US without a VPN?',
     a: 'Yes. OTO DIAL runs in your web browser and in the Android app, and you can sign up and call US and Canadian numbers from anywhere with an internet connection. No VPN is needed.',
@@ -46,3 +48,5 @@ export const DIALER_FAQ = [
     a: 'Yes. Super includes 2 users and 2 concurrent lines, with hold, a second line and call waiting in the web dialer. Each extra $12/mo seat adds 1 user and 1 concurrent line.',
   },
 ];
+
+export const DIALER_FAQ = appendExtras(DIALER_FAQ_BASE, DIALER_FAQ_EXTRA);
