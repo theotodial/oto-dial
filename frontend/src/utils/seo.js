@@ -86,11 +86,11 @@ export const DEFAULT_HOME_DOCUMENT_SEO = {
   meta: {
     title: "Browser-Based Calling & Free US Virtual Number | OTODIAL",
     description:
-      "OTODIAL delivers a free US virtual number with browser-based outbound calling and SMS — fair telecom credit billing, VoIP dialer controls, unlimited calling option. No VPN or LLC needed. Serious Google Voice alternative and TextNow alternative for cold calling software and remote sales teams dialing the United States.",
+      "OTODIAL delivers a free US virtual number with browser-based outbound calling, plus SMS on the Super plan — fair telecom credit billing, VoIP dialer controls, unlimited calling option. No VPN or LLC needed. Serious Google Voice alternative and TextNow alternative for cold calling software and remote sales teams dialing the United States.",
     canonicalUrl: "https://otodial.com/",
     ogTitle: "Browser-Based Calling & Free US Virtual Number | OTODIAL",
     ogDescription:
-      "Cloud dialer SaaS with a free US virtual number, telecom credits, outbound calling, and SMS. Use anywhere with no VPN · no LLC · Google Voice alternative · TextNow alternative.",
+      "Cloud dialer SaaS with a free US virtual number, telecom credits, and outbound calling. SMS is available on the Super plan. Use anywhere with no VPN · no LLC · Google Voice alternative · TextNow alternative.",
     twitterTitle: "Browser-Based Calling & Free US Virtual Number | OTODIAL",
     twitterDescription:
       "Virtual US numbers, browser dialer workflows, outbound calling software, telecom credits — honest US-only numbering without hidden global claims.",

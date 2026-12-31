@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 const FAQS = [
   {
     q: 'What is a free US virtual number?',
-    a: 'It is a real US telephone number hosted in OTODIAL instead of a SIM card. Every paid OTODIAL plan currently includes one free US virtual number you use for outbound calling and SMS directly in the browser, with activation that favors individuals and remote teams—not hidden multi-country inventories.',
+    a: 'It is a real US telephone number hosted in OTODIAL instead of a SIM card. Every paid OTODIAL plan currently includes one free US virtual number you use for outbound calling directly in the browser, with activation that favors individuals and remote teams—not hidden multi-country inventories. SMS is available on the Super plan.',
   },
   {
     q: 'Is calling really unlimited?',
@@ -15,7 +15,7 @@ const FAQS = [
   },
   {
     q: 'Can I use OTODIAL outside the United States?',
-    a: 'Yes. Many customers run OTODIAL from outside the United States as long as they have a compatible browser session. Important nuance: OTODIAL presently provisions United States numbers only—you are placing outbound dialing and SMS workloads against US routing, never claiming fake international DID catalogs.',
+    a: 'Yes. Many customers run OTODIAL from outside the United States as long as they have a compatible browser session. Important nuance: OTODIAL presently provisions United States numbers only—you are placing outbound calls against US routing, never claiming fake international DID catalogs. SMS is available on the Super plan.',
   },
   {
     q: 'Is OTODIAL a Google Voice alternative?',

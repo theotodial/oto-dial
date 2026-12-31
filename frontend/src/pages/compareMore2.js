@@ -3,7 +3,7 @@
 const CHECK = 'check vendor site';
 const OTO_LIMITS = [
   'No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).',
-  'Focused on calling and SMS: no built-in video meetings or team chat.',
+  'Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.',
   'Basic does not include SMS; SMS is on Super (250 SMS segments/mo).',
 ];
 
@@ -83,7 +83,7 @@ export const NEW_COMPARISONS_2 = [
     tableNote: '8x8 details from 8x8.com/products/plans-and-pricing, as of Dec 2026. The page lists 8x8 Work capabilities and asks visitors to request a quote; no public prices are shown, so 8x8 prices are marked "check vendor site".',
     rows: [
       ['Pricing', 'Published: Basic $19.99/mo, Super $29.99/mo', 'Request a quote (check vendor site)'],
-      ['Product scope', 'Calling and SMS for small teams', '8x8 Work: call, meet, message, global coverage'],
+      ['Product scope', 'Calling for small teams; SMS on the Super plan', '8x8 Work: call, meet, message, global coverage'],
       ['US/Canada calling', 'Unlimited US/Canada calling', CHECK],
       ['Call recording', 'Included free', CHECK],
       ['Transcripts', 'Free post-call transcripts', CHECK],
@@ -126,7 +126,7 @@ export const NEW_COMPARISONS_2 = [
       { q: 'Is OTO DIAL a good 8x8 alternative?', a: 'Yes, for small teams that mainly need US and Canadian calling and want published pricing.' },
       { q: 'How much does 8x8 cost?', a: 'The official 8x8 pricing page asks visitors to request a quote and does not list prices. Check the vendor site or contact 8x8 for a quote.' },
       { q: 'How much does OTO DIAL cost?', a: 'Basic is $19.99/mo for 1 user, Super is $29.99/mo for 2 users and 2 concurrent lines, and extra seats are $12/mo.' },
-      { q: 'Does OTO DIAL include video meetings?', a: 'No. OTO DIAL focuses on calling and SMS.' },
+      { q: 'Does OTO DIAL include video meetings?', a: 'No. OTO DIAL focuses on calling, with SMS on the Super plan.' },
     ],
     ctaTitle: 'Published pricing, ready in minutes',
   },
@@ -248,7 +248,7 @@ export const NEW_COMPARISONS_2 = [
       { q: 'Is OTO DIAL a good JustCall alternative?', a: 'Yes, for small teams that want a simple US line without a license minimum. OTO DIAL starts at $19.99/mo for one user.' },
       { q: 'Does JustCall have a minimum number of licenses?', a: 'JustCall lists a minimum license of 2 on Team, Pro and Pro Plus.' },
       { q: 'Is OTO DIAL cheaper than JustCall?', a: 'On the listed prices, yes for small teams: JustCall Team with the 2-license minimum is $58/mo billed annually, compared with OTO DIAL Basic at $19.99/mo for one user or Super at $29.99/mo for two.' },
-      { q: 'Does OTO DIAL include a power dialer?', a: 'No. OTO DIAL focuses on calling, SMS, recordings and transcripts.' },
+      { q: 'Does OTO DIAL include a power dialer?', a: 'No. OTO DIAL focuses on calling, recordings and transcripts, with SMS on the Super plan.' },
     ],
     ctaTitle: 'Simple US calling for small teams',
   },

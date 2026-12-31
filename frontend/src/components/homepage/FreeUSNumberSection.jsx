@@ -4,7 +4,7 @@ const HIGHLIGHTS = [
   {
     title: 'Get a US Number Without a SIM Card',
     description:
-      'Provisioning happens fully online. Your affordable US virtual phone number routes voice and SMS inside OTODIAL—no storefront visit, plastic SIM, or eSIM juggling.',
+      'Provisioning happens fully online. Your affordable US virtual phone number routes voice calls inside OTODIAL, with SMS on the Super plan—no storefront visit, plastic SIM, or eSIM juggling.',
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 4h10l4 4v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z" />
@@ -12,9 +12,9 @@ const HIGHLIGHTS = [
     ),
   },
   {
-    title: 'Online US Phone Number for Calling & SMS',
+    title: 'Online US Phone Number for Calling',
     description:
-      'Treat this like your portable business phone number: unlimited US/Canada outbound calling plus two-way texting for sequences that need both channels.',
+      'Treat this like your portable business phone number: unlimited US/Canada outbound calling, plus two-way SMS on the Super plan for sequences that need both channels.',
     icon: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path
@@ -82,13 +82,13 @@ function FreeUSNumberSection() {
               >
                 Free US Virtual Number
               </PrefetchLink>
-              , we mean it is included with each active paid plan—a virtual US phone number you can activate for outbound calling &amp;
-              inbound SMS workflows without layering hidden carrier rents.
+              , we mean it is included with each active paid plan—a virtual US phone number you can activate for outbound calling without layering hidden carrier rents.
+              Inbound and outbound SMS are available on the Super plan.
             </p>
 
             <p className="text-base md:text-lg text-gray-600 dark:text-gray-400 leading-relaxed mb-10">
               This is deliberately not a gimmick texting app—it is telecom SaaS: receive calls online, originate remote
-              sales conversations, punch through voicemail follow-ups by SMS, and keep your outbound calling software
+              sales conversations, punch through voicemail follow-ups by SMS on the Super plan, and keep your outbound calling software
               stack consolidated.
             </p>
 
@@ -172,7 +172,7 @@ function FreeUSNumberSection() {
                   </div>
                 </div>
                 <div className="rounded-xl border border-gray-100 dark:border-slate-800 bg-gray-50/80 dark:bg-slate-950/40 p-3">
-                  <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">SMS channel</div>
+                  <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">SMS channel · Super plan</div>
                   <div className="font-semibold text-gray-900 dark:text-white text-sm">Online inbox</div>
                 </div>
               </div>
@@ -180,7 +180,7 @@ function FreeUSNumberSection() {
               <ul className="space-y-3">
                 {[
                   'Make outbound attempts to verified US destinations',
-                  'Send & receive two-way SMS with compliant opt-in workflows',
+                  'Send & receive two-way SMS on the Super plan with compliant opt-in workflows',
                   'Stay mobile—Safari-friendly web sessions keep you reachable',
                   'Retain your US virtual identity while subscriptions stay active',
                 ].map((line) => (

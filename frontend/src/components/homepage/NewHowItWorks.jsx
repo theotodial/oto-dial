@@ -26,9 +26,9 @@ const STEPS = [
   },
   {
     number: '03',
-    title: 'Start outbound calling & SMS',
+    title: 'Start outbound calling',
     description:
-      'Dial US numbers, send SMS, and run your full sales day from the browser. US/Canada calling is unlimited.',
+      'Dial US numbers and run your full sales day from the browser. US/Canada calling is unlimited, and SMS is available on the Super plan.',
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.95.68l1.5 4.5a1 1 0 01-.5 1.2L8 11a11 11 0 005 5l1.6-2.2a1 1 0 011.2-.5l4.5 1.5a1 1 0 01.7.95V19a2 2 0 01-2 2h-1C9.7 21 3 14.3 3 6V5z" />
@@ -50,7 +50,7 @@ function NewHowItWorks() {
           </h2>
           <p className="text-base md:text-lg text-gray-600 dark:text-gray-400 leading-relaxed">
             No carrier paperwork. No physical hardware. Just a browser-based US virtual number ready for outbound
-            calling and SMS.
+            calling, with SMS on the Super plan.
           </p>
         </div>
 

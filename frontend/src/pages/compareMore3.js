@@ -142,7 +142,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -328,7 +328,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -512,7 +512,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -696,7 +696,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -881,7 +881,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -1066,7 +1066,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -1250,7 +1250,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -1434,7 +1434,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -1618,7 +1618,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -1803,7 +1803,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -1987,7 +1987,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -2171,7 +2171,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -2355,7 +2355,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -2539,7 +2539,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -2723,7 +2723,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -2907,7 +2907,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -3091,7 +3091,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -3275,7 +3275,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -3459,7 +3459,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -3643,7 +3643,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -3827,7 +3827,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },
@@ -4011,7 +4011,7 @@ export const NEW_COMPARISONS_3 = [
       ],
       "oto": [
         "No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).",
-        "Focused on calling and SMS: no built-in video meetings or team chat.",
+        "Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.",
         "Basic does not include SMS; SMS is on Super (250 SMS segments/mo)."
       ]
     },

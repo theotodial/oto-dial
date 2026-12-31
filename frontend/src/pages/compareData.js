@@ -68,7 +68,7 @@ export const RINGCENTRAL = {
     ['Transcripts', 'Free post-call transcripts', 'Voicemail transcriptions included'],
     ['SMS', 'Super: 250 SMS segments/mo · Basic: no SMS', 'Core 25, Advanced 100, Ultra 200 SMS per user/mo'],
     ['Hardware', 'None needed: browser and Android app', 'Desk phone & conference phone rentals listed as included; mobile apps for iOS and Android'],
-    ['Meetings and team chat', 'Not included: focused on calling and SMS', 'HD meetings, team messaging and file sharing'],
+    ['Meetings and team chat', 'Not included: focused on calling, with SMS on the Super plan', 'HD meetings, team messaging and file sharing'],
   ],
   mathTitle: 'Concurrent lines pricing for small teams',
   mathSub: 'Monthly billing, before taxes and fees. RingCentral prices from its official pricing page as of Dec 2026.',
@@ -79,7 +79,7 @@ export const RINGCENTRAL = {
   ],
   sections: [
     { title: 'Browser VoIP without hardware', paragraphs: ['OTO DIAL works in Chrome, Edge or Safari and in the Android app. There are no desk phones to buy or set up.', 'RingCentral also offers mobile and desktop apps, and its plan comparison lists desk phone and conference phone rentals as included.'] },
-    { title: 'Built for calling, not a full suite', paragraphs: ['RingEX bundles video meetings, team messaging and file sharing. If your team mainly needs a US phone line for calls and texts, OTO DIAL keeps things focused and priced per plan instead of per user.'] },
+    { title: 'Built for calling, not a full suite', paragraphs: ['RingEX bundles video meetings, team messaging and file sharing. If your team mainly needs a US phone line for calls and texts, OTO DIAL keeps things focused and priced per plan instead of per user. SMS is available on the Super plan.'] },
     { title: 'Concurrent lines pricing', wide: true, paragraphs: ['RingEX Core is $30 per user/mo billed monthly ($20 paid annually). Two users cost $60/mo on monthly billing, and three users cost $90/mo.', 'OTO DIAL Super is $29.99/mo for 2 users and 2 concurrent lines. Each extra seat is $12/mo and adds 1 user and 1 concurrent line, so three users cost $41.99/mo.'] },
   ],
   faq: [

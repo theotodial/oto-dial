@@ -213,7 +213,7 @@ function BentoTile({ className, icon: I, title, body, children, i = 0 }) {
 function Bento() {
   return (
     <Section id="features">
-      <Heading eyebrow="Features" title="Everything a small team needs to call the US" sub="One US business line for calls, recordings, transcripts and texts — in the browser and on Android." />
+      <Heading eyebrow="Features" title="Everything a small team needs to call the US" sub="One US business line for calls, recordings and transcripts — in the browser and on Android. SMS is available on the Super plan." />
       <div className="mt-14 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-6 md:gap-5">
         <BentoTile i={0} className="md:col-span-4" icon={PhoneCall} title="Browser calling with your US number" body="Place and receive calls from Chrome, Edge or Safari. Pick your caller ID, dial from the keypad, and keep every conversation in one activity feed.">
           <div className="relative mt-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/10 md:-mb-16">

@@ -128,7 +128,7 @@ const PAGE_SEO = {
           description: 'Free US virtual number included with every calling plan',
         },
         description:
-          'Browser-based cloud calling platform with free US virtual number, outbound dialer, SMS, and telecom credit billing for freelancers and sales teams.',
+          'Browser-based cloud calling platform with free US virtual number, outbound dialer, and telecom credit billing for freelancers and sales teams. SMS is available on the Super plan.',
         url: 'https://otodial.com/free-us-virtual-number',
       },
     ],
@@ -206,7 +206,7 @@ const COMPETITOR_ALTERNATIVES = [
   { name: 'DialCentral', keyword: 'DialCentral alternative with free number included', note: 'Cloud phone alternative that bundles a US line instead of charging per-seat number fees.' },
   { name: 'Browser apps', keyword: 'Best browser phone apps that give a free US number', note: 'Free phone number app for PC without download — runs in Chrome, Safari, Edge.' },
   { name: 'TextNow-like apps', keyword: 'Apps like TextNow with business number included', note: 'Consumer UI replaced by telecom SaaS built for revenue teams.' },
-  { name: 'Web-based phone', keyword: 'Web based phone with included free phone line', note: 'Keypad, hold, mute, SMS inbox, and credits in one browser session.' },
+  { name: 'Web-based phone', keyword: 'Web based phone with included free phone line', note: 'Keypad, hold, mute, and credits in one browser session, plus an SMS inbox on the Super plan.' },
   { name: 'Cloud platforms', keyword: 'Cloud phone platforms that include a free number', note: 'Honest bundling — the US DID is part of the plan, not a hidden upsell.' },
   { name: 'Non-LLC apps', keyword: 'Non-LLC virtual number apps with free options', note: 'Activate as an individual freelancer with no corporate paperwork.' },
   { name: 'Virtual phone', keyword: 'Affordable virtual phone with free line included', note: 'Best cheap US number package for freelancers who need credibility fast.' },
@@ -220,7 +220,7 @@ const FREE_APP_COMPARISON = [
   { label: 'US virtual number bundled in plan', otodial: true, freeApps: false, detail: 'Every package includes a fully functional US line. Competitors often charge per-number fees.' },
   { label: 'Works for non-US residents', otodial: true, freeApps: 'varies', detail: 'Free US virtual number for non-residents — no SSN, LLC, or VPN required.' },
   { label: 'High-deliverability caller ID', otodial: true, freeApps: false, detail: 'Professional US identity for overseas sales, B2B outreach, and high-ticket closers.' },
-  { label: 'Browser web-dialer suite', otodial: true, freeApps: 'partial', detail: 'Full keypad, hold, mute, telecom credits, and SMS — free phone number app for PC without download.' },
+  { label: 'Browser web-dialer suite', otodial: true, freeApps: 'partial', detail: 'Full keypad, hold, mute, and telecom credits — free phone number app for PC without download. SMS is available on the Super plan.' },
   { label: 'Transparent telecom billing', otodial: true, freeApps: false, detail: 'Buy calling credits, get free US number. Fair metering instead of ad-supported mystery limits.' },
 ];
 
@@ -268,7 +268,7 @@ function SeoHeroPreview() {
         <div className="rounded-xl border border-dashed border-indigo-200 dark:border-indigo-500/30 bg-gradient-to-br from-indigo-50/80 to-white dark:from-indigo-500/10 dark:to-slate-900/40 p-6 text-center mb-7">
           <div className="text-[11px] uppercase tracking-[0.22em] font-semibold text-indigo-600 dark:text-indigo-400 mb-2">Your free US virtual number</div>
           <div className="text-3xl md:text-[2.125rem] font-bold text-gray-900 dark:text-white tabular-nums">+1 (415) 555&#8209;0188</div>
-          <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">Voice + SMS · works worldwide</div>
+          <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">Voice calling · works worldwide · SMS on the Super plan</div>
         </div>
         <div className="grid grid-cols-3 gap-2 mb-6">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map((k) => (
@@ -342,8 +342,8 @@ function FreeUsVirtualNumber() {
               </h1>
               <p className="text-lg md:text-xl text-gray-600 dark:text-gray-300 leading-relaxed max-w-2xl mx-auto lg:mx-0">
                 Don&apos;t pay extra for your line. Every OTODIAL package includes a fully functional US virtual phone
-                number for outbound calling and SMS with zero setup friction — no documentation, no VPN, and no SIM card
-                required.
+                number for outbound calling with zero setup friction — no documentation, no VPN, and no SIM card
+                required. Both Basic and Super include unlimited US/Canada calling; SMS is available on the Super plan.
               </p>
               <div className="flex flex-wrap gap-3 justify-center lg:justify-start">
                 {['No Setup Friction', 'No Documentation', 'No VPN Required'].map((pill) => (
@@ -389,8 +389,8 @@ function FreeUsVirtualNumber() {
                 Need a sales dialer with included US virtual number, browser dialer with free phone number, or
                 appointment setter tool with free US number? OTODIAL is a pay-as-you-go dialer with free US number
                 economics — every tier bundles the line. From cold calling tools with a free virtual line to virtual
-                assistant calling apps with a free US number, voice, SMS, and dialer controls live in one browser
-                workspace. Compare plans on the{' '}
+                assistant calling apps with a free US number, voice calling and dialer controls live in one browser
+                workspace, with SMS on the Super plan. Compare plans on the{' '}
                 <PrefetchLink to="/" className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">OTODIAL homepage</PrefetchLink>{' '}
                 or{' '}
                 <PrefetchLink to="/billing" className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">view pricing</PrefetchLink>.
@@ -448,7 +448,7 @@ function FreeUsVirtualNumber() {
                   {[
                     { step: '1', text: 'Create your OTODIAL account from anywhere — Philippines, India, Europe, LATAM, Africa.' },
                     { step: '2', text: 'Pick a plan or buy calling credits — your free US number activates with your cloud number US free registration plan.' },
-                    { step: '3', text: 'Open the browser dialer. Your US business phone line free with web dialer is ready for outbound and inbound SMS.' },
+                    { step: '3', text: 'Open the browser dialer. Your US business phone line free with web dialer is ready for outbound and inbound calls, with SMS on the Super plan.' },
                     { step: '4', text: 'Scale your remote agency phone system with free numbers for every rep — no SSN, no LLC, no VPN.' },
                   ].map((s) => (
                     <li key={s.step} className="flex gap-4">

@@ -14,7 +14,7 @@ export const OTO_FACTS = {
 // Shared, honest OTO DIAL limitations used in pros/cons.
 const OTO_LIMITS = [
   'No iPhone app yet: OTO DIAL runs in the browser on any device, and the Android app is a direct APK download (Google Play and App Store coming soon).',
-  'Focused on calling and SMS: no built-in video meetings or team chat.',
+  'Focused on calling, with SMS on the Super plan: no built-in video meetings or team chat.',
   'Basic does not include SMS; SMS is on Super (250 SMS segments/mo).',
 ];
 
@@ -160,7 +160,7 @@ export const NEW_COMPARISONS = [
       ['US/Canada calling', 'Unlimited US/Canada calling', 'HD calls listed on Connect plans'],
       ['Call transcripts', 'Free post-call transcripts', 'Real-time call transcription, voicemail transcription and AI Recaps'],
       ['Call recording', 'Included free', CHECK],
-      ['Meetings and messaging', 'Not included: focused on calling and SMS', 'AI-powered meetings and built-in messaging'],
+      ['Meetings and messaging', 'Not included: focused on calling, with SMS on the Super plan', 'AI-powered meetings and built-in messaging'],
       ['CRM integrations', 'Not a core focus', 'Pro adds key CRM integrations'],
       ['Call from outside the US', 'Browser and Android, no VPN needed', 'Calls can be placed from anywhere; international local numbers in 50+ countries'],
       ['Apps', 'Web browser + Android APK', 'Desktop, smartphones (iOS and Android), tablets, desk phones'],
@@ -199,7 +199,7 @@ export const NEW_COMPARISONS = [
       { q: 'Is OTO DIAL a good Dialpad alternative?', a: 'Yes, for small teams focused on US and Canadian calling. OTO DIAL uses plan pricing, and Super includes 2 users and 2 concurrent lines for $29.99/mo.' },
       { q: 'Is OTO DIAL cheaper than Dialpad?', a: 'For one user, Dialpad Connect Standard is listed at $15 per user/month, below OTO DIAL Basic at $19.99/mo. For two users, Connect Standard is $30/mo compared with OTO DIAL Super at $29.99/mo, and the gap grows with each added user.' },
       { q: 'Does OTO DIAL include call transcripts?', a: 'Yes. Post-call transcripts and call recordings are free on Basic and Super.' },
-      { q: 'Does OTO DIAL include video meetings?', a: 'No. OTO DIAL focuses on calling and SMS.' },
+      { q: 'Does OTO DIAL include video meetings?', a: 'No. OTO DIAL focuses on calling, with SMS on the Super plan.' },
     ],
     ctaTitle: 'Simple plan pricing for US calling',
   },
@@ -272,7 +272,7 @@ export const NEW_COMPARISONS = [
     description: 'A Nextiva alternative for small businesses: OTO DIAL offers unlimited US/Canada calling, free call recordings and free post-call transcripts with simple plan pricing, in the browser and on Android.',
     keywords: ['Nextiva alternative', 'Nextiva vs OTO DIAL', 'cheaper than Nextiva', 'Nextiva pricing', 'no VPN US number', 'small business VoIP'],
     h1: 'A Nextiva alternative with simple plan pricing',
-    intro: 'Nextiva has moved toward an AI-first customer experience platform with voice, texts, video, email and chat. If what you need is a dependable US business line, OTO DIAL focuses on calling and SMS, with unlimited US/Canada calling, free recordings and free post-call transcripts on every plan.',
+    intro: 'Nextiva has moved toward an AI-first customer experience platform with voice, texts, video, email and chat. If what you need is a dependable US business line, OTO DIAL focuses on calling, with SMS on the Super plan, and offers unlimited US/Canada calling, free recordings and free post-call transcripts on every plan.',
     card: 'Nextiva is an AI customer experience platform priced per user. OTO DIAL is a focused US calling line with plan pricing.',
     source: { label: 'Nextiva pricing (nextiva.com/pricing)', url: 'https://www.nextiva.com/pricing' },
     tableNote: 'Nextiva details from nextiva.com/pricing, as of Dec 2026. Nextiva states annual pricing reflects per-user, per-month rates with annual billing and that monthly billing rates are higher.',
@@ -282,7 +282,7 @@ export const NEW_COMPARISONS = [
       ['Call recording', 'Included free', 'Go: on demand · Business and CX: every call'],
       ['Transcripts', 'Free post-call transcripts', 'AI transcription: Go 10, Business 200 conversations per user/mo, CX unlimited'],
       ['SMS', 'Super: 250 SMS segments/mo · Basic: no SMS', 'Business SMS/MMS: Go 50, Business 500 per user/mo, CX unlimited'],
-      ['Channels', 'Calling and SMS', 'Voice, texts, video, email, team chat; live chat and WhatsApp on Business'],
+      ['Channels', 'Calling; SMS on the Super plan', 'Voice, texts, video, email, team chat; live chat and WhatsApp on Business'],
       ['Hardware', 'None needed', 'VoIP desk phone support on Business and CX; hardware sold separately'],
       ['Call from outside the US', 'Browser and Android, no VPN needed', CHECK],
       ['Apps', 'Web browser + Android APK', 'Desktop, mobile and browser apps'],
@@ -320,7 +320,7 @@ export const NEW_COMPARISONS = [
     faq: [
       { q: 'Is OTO DIAL a good Nextiva alternative?', a: 'Yes, if you mainly need US and Canadian calling. OTO DIAL includes free recordings and post-call transcripts on Basic and Super.' },
       { q: 'Is OTO DIAL cheaper than Nextiva?', a: 'On annual pricing, Nextiva Go is $10 per user/mo, which is lower than OTO DIAL for one or two users, though Nextiva says monthly billing rates are higher. If you want recording on every call, Nextiva lists that on Business at $25 per user/mo (annual).' },
-      { q: 'Does OTO DIAL include email and live chat?', a: 'No. OTO DIAL focuses on calling and SMS.' },
+      { q: 'Does OTO DIAL include email and live chat?', a: 'No. OTO DIAL focuses on calling, with SMS on the Super plan.' },
       { q: 'Can I use OTO DIAL without desk phones?', a: 'Yes. OTO DIAL runs in the browser and on Android.' },
     ],
     ctaTitle: 'A focused US business line, without the platform overhead',
@@ -382,7 +382,7 @@ export const NEW_COMPARISONS = [
       { q: 'Is OTO DIAL a good Aircall alternative for small teams?', a: 'Yes. OTO DIAL has no minimum seat count and uses plan pricing, starting at $19.99/mo for one user.' },
       { q: 'Does Aircall have a minimum number of licenses?', a: 'Aircall says Essentials and Professional require a minimum of 3 licenses.' },
       { q: 'Is OTO DIAL cheaper than Aircall?', a: 'For one to three users, yes on the listed prices: Aircall Essentials with the 3-license minimum is $90/mo billed annually, while OTO DIAL is $19.99/mo for one user, $29.99/mo for two and $41.99/mo for three.' },
-      { q: 'Does OTO DIAL integrate with CRMs?', a: 'CRM integrations are not a core focus of OTO DIAL. It focuses on calling, SMS, recordings and transcripts.' },
+      { q: 'Does OTO DIAL integrate with CRMs?', a: 'CRM integrations are not a core focus of OTO DIAL. It focuses on calling, recordings and transcripts, with SMS on the Super plan.' },
     ],
     ctaTitle: 'Start with one user, no license minimum',
   },
