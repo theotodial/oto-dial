@@ -91,7 +91,7 @@ function Blog() {
       canonicalEl.setAttribute('rel', 'canonical');
       document.head.appendChild(canonicalEl);
     }
-    canonicalEl.setAttribute('href', 'https://otodial.com/blog');
+    canonicalEl.setAttribute('href', 'https://otodial.com/blog/');
     const metaDescription = document.querySelector('meta[name="description"]');
     if (metaDescription) {
       metaDescription.setAttribute('content', 'Read our blog about virtual phone numbers, cloud calling, international SMS, and remote work tips. Learn how to use OTO DIAL for your business.');

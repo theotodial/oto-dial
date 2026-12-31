@@ -166,12 +166,12 @@ router.get("/sitemap.xml", async (_req, res) => {
     const urls = [
       { loc: `${baseUrl}/`, changefreq: "daily", priority: "1.0" },
       {
-        loc: `${baseUrl}/free-us-virtual-number`,
+        loc: `${baseUrl}/free-us-virtual-number/`,
         changefreq: "weekly",
         priority: "0.9",
         lastmod: new Date().toISOString()
       },
-      { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.8" },
+      { loc: `${baseUrl}/blog/`, changefreq: "daily", priority: "0.8" },
       // OTO DIAL marketing pages (prerendered by frontend/scripts/prerender-public.mjs)
       { loc: `${baseUrl}/dialer/`, changefreq: "weekly", priority: "0.9" },
       { loc: `${baseUrl}/compare/`, changefreq: "monthly", priority: "0.8" },
@@ -199,8 +199,9 @@ router.get("/sitemap.xml", async (_req, res) => {
     }
     for (const post of posts || []) {
       if (!post?.slug) continue;
+      if (seen.has(`${baseUrl}/blog/${encodeURIComponent(post.slug)}`)) continue;
       urls.push({
-        loc: `${baseUrl}/blog/${encodeURIComponent(post.slug)}`,
+        loc: `${baseUrl}/blog/${encodeURIComponent(post.slug)}/`,
         changefreq: "weekly",
         priority: "0.6",
         lastmod: (post.updatedAt || post.publishedAt || null)

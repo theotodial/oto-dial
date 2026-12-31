@@ -154,7 +154,7 @@ function BlogPost() {
         canonicalEl.setAttribute('rel', 'canonical');
         document.head.appendChild(canonicalEl);
       }
-      canonicalEl.setAttribute('href', `https://otodial.com/blog/${blog.slug}`);
+      canonicalEl.setAttribute('href', `https://otodial.com/blog/${blog.slug}/`);
     }
   }, [blog]);
 

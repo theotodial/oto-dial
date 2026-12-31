@@ -457,19 +457,24 @@ if (pw && chrome) {
       if (route.path === '/dialer') {
         html = html.replace('<head>', `<head>\n    <script>(function(){try{if(localStorage.getItem('token')){location.replace('/recents');}}catch(e){}})();</script>`);
       }
-      if (!/<link rel="canonical"/.test(html)) {
-        html = html.replace('</head>', '    <link rel="canonical" href="' + SITE + route.path + '">\n  </head>');
-      } else if (/^\/(blog|free-us-virtual-number)/.test(route.path)) {
-        html = html.replace(/<link rel="canonical" href="[^"]*"/, '<link rel="canonical" href="' + SITE + route.path + '"');
-      }
       if (/^\/(blog|free-us-virtual-number)/.test(route.path)) {
-        html = html.replace(/<meta property="og:url" content="[^"]*"/, '<meta property="og:url" content="' + SITE + route.path + '"');
+        const want = SITE + route.path + '/';
+        html = html.replace(/<link[^>]*rel="canonical"[^>]*>\s*/g, '');
+        html = html.replace('</head>', '    <link rel="canonical" href="' + want + '">\n  </head>');
+        html = html.replace(/<meta[^>]*(?:property|name)="og:url"[^>]*>\s*/g, '');
+        html = html.replace('</head>', '    <meta property="og:url" content="' + want + '">\n  </head>');
+      } else if (!/<link[^>]*rel="canonical"/.test(html)) {
+        html = html.replace('</head>', '    <link rel="canonical" href="' + SITE + route.path + '">\n  </head>');
       }
       if (!/<meta name="description"/.test(html) && route.description) {
         html = html.replace('</head>', '    <meta name="description" content="' + esc(route.description) + '">\n  </head>');
       }
       if (!/property="og:title"/.test(html)) {
         html = html.replace('</head>', '    <meta property="og:title" content="' + esc(route.title) + '">\n    <meta property="og:description" content="' + esc(route.description || '') + '">\n    <meta property="og:url" content="' + SITE + route.path + '">\n  </head>');
+      }
+      if (/^\/(blog|free-us-virtual-number)/.test(route.path)) {
+        const want = SITE + route.path + '/';
+        html = html.replace(/<meta[^>]*property="og:url"[^>]*>\s*/g, (m) => (m.includes('"' + want + '"') ? m : ''));
       }
       html = html.replace('<head>', '<head>\n    <!-- prerendered by scripts/prerender-public.mjs -->');
       writeRoute(route, html);
