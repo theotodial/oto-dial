@@ -55,7 +55,7 @@ export default function CallbackReminder() {
     };
   }, []);
 
-  const visible = due.filter((cb) => dismissed[cb._id] !== cb.scheduledAt).slice(0, 3);
+  const visible = due.filter((cb) => dismissed[cb._id] !== cb.scheduledAt).slice(0, 2);
   if (!visible.length) return null;
 
   const dismiss = (cb) => {
@@ -78,7 +78,7 @@ export default function CallbackReminder() {
   };
 
   return (
-    <div className="pointer-events-none fixed bottom-24 right-3 z-[58] flex w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-2 lg:bottom-5 lg:right-5" aria-live="polite">
+    <div className="pointer-events-none fixed left-16 right-3 top-3 z-[54] flex flex-col gap-2 sm:left-auto sm:w-[22rem] lg:bottom-24 lg:right-5 lg:top-auto" aria-live="polite">
       {visible.map((cb) => (
         <div key={cb._id} className="pointer-events-auto rounded-2xl border border-indigo-200 bg-white p-4 shadow-xl dark:border-indigo-500/30 dark:bg-slate-800">
           <div className="flex items-start gap-3">

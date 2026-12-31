@@ -300,7 +300,7 @@ export default function ImportLeadsModal({ open, onClose, onImported, initial = 
                 <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Assign leads</h4>
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
                   {[['none', "Don't assign"], ['single', 'One person'], ['round_robin', 'Split evenly']].map(([k, l]) => (
-                    <button key={k} type="button" onClick={() => { setAssignMode(k); setAssignIds(k === 'none' ? [] : assignIds); }} className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${assignMode === k ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300' : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'}`}>
+                    <button key={k} type="button" onClick={() => { setAssignMode(k); setAssignIds(k === 'none' ? [] : k === 'round_robin' ? team.map((a) => a.id) : team.slice(0, 1).map((a) => a.id)); }} className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${assignMode === k ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300' : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'}`}>
                       {l}
                     </button>
                   ))}
@@ -356,7 +356,7 @@ export default function ImportLeadsModal({ open, onClose, onImported, initial = 
           {error && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</p>}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-gray-100 px-5 py-4 sm:flex-row sm:justify-end dark:border-slate-800">
+        <div className="grid auto-cols-fr grid-flow-col gap-2 border-t border-gray-100 px-5 py-4 sm:flex sm:justify-end dark:border-slate-800">
           {step === 1 && <button type="button" onClick={() => setStep(0)} disabled={busy} className={btnGhost}>Back</button>}
           {step === 2 && <button type="button" onClick={() => setStep(1)} disabled={busy} className={btnGhost}>Back</button>}
           {step < 3 && <button type="button" onClick={onClose} disabled={busy} className={btnGhost}>Cancel</button>}
