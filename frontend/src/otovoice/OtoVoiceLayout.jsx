@@ -14,6 +14,9 @@ import { BarChart3, Code2,
   BookOpen,
   Megaphone,
   FlaskConical,
+  ClipboardList,
+  History,
+  Lock,
   Zap,
   PanelLeftClose,
   PanelLeftOpen,
@@ -22,7 +25,7 @@ import { BarChart3, Code2,
 import "./otovoice.css";
 import { reportFirstTestCall } from "../lib/analytics";
 import logo from "../assets/otodial-logo.png";
-import { getProviderStatus, setTestMode as apiSetTestMode } from "./api";
+import { getProviderStatus, getRecentsEligibility, setTestMode as apiSetTestMode } from "./api";
 import ProductLockCard from "../components/ProductLockCard";
 import API from "../api";
 
@@ -41,6 +44,8 @@ const navGroups = [
     items: [
       { to: "/otovoice/test-lab", label: "Test Lab", icon: Mic, title: "Test Lab", sub: "Talk to your agents in real time" },
       { to: "/otovoice/calls", label: "Call Logs", icon: PhoneCall, title: "Call Logs", sub: "Recordings, transcripts and QA" },
+      { to: "/otovoice/followups", label: "Follow-Ups", icon: ClipboardList, title: "Follow-Ups", sub: "Callbacks, SMS, email and bookings" },
+      { to: "/otovoice/recents", label: "Recents", icon: History, title: "Recents", sub: "Call history for this OTO Voice account" },
       { to: "/otovoice/analytics", label: "Analytics", icon: BarChart3, title: "Analytics", sub: "Success, latency, cost and outcomes" },
     ],
   },
@@ -94,12 +99,16 @@ export default function OtoVoiceLayout({ children }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("otovoice_sidebar") === "collapsed");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [voiceLocked, setVoiceLocked] = useState(false);
+  const [recentsLocked, setRecentsLocked] = useState(false);
 
   const refreshStatus = useCallback(() => {
     getProviderStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
 
   useEffect(refreshStatus, [refreshStatus]);
+  useEffect(() => {
+    getRecentsEligibility().then((e) => setRecentsLocked(e?.eligible === false)).catch(() => setRecentsLocked(false));
+  }, [location.pathname]);
   useEffect(() => {
     API.get("/api/product-access")
       .then((res) => setVoiceLocked(res?.data?.otovoice?.active !== true))
@@ -192,6 +201,7 @@ export default function OtoVoiceLayout({ children }) {
                     >
                       <Icon />
                       {!isCollapsed && <span>{item.label}</span>}
+                      {item.to === "/otovoice/recents" && recentsLocked && <Lock size={12} style={{ marginLeft: "auto" }} />}
                     </NavLink>
                   );
                 })}

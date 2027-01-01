@@ -139,12 +139,77 @@ async function processNumberAddonEvent(event, deps = {}) {
   }
 }
 
+export function isExtraLineEvent(event, env = process.env) {
+  const obj = event?.data?.object || {};
+  if (event.type.startsWith("checkout.session.")) return obj.metadata?.kind === "extra_line";
+  if (event.type.startsWith("invoice.")) {
+    if (invoiceSubscriptionMeta(obj).kind === "extra_line") return true;
+    const kinds = (obj.lines?.data || []).map((l) => resolvePrice(linePriceId(l), env)?.kind).filter(Boolean);
+    return kinds.length > 0 && kinds.every((k) => k === "extra_line");
+  }
+  if (event.type.startsWith("customer.subscription.")) {
+    if (obj.metadata?.kind === "extra_line") return true;
+    const kinds = subscriptionPriceIds(obj).map((id) => resolvePrice(id, env)?.kind).filter(Boolean);
+    return kinds.includes("extra_line") && !kinds.includes("plan");
+  }
+  return false;
+}
+
+async function extraLineQtyFromSub(sub, env) {
+  let qty = 0;
+  for (const item of sub?.items?.data || []) {
+    const pid = typeof item?.price === "string" ? item.price : item?.price?.id;
+    if (resolvePrice(pid, env)?.kind === "extra_line") qty += Math.max(0, Number(item.quantity) || 0);
+  }
+  return qty;
+}
+
+async function processExtraLineEvent(event, ctx, deps = {}) {
+  const W = deps.OtoVoiceWallet || OtoVoiceWallet;
+  const env = deps.env || process.env;
+  const obj = event.data.object || {};
+  const stripe = deps.stripe || defaultStripe();
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const meta = obj.metadata || {};
+      if (!isOid(meta.otovoiceUserId)) return { skipped: "no_user" };
+      const subId = typeof obj.subscription === "string" ? obj.subscription : obj.subscription?.id || "";
+      let qty = 1;
+      if (subId) {
+        try {
+          const sub = await stripe.subscriptions.retrieve(subId);
+          qty = Math.max(1, await extraLineQtyFromSub(sub, env));
+        } catch {
+          qty = 1;
+        }
+      }
+      await W.findOneAndUpdate(
+        { userId: meta.otovoiceUserId },
+        { $set: { extraConcurrentLines: qty, stripeExtraLineSubscriptionId: subId, ...(obj.customer ? { stripeCustomerId: String(obj.customer) } : {}) }, $setOnInsert: { balanceUsd: 0, billingMode: "payg" } },
+        { upsert: true }
+      );
+      return { extraConcurrentLines: qty };
+    }
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted": {
+      const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId: obj.id, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      const qty = event.type.endsWith("deleted") ? 0 : await extraLineQtyFromSub(obj, env);
+      await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: qty, stripeExtraLineSubscriptionId: event.type.endsWith("deleted") ? "" : obj.id } });
+      return { extraConcurrentLines: qty };
+    }
+    default:
+      return { skipped: "extra_line_event" };
+  }
+}
+
 export async function processOtoVoiceEvent(event, ctx, deps = {}) {
   const W = deps.OtoVoiceWallet || OtoVoiceWallet;
   const L = deps.OtoVoiceWalletLedger || OtoVoiceWalletLedger;
   const env = deps.env || process.env;
   const obj = event.data.object || {};
   if (isNumberAddonEvent(event, env)) return processNumberAddonEvent(event, deps);
+  if (isExtraLineEvent(event, env)) return processExtraLineEvent(event, ctx, deps);
 
   switch (event.type) {
     case "checkout.session.completed": {
@@ -253,6 +318,8 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
         Object.assign(set, { plan: plan.key, includedMinutesTotal: plan.includedMinutes, includedMinutesRemaining: Math.max(0, plan.includedMinutes - used), includedNumbersQuota: Number(wallet.numberLimitOverride || 0) > 0 ? Number(wallet.numberLimitOverride) : 1 });
         await L.create({ userId: wallet.userId, type: "subscription_change", plan: plan.key, stripeEventId: event.id, stripeObjectId: obj.id, note: `Plan changed ${wallet.plan} -> ${plan.key}; ${used} min already used this cycle` });
       }
+      const extraQty = await extraLineQtyFromSub(obj, env);
+      if (extraQty > 0) set.extraConcurrentLines = extraQty;
       await W.updateOne({ _id: wallet._id }, { $set: set });
       return { updated: true, plan: set.plan || wallet.plan, status };
     }

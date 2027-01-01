@@ -204,6 +204,10 @@ export async function settleAndAnalyzeCall({
         const agentDoc = await OtoVoiceAgent.findOne({ _id: agentId, userId }).lean();
         if (agentDoc) await runPostCallLearning({ userId, agent: agentDoc, callId, transcript, analysis, integration });
       }
+      if (!models && callId && OtoVoiceAgent.db?.readyState === 1) {
+        const { runPostCallFollowups } = await import("../followups/followups.js");
+        await runPostCallFollowups({ callId, userId, agentId }).catch(() => null);
+      }
     } catch {}
   })();
 

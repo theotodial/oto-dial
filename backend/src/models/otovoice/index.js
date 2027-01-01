@@ -13,3 +13,5 @@ export { default as OtoVoiceWebhookDelivery } from "./OtoVoiceWebhookDelivery.js
 export { default as OtoVoiceKbSuggestion } from "./OtoVoiceKbSuggestion.js";
 export { default as OtoVoiceWalletLedger } from "./OtoVoiceWalletLedger.js";
 export { default as OtoVoiceStripeEvent } from "./OtoVoiceStripeEvent.js";
+export { default as OtoVoiceFollowUp } from "./OtoVoiceFollowUp.js";
+export { default as OtoVoiceMessageLog } from "./OtoVoiceMessageLog.js";

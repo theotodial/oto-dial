@@ -156,6 +156,7 @@ import { handleWidgetConfig, handleWidgetIce, handleWidgetOffer, WIDGET_PREFIX }
 import { createRateLimiter } from "./src/middleware/simpleRateLimit.js";
 import { attachFsStreamProxy, startFsPhone } from "./src/services/otovoice/phone/fsPhone.js";
 import { attachPhoneStreamProxy, handlePhoneAction, handlePhoneEvent, handlePhoneReport, PHONE_ACTION_PATH, PHONE_EVENTS_PATH, PHONE_REPORT_PATH } from "./src/services/otovoice/phone/telnyxPhone.js";
+import { handleTelnyxEmailWebhook } from "./src/routes/otovoiceFollowupsRoutes.js";
 import { startCleanupTimer as startRecordingCleanup } from "./src/services/recordingService.js";
 import usageStatisticsRoutes from "./src/routes/usageStatistics.js";
 import supportRoutes from "./src/routes/supportRoutes.js";
@@ -383,6 +384,7 @@ app.use("/api/webhooks", stripeEmailWebhook);
 // OTO Voice Stripe webhook: own endpoint + secret (STRIPE_WEBHOOK_SECRET_OTOVOICE), raw body, before JSON parsing.
 const otovoiceStripeWebhook = createOtoVoiceStripeWebhookHandler();
 app.post("/api/otovoice/webhooks/stripe", express.raw({ type: "application/json" }), (req, res) => otovoiceStripeWebhook(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
+app.post("/api/otovoice/webhooks/telnyx-email", express.json({ limit: "1mb" }), (req, res) => handleTelnyxEmailWebhook(req, res).catch(() => { if (!res.headersSent) res.status(200).json({ ok: true }); }));
 
 app.use(
   express.json({

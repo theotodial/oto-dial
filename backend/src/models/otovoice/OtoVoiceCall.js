@@ -91,6 +91,12 @@ const OtoVoiceCallSchema = new Schema(
     toNumber: { type: String, default: "" },
     fromNumber: { type: String, default: "" },
     calendarEventId: { type: String, default: "" },
+    bookingStatus: { type: String, default: "" },
+    bookingEventId: { type: String, default: "" },
+    bookingStart: { type: Date, default: null },
+    postCallSms: { type: Schema.Types.Mixed, default: null },
+    postCallEmail: { type: Schema.Types.Mixed, default: null },
+    concurrencyLimitHit: { type: Boolean, default: false },
     turnLatencies: [
       {
         turn: { type: Number },

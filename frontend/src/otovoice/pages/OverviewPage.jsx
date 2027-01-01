@@ -23,6 +23,7 @@ import NumberTrustBadges from "../components/NumberTrustBadges";
 import GetNumberPanel from "../components/GetNumberPanel";
 import { PageHero, StatCard, Card, EmptyState, SkeletonRows, StatusBadge } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
+import ConcurrencyMeter from "../components/ConcurrencyMeter";
 
 const formatDuration = (seconds) => {
   const s = Math.round(Number(seconds) || 0);
@@ -127,6 +128,8 @@ export default function OverviewPage() {
           </>
         }
       />
+
+      <ConcurrencyMeter />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 ov-stagger">
         <StatCard loading={loading} label="Total AI calls" value={overview?.totalCalls ?? 0} icon={PhoneCall} hint="All time" glow="#38bdf8" />

@@ -188,6 +188,61 @@ def build_call_tools(phone_tools: dict, meta: dict):
             await params.result_callback({"ok": bool(out.get("ok")), "note": note})
 
         handlers["transfer_call"] = _transfer
+        schemas.append(FunctionSchema(
+            name="transfer_to_human",
+            description="Transfer the live call to a human agent. Use when the caller asks for a person, mentions a billing dispute, or needs urgent dispatch. Pass a short reason and a one-sentence summary.",
+            properties={
+                "reason": {"type": "string", "description": "Why the caller needs a human."},
+                "summary": {"type": "string", "description": "One sentence for the human: who the caller is and what they need."},
+            },
+            required=["reason"],
+        ))
+
+        async def _transfer_human(params):
+            args = params.arguments or {}
+            out = await _act("transfer_to_human", str(args.get("reason") or ""), {"summary": str(args.get("summary") or "")[:400], "destination": str(args.get("destination") or "")[:60]})
+            if out.get("ok") and out.get("mode") in ("warm", "warm_whisper"):
+                note = "Say one short line like 'Please hold one moment while I get someone for you.' and nothing else."
+            elif out.get("ok"):
+                note = "Connecting now; say one short line like 'Connecting you now, one sec.'"
+            else:
+                note = "Transfer is not available; offer to take a message instead."
+            await params.result_callback({"ok": bool(out.get("ok")), "note": note})
+
+        handlers["transfer_to_human"] = _transfer_human
+    if phone_tools.get("calendar"):
+        schemas.append(FunctionSchema(
+            name="check_available_slots",
+            description="Check open appointment slots for a date. Use before offering times to the caller.",
+            properties={"date": {"type": "string", "description": "Date to check, YYYY-MM-DD."}},
+            required=["date"],
+        ))
+
+        async def _slots(params):
+            args = params.arguments or {}
+            out = await _act("check_available_slots", "", {"date": str(args.get("date") or "")[:10]}, timeout=12)
+            await params.result_callback(out if isinstance(out, dict) else {"ok": False})
+
+        handlers["check_available_slots"] = _slots
+        schemas.append(FunctionSchema(
+            name="book_appointment",
+            description="Book an appointment for the caller after they pick a time.",
+            properties={
+                "caller_name": {"type": "string"},
+                "caller_phone": {"type": "string"},
+                "caller_email": {"type": "string"},
+                "start_time": {"type": "string", "description": "ISO start time the caller chose."},
+                "notes": {"type": "string"},
+            },
+            required=["caller_name", "start_time"],
+        ))
+
+        async def _book(params):
+            args = dict(params.arguments or {})
+            out = await _act("book_appointment", "", {"args": args, "caller_name": str(args.get("caller_name") or "")[:80], "start_time": str(args.get("start_time") or "")[:40]}, timeout=12)
+            await params.result_callback(out if isinstance(out, dict) else {"ok": False})
+
+        handlers["book_appointment"] = _book
     if phone_tools.get("dtmf"):
         schemas.append(FunctionSchema(
             name="press_digits",

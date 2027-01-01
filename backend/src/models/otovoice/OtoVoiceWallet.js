@@ -36,6 +36,9 @@ const OtoVoiceWalletSchema = new Schema(
     // Funnel analytics (additive): set once when the user's first OTO Voice Test Lab or real call is reported.
     firstTestCallAt: { type: Date, default: null },
     numberLimitOverride: { type: Number, default: 0 },
+    extraConcurrentLines: { type: Number, default: 0 },
+    stripeExtraLineItemId: { type: String, default: "" },
+    stripeExtraLineSubscriptionId: { type: String, default: "" },
   },
   { collection: "otovoice_wallets", timestamps: true }
 );

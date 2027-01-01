@@ -553,6 +553,51 @@ export async function rotateSip(agentId) {
 }
 
 // --- QA trends
+export async function getConcurrency() {
+  const { data } = await axiosInstance.get(`${BASE}/concurrency`);
+  return asObject(data);
+}
+
+export async function addExtraLine() {
+  const { data } = await axiosInstance.post("/api/billing/extra-line", {});
+  return asObject(data);
+}
+
+export async function listFollowups(params = {}) {
+  const { data } = await axiosInstance.get(`${BASE}/followups`, { params });
+  return asObject(data);
+}
+
+export async function getFollowup(id) {
+  const { data } = await axiosInstance.get(`${BASE}/followups/${encodeURIComponent(id)}`);
+  return asObject(data);
+}
+
+export async function patchFollowup(id, payload) {
+  const { data } = await axiosInstance.patch(`${BASE}/followups/${encodeURIComponent(id)}`, payload);
+  return asObject(data);
+}
+
+export async function sendFollowupSms(id, payload = {}) {
+  const { data } = await axiosInstance.post(`${BASE}/followups/${encodeURIComponent(id)}/sms`, payload);
+  return asObject(data);
+}
+
+export async function sendFollowupEmail(id, payload = {}) {
+  const { data } = await axiosInstance.post(`${BASE}/followups/${encodeURIComponent(id)}/email`, payload);
+  return asObject(data);
+}
+
+export async function getRecentsEligibility() {
+  const { data } = await axiosInstance.get(`${BASE}/recents/eligibility`);
+  return asObject(data);
+}
+
+export async function listRecents(params = {}) {
+  const { data } = await axiosInstance.get(`${BASE}/recents`, { params });
+  return asObject(data);
+}
+
 export async function getQaTrends({ days = 30, real = false, agentId = "" } = {}) {
   const { data } = await axiosInstance.get(`${BASE}/analytics/qa`, { params: { days, ...(real ? { real: 1 } : {}), ...(agentId ? { agentId } : {}) } });
   return asObject(data);

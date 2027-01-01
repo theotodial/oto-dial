@@ -4,6 +4,7 @@ import { getBillingSummary, createBillingCheckout, openBillingPortal } from "../
 import { StatCard, Card, EmptyState, SkeletonRows, useToasts } from "../components/ui";
 import { useOtoVoice } from "../OtoVoiceLayout";
 import { trackCheckoutStarted } from "../../lib/analytics";
+import ConcurrencyMeter from "../components/ConcurrencyMeter";
 
 const money = (n) => `$${Number(n || 0).toFixed(2)}`;
 const billingErr = (e, fallback) => e?.response?.data?.message || e?.response?.data?.error || e?.message || fallback;
@@ -151,6 +152,8 @@ export default function BillingPage() {
           </div>
         )}
       </div>
+
+      <ConcurrencyMeter />
 
       {loadError && (
         <div className="ov-card flex items-center justify-between gap-3 flex-wrap" style={{ padding: 14, borderColor: "var(--ov-warn-border)", background: "var(--ov-warn-bg)" }}>

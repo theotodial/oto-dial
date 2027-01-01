@@ -15,6 +15,7 @@ export const PRICE_ENV_NAMES = Object.freeze([
   "STRIPE_PRICE_PAYG_100",
   "STRIPE_PRICE_NUM_LOCAL",
   "STRIPE_PRICE_NUM_TOLLFREE",
+  "STRIPE_PRICE_EXTRA_LINE",
 ]);
 
 /** Voice tiers: "standard" = Deepgram Aura / edge voices, "cartesia" = Cartesia Sonic voices. */
@@ -37,7 +38,8 @@ export const PLANS = Object.freeze({
     includedNumbers: 1,
     coveredTiers: Object.freeze(["standard"]),
     overage: Object.freeze({ standard: 0.08, cartesia: 0.11 }),
-    features: Object.freeze(["1 US number", "200 Standard voice minutes / month", "Cartesia calls billed from wallet at $0.11/min", "Overage $0.08/min Standard"]),
+    includedConcurrentLines: 3,
+    features: Object.freeze(["1 US number", "200 Standard voice minutes / month", "3 concurrent lines", "Cartesia calls billed from wallet at $0.11/min", "Overage $0.08/min Standard"]),
   }),
   pro: Object.freeze({
     key: "pro",
@@ -48,7 +50,8 @@ export const PLANS = Object.freeze({
     includedNumbers: 1,
     coveredTiers: Object.freeze(["standard", "cartesia"]),
     overage: Object.freeze({ standard: 0.08, cartesia: 0.11 }),
-    features: Object.freeze(["1 dedicated US number", "900 minutes / month, Cartesia voices included", "Overage $0.08 Standard / $0.11 Cartesia"]),
+    includedConcurrentLines: 10,
+    features: Object.freeze(["1 dedicated US number", "900 minutes / month, Cartesia voices included", "10 concurrent lines", "Overage $0.08 Standard / $0.11 Cartesia"]),
   }),
   elite: Object.freeze({
     key: "elite",
@@ -59,7 +62,8 @@ export const PLANS = Object.freeze({
     includedNumbers: 1,
     coveredTiers: Object.freeze(["standard", "cartesia"]),
     overage: Object.freeze({ standard: 0.07, cartesia: 0.1 }),
-    features: Object.freeze(["1 dedicated US number", "3,000 minutes / month, Cartesia voices included", "Overage $0.07 Standard / $0.10 Cartesia"]),
+    includedConcurrentLines: 25,
+    features: Object.freeze(["1 dedicated US number", "3,000 minutes / month, Cartesia voices included", "25 concurrent lines", "Overage $0.07 Standard / $0.10 Cartesia"]),
   }),
 });
 
@@ -76,6 +80,13 @@ export const NUMBER_ADDONS = Object.freeze([
   Object.freeze({ key: "num_local", priceEnv: "STRIPE_PRICE_NUM_LOCAL", monthlyUsd: 3.99, sellable: true }),
   Object.freeze({ key: "num_tollfree", priceEnv: "STRIPE_PRICE_NUM_TOLLFREE", monthlyUsd: 5.99, sellable: true }),
 ]);
+
+export const EXTRA_LINE_ADDON = Object.freeze({
+  key: "extra_line",
+  priceEnv: "STRIPE_PRICE_EXTRA_LINE",
+  monthlyUsd: 8,
+  sellable: true,
+});
 
 const clean = (v) => String(v || "").trim();
 
@@ -94,6 +105,8 @@ export function buildPriceMap(env = process.env) {
     const id = clean(env[n.priceEnv]);
     if (id) map.set(id, { kind: "number_addon", mode: "subscription", envName: n.priceEnv, addonKey: n.key, amountUsd: n.monthlyUsd, sellable: n.sellable });
   }
+  const extraId = clean(env[EXTRA_LINE_ADDON.priceEnv]);
+  if (extraId) map.set(extraId, { kind: "extra_line", mode: "subscription", envName: EXTRA_LINE_ADDON.priceEnv, addonKey: EXTRA_LINE_ADDON.key, amountUsd: EXTRA_LINE_ADDON.monthlyUsd, sellable: true });
   return map;
 }
 
@@ -115,8 +128,10 @@ export function publicCatalog(env = process.env) {
   return {
     plans: Object.values(PLANS).map((p) => ({
       key: p.key, name: p.name, monthlyUsd: p.monthlyUsd, includedMinutes: p.includedMinutes, includedNumbers: p.includedNumbers,
-      coveredTiers: [...p.coveredTiers], overage: { ...p.overage }, features: [...p.features], priceId: priceIdFor(p.priceEnv, env) || null,
+      includedConcurrentLines: p.includedConcurrentLines, coveredTiers: [...p.coveredTiers], overage: { ...p.overage }, features: [...p.features], priceId: priceIdFor(p.priceEnv, env) || null,
     })),
+    extraLine: { monthlyUsd: EXTRA_LINE_ADDON.monthlyUsd, priceId: priceIdFor(EXTRA_LINE_ADDON.priceEnv, env) || null },
+    paygIncludedConcurrentLines: 1,
     topups: TOPUPS.map((t) => ({ key: t.key, amountUsd: t.amountUsd, firstDeposit: !!t.firstDeposit, reloadOnly: !!t.reloadOnly, priceId: priceIdFor(t.priceEnv, env) || null })),
     paygRates: { ...PAYG_RATES },
     smsPerSegmentUsd: SMS_RATE_PER_SEGMENT_USD,

@@ -76,7 +76,19 @@ const initialForm = () => ({
   amdEnabled: false,
   interruptionSensitivity: 'medium',
   transferNumber: '',
+  transferEnabled: false,
+  transferConditions: '',
   transferMode: 'cold',
+  postCallSmsEnabled: false,
+  postCallSmsTemplate: 'Hi {{caller_name}}, thanks for calling {{business_name}}. {{summary}} Book: {{booking_link}}',
+  postCallEmailEnabled: false,
+  replyToEmail: '',
+  calendarProvider: 'none',
+  calApiKey: '',
+  calEventTypeId: '',
+  bookingWebhookUrl: '',
+  bookingWebhookSecret: '',
+  bookingLink: '',
   transferWhisper: '',
   transferFallback: 'resume_ai',
   transferTimeoutSecs: 25,
@@ -385,7 +397,19 @@ export default function AgentsPage() {
       amdEnabled: agent.amdEnabled ?? false,
       interruptionSensitivity: agent.interruptionSensitivity ?? 'medium',
       transferNumber: agent.transferNumber ?? '',
-      transferMode: agent.transferMode === 'warm' ? 'warm' : 'cold',
+      transferEnabled: Boolean(agent.transferEnabled || agent.transferNumber),
+      transferConditions: agent.transferConditions ?? '',
+      transferMode: agent.transferMode === 'warm_whisper' ? 'warm_whisper' : agent.transferMode === 'warm' ? 'warm' : 'cold',
+      postCallSmsEnabled: Boolean(agent.postCallSmsEnabled),
+      postCallSmsTemplate: agent.postCallSmsTemplate || 'Hi {{caller_name}}, thanks for calling {{business_name}}. {{summary}} Book: {{booking_link}}',
+      postCallEmailEnabled: Boolean(agent.postCallEmailEnabled || agent.postCall?.sendFollowUpEmail),
+      replyToEmail: agent.replyToEmail ?? '',
+      calendarProvider: ['calcom', 'webhook'].includes(agent.calendarProvider) ? agent.calendarProvider : 'none',
+      calApiKey: agent.calApiKey || '',
+      calEventTypeId: agent.calEventTypeId ?? '',
+      bookingWebhookUrl: agent.bookingWebhookUrl ?? '',
+      bookingWebhookSecret: agent.bookingWebhookSecret || '',
+      bookingLink: agent.bookingLink ?? '',
       transferWhisper: agent.transferWhisper ?? '',
       transferFallback: agent.transferFallback === 'end_call' ? 'end_call' : 'resume_ai',
       transferTimeoutSecs: agent.transferTimeoutSecs ?? 25,
@@ -1089,8 +1113,44 @@ export default function AgentsPage() {
                       <span className="ov-label">After the call</span>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <ToggleRow icon={Sparkles} title="Auto-analyze" text="Summary, QA score and outcomes" checked={form.postCall.autoAnalyze} onChange={(v) => handleNestedChange('postCall', 'autoAnalyze', v)} />
-                        <ToggleRow icon={Mail} title="Follow-up email" text="Draft and send a recap email" checked={form.postCall.sendFollowUpEmail} onChange={(v) => handleNestedChange('postCall', 'sendFollowUpEmail', v)} />
+                        <ToggleRow icon={Mail} title="Follow-up email" text="Draft and send a recap email" checked={form.postCall.sendFollowUpEmail} onChange={(v) => { handleNestedChange('postCall', 'sendFollowUpEmail', v); handleChange('postCallEmailEnabled', v); }} />
+                        <ToggleRow icon={Mail} title="Post-call SMS" text="Text the caller after the call ends" checked={Boolean(form.postCallSmsEnabled)} onChange={(v) => handleChange('postCallSmsEnabled', v)} />
                       </div>
+                    </div>
+                    {form.postCallSmsEnabled && (
+                      <Field label="SMS template" help="Variables: {{caller_name}}, {{business_name}}, {{booking_link}}, {{summary}}">
+                        <textarea className="ov-input" rows={3} maxLength={800} value={form.postCallSmsTemplate || ''} onChange={(e) => handleChange('postCallSmsTemplate', e.target.value)} />
+                      </Field>
+                    )}
+                    {(form.postCallEmailEnabled || form.postCall.sendFollowUpEmail) && (
+                      <Field label="Reply-to email" help="Your business inbox. Recipients reply here; mail is sent from OTO Voice.">
+                        <input className="ov-input" type="email" placeholder="frontdesk@yourbusiness.com" value={form.replyToEmail || ''} onChange={(e) => handleChange('replyToEmail', e.target.value)} />
+                      </Field>
+                    )}
+                    <div className="ov-card-alt flex flex-col gap-3" style={{ padding: 12 }}>
+                      <div style={{ fontWeight: 700 }}>Calendar integration</div>
+                      <Field label="Provider">
+                        <select className="ov-select" value={form.calendarProvider || 'none'} onChange={(e) => handleChange('calendarProvider', e.target.value)}>
+                          <option value="none">None (Google Calendar connector if linked)</option>
+                          <option value="calcom">Cal.com API</option>
+                          <option value="webhook">Custom booking webhook (Zapier / Make / GHL / n8n)</option>
+                        </select>
+                      </Field>
+                      {form.calendarProvider === 'calcom' && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <Field label="Cal.com API key"><input className="ov-input ov-mono" type="password" value={form.calApiKey || ''} onChange={(e) => handleChange('calApiKey', e.target.value)} placeholder="cal_live_..." /></Field>
+                          <Field label="Event type ID"><input className="ov-input ov-mono" value={form.calEventTypeId || ''} onChange={(e) => handleChange('calEventTypeId', e.target.value)} /></Field>
+                        </div>
+                      )}
+                      {form.calendarProvider === 'webhook' && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <Field label="Booking webhook URL"><input className="ov-input ov-mono" value={form.bookingWebhookUrl || ''} onChange={(e) => handleChange('bookingWebhookUrl', e.target.value)} placeholder="https://hooks.example.com/book" /></Field>
+                          <Field label="Signing secret"><input className="ov-input ov-mono" type="password" value={form.bookingWebhookSecret || ''} onChange={(e) => handleChange('bookingWebhookSecret', e.target.value)} /></Field>
+                        </div>
+                      )}
+                      <Field label="Booking link" help="Used in post-call SMS and email templates.">
+                        <input className="ov-input" value={form.bookingLink || ''} onChange={(e) => handleChange('bookingLink', e.target.value)} placeholder="https://cal.com/your-team/intro" />
+                      </Field>
                     </div>
                     <Field label="Webhook URL" help="We POST the call outcome JSON here when the call ends.">
                       <div style={{ position: 'relative' }}>

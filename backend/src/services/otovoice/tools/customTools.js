@@ -9,7 +9,7 @@ import { encryptSecret, decryptSecret } from "../utils/crypto.js";
  */
 
 export const MAX_CUSTOM_TOOLS = 10;
-export const RESERVED_TOOL_NAMES = new Set(["end_call", "transfer_call", "book_appointment", "check_availability", "send_email", "append_sheet", "lookup_sheet", "dtmf"]);
+export const RESERVED_TOOL_NAMES = new Set(["end_call", "transfer_call", "transfer_to_human", "book_appointment", "check_availability", "check_available_slots", "send_email", "append_sheet", "lookup_sheet", "dtmf"]);
 const PARAM_TYPES = new Set(["string", "number", "boolean"]);
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 export const MASK = "********";

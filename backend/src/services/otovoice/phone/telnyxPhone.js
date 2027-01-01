@@ -28,6 +28,9 @@ import { sipUserFromTo, sipCaller, allowSipCall } from "./sipUri.js";
 import { pickVariant } from "../abtest/abtest.js";
 import * as fsPhone from "./fsPhone.js";
 import { MAX_HANDOFFS_PER_CALL, handoffEngineConfig, handoffPromptLine, handoffToolSpec, publicHandoff, resolveHandoffTarget, takeoverNote } from "../handoff/handoff.js";
+import { BUSY_CALLBACK_MESSAGE, releaseSlot, tryAcquireTenantLine } from "../billing/concurrency.js";
+import { bookAppointment, calendarProviderOf, checkAvailableSlots } from "../followups/calendarBooking.js";
+import { markBookingOnCall } from "../followups/followups.js";
 
 /**
  * Cross-call memory + caller-ID match: tell the agent what happened on earlier calls with this number,
@@ -109,31 +112,50 @@ function phoneSessionConfig(agent, base, cfg) {
   base.channel = "phone";
   base.bargeInMs = agent.bargeIn === false ? 600 : ({ low: 600, medium: 400, high: 250 }[agent.interruptionSensitivity] || 400);
   const destinations = transferDestinations(agent);
+  const transferOn = transferEnabledFor(agent) && Boolean((agent.transferNumber && isTransferTarget(agent.transferNumber)) || destinations.length);
+  const calOn = calendarProviderOf(agent) !== "none" || Boolean(agent.tools?.calendar);
   base.phoneTools = {
     endCall: true,
-    transfer: Boolean((agent.transferNumber && isNanp(agent.transferNumber)) || destinations.length),
+    transfer: transferOn,
     destinations: destinations.map((d) => ({ name: d.name, description: d.description || "" })),
     dtmf: Boolean(agent.tools?.dtmf),
     custom: engineToolSchemas(agent.customTools),
     handoff: handoffToolSpec(agent),
+    calendar: calOn,
   };
-  const warm = agent.transferMode === "warm";
+  const warm = agent.transferMode === "warm" || agent.transferMode === "warm_whisper";
+  const conditions = String(agent.transferConditions || "").trim();
   base.systemPrompt = String(base.systemPrompt || "") + "\n\nThis is a real phone call. When the caller is finished, say one short goodbye and then call end_call." +
     (base.phoneTools.transfer
       ? (warm
-        ? " If the caller asks for a person or needs something you cannot do, tell them you'll get someone on the line and ask them to hold, then call transfer_call with a one-sentence summary of who the caller is and what they need (the human hears it before you connect them)."
-        : " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_call.")
+        ? " If the caller asks for a person or needs something you cannot do, tell them you'll get someone on the line and ask them to hold, then call transfer_to_human (or transfer_call) with a one-sentence summary of who the caller is and what they need (the human hears it before you connect them)."
+        : " If the caller asks for a person or needs something you cannot do, say you're connecting them and call transfer_to_human or transfer_call.")
       : " If the caller asks for a person, offer to take a message; you cannot transfer this call.") +
+    (conditions && base.phoneTools.transfer ? " Transfer when: " + conditions.slice(0, 400) + "." : "") +
     (destinations.length ? " Departments you can transfer to (pass the name as destination): " + destinations.map((d) => d.name + (d.description ? " (" + d.description + ")" : "")).join("; ") + "." : "") +
+    (base.phoneTools.calendar ? " To book, call check_available_slots with a date (YYYY-MM-DD), offer open times, then call book_appointment with the caller's name, phone, email, start time and notes. Confirm the booked time out loud." : "") +
     (base.phoneTools.dtmf ? " If you reach an automated phone menu, listen to the options and call press_digits with the right key(s); never press keys while a person is talking." : "") +
     (base.phoneTools.custom.length ? " You also have these business tools: " + base.phoneTools.custom.map((t) => t.name).join(", ") + ". Use them when the caller needs that information or action, and answer from what they return; never invent results." : "") +
     handoffPromptLine(agent);
   return base;
 }
 
+export function isTransferTarget(raw) {
+  const e164 = toE164(raw) || String(raw || "");
+  return /^\+[1-9]\d{7,14}$/.test(e164);
+}
+
+export function transferEnabledFor(agent) {
+  const hasTarget = Boolean(agent?.transferNumber || (agent?.transferDestinations || []).length);
+  if (agent?.transferEnabled === true) return hasTarget;
+  // Legacy agents never stored transferEnabled; a saved number still enables transfer.
+  if (agent?.transferEnabled == null) return hasTarget;
+  return false;
+}
+
 /** Valid named routing destinations (AI IVR / dispatch). */
 export function transferDestinations(agent) {
-  return (Array.isArray(agent?.transferDestinations) ? agent.transferDestinations : []).filter((d) => d && d.name && isNanp(d.number)).slice(0, 8);
+  return (Array.isArray(agent?.transferDestinations) ? agent.transferDestinations : []).filter((d) => d && d.name && isTransferTarget(d.number)).slice(0, 8);
 }
 
 /** Pick the transfer target: the named destination the agent asked for, else the default transfer number. */
@@ -142,7 +164,7 @@ export function resolveTransferTarget(agent, destination = "") {
   const want = String(destination || "").trim().toLowerCase();
   const hit = want ? list.find((d) => d.name.toLowerCase() === want) || list.find((d) => d.name.toLowerCase().includes(want) || want.includes(d.name.toLowerCase())) : null;
   if (hit) return { number: hit.number, name: hit.name };
-  if (isNanp(agent?.transferNumber)) return { number: String(agent.transferNumber), name: "" };
+  if (isTransferTarget(agent?.transferNumber)) return { number: toE164(agent.transferNumber) || String(agent.transferNumber), name: "" };
   return list[0] ? { number: list[0].number, name: list[0].name } : null;
 }
 
@@ -231,6 +253,7 @@ export function callOps(s, deps = {}) {
     },
     hangupLeg: (legId) => act(legId, "hangup"),
     speakOnLeg: (legId, text) => act(legId, "speak", { payload: text, voice: "female", language: "en-US" }),
+    gatherOnLeg: (legId, text) => act(legId, "gather_using_speak", { payload: text, voice: "female", language: "en-US", minimum_digits: 1, maximum_digits: 1, timeout_millis: 8000, valid_digits: "1" }),
     bridge: (legId) => act(s.callControlId, "bridge", { call_control_id: legId }),
   };
 }
@@ -357,6 +380,11 @@ export async function startPhoneCall({
     carrier: { provider: transport },
   });
   const callId = String(call._id);
+  const tenantGate = await tryAcquireTenantLine({ userId, callId, Wallet, Call });
+  if (!tenantGate.ok) {
+    await Call.findByIdAndUpdate(callId, { status: "busy", endedAt: new Date(), endReason: "concurrency_limit_hit", concurrencyLimitHit: true });
+    return { ok: false, status: 429, error: "concurrency_limit", event: "concurrency_limit_hit", limit: tenantGate.max, active: tenantGate.active, message: BUSY_CALLBACK_MESSAGE, callId };
+  }
   const token = crypto.randomBytes(32).toString("hex");
   const reportToken = crypto.randomBytes(32).toString("hex");
 
@@ -366,6 +394,7 @@ export async function startPhoneCall({
     meta: { sessionId: callId, callbackUrl: reportUrl(), callbackToken: reportToken, actionUrl: reportUrl(PHONE_ACTION_PATH) },
   }, fetchImpl).catch(() => ({ status: 502, data: null }));
   if (prep.status !== 200 || !prep.data?.ok) {
+    releaseSlot(userId, callId);
     await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: prep.data?.error || "engine_unreachable" });
     return { ok: false, status: 503, error: prep.data?.error || "engine_unreachable", callId };
   }
@@ -379,6 +408,7 @@ export async function startPhoneCall({
     const fsd = await (deps.fsDial || fsPhone.fsDial)(session, { to, from, maxSeconds: cfg.maxSeconds }, deps).catch((err) => ({ ok: false, error: err.message }));
     if (!fsd.ok) {
       sessions.delete(token);
+      releaseSlot(userId, callId);
       await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: "carrier_rejected: " + String(fsd.error || "freeswitch").slice(0, 120) });
       console.warn("[OtoVoice Phone] FreeSWITCH dial rejected reason=" + fsd.error);
       return { ok: false, status: 502, error: "carrier_rejected", detail: fsd.error, callId };
@@ -412,6 +442,7 @@ export async function startPhoneCall({
 
   if (!dial.ok || !dial.data?.data?.call_control_id) {
     sessions.delete(token);
+    releaseSlot(userId, callId);
     const reason = telnyxError(dial.data);
     await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: "carrier_rejected: " + reason });
     console.warn("[OtoVoice Phone] dial rejected status=" + dial.status + " reason=" + reason);
@@ -473,6 +504,7 @@ async function maybeSettle(s, deps = {}) {
   s.settled = true;
   sessions.delete(s.token);
   if (s.callControlId) byCallControl.delete(s.callControlId);
+  releaseSlot(s.userId, s.callId);
   const Call = deps.OtoVoiceCall || OtoVoiceCall;
   const answered = s.answeredAt > 0;
   const seconds = answered ? Math.max(0, Math.round((s.endedAt - s.answeredAt) / 1000)) : 0;
@@ -484,6 +516,7 @@ async function maybeSettle(s, deps = {}) {
   if (!answered) {
     const status = /busy/i.test(s.hangupCause) ? "busy" : /timeout|no_answer|originator_cancel|unallocated/i.test(s.hangupCause) ? "no_answer" : "failed";
     await Call.findByIdAndUpdate(s.callId, { status, endedAt: new Date(s.endedAt), endReason: s.hangupCause || status, "carrier.hangupCause": s.hangupCause });
+    import("../followups/followups.js").then((m) => m.runPostCallFollowups({ callId: s.callId, userId: s.userId, agentId: s.agent?._id })).catch(() => {});
     return;
   }
   const timings = [...(s.priorReports || []).flatMap((r) => r?.timings || []), ...(s.report?.timings || [])].filter((t) => t && typeof t === "object").slice(0, 200);
@@ -715,6 +748,23 @@ export async function answerInboundCall(p, deps = {}) {
   if (!free && !preCallCheck(wallet, voiceTierFor(agent, integration)).allowed) return reject("USER_BUSY");
   const health = await (deps.engineHealth || engineHealth)({ force: true });
   if (!health.healthy) return reject("USER_BUSY");
+  const inboundGate = await tryAcquireTenantLine({ userId, Wallet: deps.OtoVoiceWallet || OtoVoiceWallet, Call });
+  if (!inboundGate.ok) {
+    await Call.create({
+      userId, agentId: agent._id, agentName: agent.name, mode: "phone_inbound", direction: "inbound",
+      status: "busy", callerPhone: from, fromNumber: from, toNumber: to, startedAt: new Date(), endedAt: new Date(),
+      endReason: "concurrency_limit_hit", concurrencyLimitHit: true, outcome: "callback",
+    }).catch(() => {});
+    const speakBusy = viaFs ? null : telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/answer", {}, { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl });
+    if (speakBusy) {
+      await speakBusy.catch(() => {});
+      await telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/speak", { payload: BUSY_CALLBACK_MESSAGE, voice: "female", language: "en-US" }, { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl }).catch(() => {});
+      setTimeout(() => telnyx("POST", "/calls/" + encodeURIComponent(ccid) + "/actions/hangup", {}, { apiKey: cfg.apiKey, fetchImpl: deps.fetchImpl }).catch(() => {}), 8000).unref?.();
+    } else {
+      await reject("USER_BUSY");
+    }
+    return;
+  }
 
   const tz = resolveCallTimezone(agent, "");
   const liveData = await (deps.prepareLive || prepareEngineLiveData)({ agent, userId, timezone: tz });
@@ -726,11 +776,17 @@ export async function answerInboundCall(p, deps = {}) {
     carrier: viaFs ? { provider: "freeswitch", callControlId: ccid } : { provider: "telnyx", callControlId: ccid, ...(sipUser ? { channel: "sip" } : {}) },
   });
   const callId = String(call._id);
+  const inboundSlot = await tryAcquireTenantLine({ userId, callId, Wallet: deps.OtoVoiceWallet || OtoVoiceWallet, Call });
+  if (!inboundSlot.ok) {
+    await Call.findByIdAndUpdate(callId, { status: "busy", endedAt: new Date(), endReason: "concurrency_limit_hit", concurrencyLimitHit: true });
+    return reject("USER_BUSY");
+  }
   const token = crypto.randomBytes(32).toString("hex");
   const reportToken = crypto.randomBytes(32).toString("hex");
   const prep = await (deps.forwardPrepare || forwardPrepare)({ token, config: sessionCfg, meta: { sessionId: callId, callbackUrl: reportUrl(), callbackToken: reportToken, actionUrl: reportUrl(PHONE_ACTION_PATH) } }, deps.fetchImpl || fetch)
     .catch(() => ({ status: 502, data: null }));
   if (prep.status !== 200 || !prep.data?.ok) {
+    releaseSlot(userId, callId);
     await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: "engine_unavailable" });
     return reject("USER_BUSY");
   }
@@ -743,6 +799,7 @@ export async function answerInboundCall(p, deps = {}) {
     if (!ok.ok) {
       sessions.delete(token);
       byCallControl.delete(ccid);
+      releaseSlot(userId, callId);
       await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: "answer_failed: freeswitch" });
       await reject("NORMAL_TEMPORARY_FAILURE");
       return;
@@ -760,6 +817,7 @@ export async function answerInboundCall(p, deps = {}) {
   if (!ans.ok) {
     sessions.delete(token);
     byCallControl.delete(ccid);
+    releaseSlot(userId, callId);
     await Call.findByIdAndUpdate(callId, { status: "failed", endedAt: new Date(), endReason: "answer_failed: " + telnyxError(ans.data) });
     return;
   }
@@ -824,6 +882,12 @@ export function publicTransfer(t) {
 export function whisperText(s) {
   const t = s.transfer || {};
   const custom = String(s.agent?.transferWhisper || "").trim();
+  const name = String(s.callerName || "").trim();
+  if (s.agent?.transferMode === "warm_whisper" || t.mode === "warm_whisper") {
+    const who = name || (s.inbound && s.callerNumber ? "caller " + String(s.callerNumber) : "a caller");
+    const reason = String(t.summary || t.reason || "they asked for a person").replace(/[<>]/g, "");
+    return ("Incoming transfer from " + who + ". Reason: " + reason + ". Press 1 to connect.").slice(0, 900);
+  }
   const intro = custom || ("Call transfer from your A I receptionist " + String(s.agent?.name || "").slice(0, 60) + ".");
   const caller = s.inbound && s.callerNumber ? " The caller's number is " + String(s.callerNumber).replace(/^\+1/, "").split("").join(" ") + "." : "";
   const about = t.summary || t.reason ? " " + String(t.summary || t.reason).replace(/[<>]/g, "") : "";
@@ -833,7 +897,8 @@ export function whisperText(s) {
 export async function startWarmTransfer(s, { target, reason = "", summary = "", cold = false }, deps = {}) {
   const Call = deps.OtoVoiceCall || OtoVoiceCall;
   const ops = callOps(s, deps);
-  s.transfer = { mode: cold ? "cold" : "warm", to: target, status: "dialing", reason, summary, at: new Date(), legCcid: "" };
+  const mode = cold ? "cold" : (s.agent?.transferMode === "warm_whisper" ? "warm_whisper" : "warm");
+  s.transfer = { mode, to: target, status: "dialing", reason, summary, at: new Date(), legCcid: "" };
   await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(s.transfer) }).catch(() => {});
   // Mute the agent and play hold music to the caller while the human is dialled.
   await ops.stopStream().catch(() => {});
@@ -868,8 +933,19 @@ export async function onTransferLegEvent(s, ev, deps = {}) {
     t.answeredAt = new Date();
     await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(t) }).catch(() => {});
     if (t.mode === "cold") return bridgeTransfer(s, deps);
-    const r = await ops.speakOnLeg(t.legCcid, whisperText(s)).catch(() => ({ ok: false }));
+    const whisper = whisperText(s);
+    const r = (t.mode === "warm_whisper" && ops.gatherOnLeg)
+      ? await ops.gatherOnLeg(t.legCcid, whisper).catch(() => ({ ok: false }))
+      : await ops.speakOnLeg(t.legCcid, whisper).catch(() => ({ ok: false }));
     if (!r.ok) await bridgeTransfer(s, deps); // could not whisper: connect anyway
+  } else if ((ev.event_type === "call.gather.ended" || ev.event_type === "call.dtmf.received") && t.status === "briefing") {
+    const digits = String(p.digits || p.digit || "");
+    if (t.mode === "warm_whisper" && digits && digits !== "1") {
+      await ops.hangupLeg(t.legCcid).catch(() => {});
+      await transferFallback(s, "missed", deps);
+      return;
+    }
+    await bridgeTransfer(s, deps);
   } else if (ev.event_type === "call.machine.detection.ended" && t.status !== "bridged") {
     if (isMachineResult(p.result)) {
       t.humanVoicemail = true;
@@ -940,9 +1016,15 @@ export async function transferFallback(s, why, deps = {}) {
   t.fallbackDone = true;
   if (t.timer) clearTimeout(t.timer);
   if (t.legCcid) transferLegs.delete(t.legCcid);
-  t.status = why;
+  t.status = why === "no_answer" || why === "busy" || why === "failed" ? why : (why === "missed" ? "missed" : why);
   const ops = callOps(s, deps);
   const Call = deps.OtoVoiceCall || OtoVoiceCall;
+  if (["no_answer", "busy", "failed", "missed"].includes(t.status)) {
+    import("../followups/followups.js").then((m) => m.upsertFollowUpFromCall({
+      userId: s.userId, callerPhone: s.inbound ? s.callerNumber : s.remoteNumber, agentId: s.agent?._id, agentName: s.agent?.name,
+      _id: s.callId, outcome: "callback", transfer: t, endedAt: new Date(),
+    })).catch(() => {});
+  }
   if (s.hungUp) {
     await Call.findByIdAndUpdate(s.callId, { transfer: publicTransfer(t) }).catch(() => {});
     return;
@@ -1037,13 +1119,37 @@ export async function handlePhoneAction(req, res, deps = {}) {
     (s.toolCalls ||= []).push({ name: "press_digits", mode: "phone", args: { digits }, result: { ok: Boolean(r.ok) }, ts: new Date() });
     return res.json({ ok: Boolean(r.ok) });
   }
-  if (body.action === "transfer_call") {
+  if (body.action === "check_available_slots" || body.action === "check_calendar_availability") {
+    const date = String(body.date || body.args?.date || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const out = await checkAvailableSlots({ agent: s.agent, date, timezone: body.timezone || "America/New_York", fetchImpl: deps.fetchImpl }).catch((err) => ({ ok: false, error: err.message, slots: [] }));
+    (s.toolCalls ||= []).push({ name: "check_available_slots", mode: "phone", args: { date }, result: out, ts: new Date() });
+    return res.json(out);
+  }
+  if (body.action === "book_appointment" || body.action === "book_calendar_slot") {
+    const args = body.args && typeof body.args === "object" ? body.args : body;
+    const out = await bookAppointment({
+      agent: s.agent,
+      callerName: args.caller_name || args.callerName || args.name || "",
+      callerPhone: args.caller_phone || args.callerPhone || s.callerNumber || s.remoteNumber || "",
+      callerEmail: args.caller_email || args.callerEmail || args.email || "",
+      startTime: args.start_time || args.startTime || args.startDateTime || "",
+      notes: args.notes || "",
+      fetchImpl: deps.fetchImpl,
+    }).catch((err) => ({ ok: false, error: err.message }));
+    (s.toolCalls ||= []).push({ name: "book_appointment", mode: "phone", args, result: out, ts: new Date() });
+    if (out.ok) {
+      s.forcedOutcome = "booked";
+      await markBookingOnCall(s.callId, out);
+    }
+    return res.json(out);
+  }
+  if (body.action === "transfer_call" || body.action === "transfer_to_human") {
     const picked = resolveTransferTarget(s.agent, body.destination);
     const target = picked?.number || "";
-    if (!isNanp(target)) return res.json({ ok: false, error: "transfer_not_configured" });
+    if (!isTransferTarget(target) || !transferEnabledFor(s.agent)) return res.json({ ok: false, error: "transfer_not_configured" });
     const reason = (picked?.name ? "[" + picked.name + "] " : "") + String(body.reason || "").slice(0, 200);
     const summary = String(body.summary || "").slice(0, 400);
-    if (s.agent?.transferMode === "warm") {
+    if (s.agent?.transferMode === "warm" || s.agent?.transferMode === "warm_whisper") {
       if (s.transfer && !s.transfer.fallbackDone) return res.json({ ok: false, error: "transfer_in_progress" });
       if (s.transfer?.fallbackDone) return res.json({ ok: false, error: "nobody_available" });
       res.json({ ok: true, to: target, mode: "warm" });

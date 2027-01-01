@@ -90,24 +90,32 @@ export function AgentVersionsCard({ agentId, onRestored }) {
 }
 
 export function TransferSettings({ form, handleChange }) {
-  const warm = form.transferMode === "warm";
+  const warm = form.transferMode === "warm" || form.transferMode === "warm_whisper";
   const dests = Array.isArray(form.transferDestinations) ? form.transferDestinations : [];
-  const on = String(form.transferNumber || "").trim().length > 0 || dests.some((d) => String(d.number || "").trim());
+  const on = Boolean(form.transferEnabled) && (String(form.transferNumber || "").trim().length > 0 || dests.some((d) => String(d.number || "").trim()));
   const setDest = (i, patch) => handleChange("transferDestinations", dests.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   return (
     <div className="ov-card-alt flex flex-col gap-3" style={{ padding: 12 }}>
       <div className="flex items-center gap-2" style={{ fontWeight: 700 }}><PhoneForwarded size={16} /> Transfer to a human</div>
+      <label className="flex items-center gap-2" style={{ fontSize: 13 }}>
+        <input type="checkbox" checked={Boolean(form.transferEnabled)} onChange={(e) => handleChange("transferEnabled", e.target.checked)} />
+        Enable transfer to a human on any phone number (mobile, landline, or VoIP)
+      </label>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Field label="Transfer number" help="US/Canada number the agent can hand live phone calls to. Leave empty to turn transfers off.">
-          <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0123" value={form.transferNumber || ""} onChange={(e) => handleChange("transferNumber", e.target.value)} />
+        <Field label="Transfer number" help="E.164 number the agent can hand live phone calls to. Any country. Leave empty to use departments only.">
+          <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0123" value={form.transferNumber || ""} onChange={(e) => handleChange("transferNumber", e.target.value)} disabled={!form.transferEnabled} />
         </Field>
-        <Field label="Transfer style" help={warm ? "Caller hears hold music while the agent rings your team and briefs them, then they are connected." : "The caller is handed straight to the number (no briefing)."}>
-          <select className="ov-select" value={warm ? "warm" : "cold"} disabled={!on} onChange={(e) => handleChange("transferMode", e.target.value)}>
+        <Field label="Transfer style" help={form.transferMode === "warm_whisper" ? "Caller hears hold music. The human hears a short whisper and presses 1 to connect." : warm ? "Caller hears hold music while the agent rings your team and briefs them, then they are connected." : "The caller is handed straight to the number (no briefing)."}>
+          <select className="ov-select" value={form.transferMode === "warm_whisper" ? "warm_whisper" : warm ? "warm" : "cold"} disabled={!form.transferEnabled} onChange={(e) => handleChange("transferMode", e.target.value)}>
             <option value="cold">Cold transfer (direct hand-off)</option>
             <option value="warm">Warm transfer (brief the human first)</option>
+            <option value="warm_whisper">Warm whisper (press 1 to connect)</option>
           </select>
         </Field>
       </div>
+      <Field label="When to transfer" help="Plain language the agent follows, e.g. Caller asks for a human, mentions billing dispute, or requests urgent dispatch.">
+        <textarea className="ov-input" rows={2} maxLength={500} disabled={!form.transferEnabled} placeholder="Caller asks for a human, mentions billing dispute, or requests urgent dispatch" value={form.transferConditions || ""} onChange={(e) => handleChange("transferConditions", e.target.value)} />
+      </Field>
       <div className="flex flex-col gap-2">
         <div style={{ fontWeight: 600, fontSize: 13 }}>Route by department (AI IVR / dispatch)</div>
         <div className="ov-text-muted" style={{ fontSize: 12 }}>Optional. The agent picks the right team from what the caller says, so callers never press 1 for billing. The transfer number above stays the default.</div>

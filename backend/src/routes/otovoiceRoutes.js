@@ -51,6 +51,7 @@ import otovoiceNumbersRoutes from './otovoiceNumbersRoutes.js';
 import otovoiceAbTestRoutes from './otovoiceAbTestRoutes.js';
 import otovoiceWidgetRoutes from './otovoiceWidgetRoutes.js';
 import otovoiceCrmRoutes from './otovoiceCrmRoutes.js';
+import otovoiceFollowupsRoutes from './otovoiceFollowupsRoutes.js';
 import OtoVoiceNumber from '../models/otovoice/OtoVoiceNumber.js';
 import OtoVoiceCampaign from '../models/otovoice/OtoVoiceCampaign.js';
 import { findAgentReferences, deleteAgentSafely } from '../services/otovoice/agents/agentReferences.js';
@@ -82,6 +83,10 @@ const serializeAgent = (doc) => {
     ...rest,
     ...(versions ? { versions: versions.map(({ snapshot, ...v }) => v) } : {}),
     customTools: publicCustomTools(obj.customTools || []),
+    calApiKey: obj.calApiKeyEnc ? "********" : "",
+    bookingWebhookSecret: obj.bookingWebhookSecretEnc ? "********" : "",
+    calApiKeyEnc: undefined,
+    bookingWebhookSecretEnc: undefined,
     id: String(obj._id),
   };
 };
@@ -196,14 +201,44 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   }
   if (body.transferNumber !== undefined) {
     const t = String(body.transferNumber || '').replace(/[^\d+]/g, '');
-    const e164 = /^\+1[2-9]\d{9}$/.test(t) ? t : /^[2-9]\d{9}$/.test(t) ? '+1' + t : /^1[2-9]\d{9}$/.test(t) ? '+' + t : '';
-    if (t && !e164) return { error: 'Transfer number must be a US/Canada phone number' };
+    const nanp = /^\+1[2-9]\d{9}$/.test(t) ? t : /^[2-9]\d{9}$/.test(t) ? '+1' + t : /^1[2-9]\d{9}$/.test(t) ? '+' + t : '';
+    const intl = /^\+[1-9]\d{7,14}$/.test(t) ? t : '';
+    const e164 = nanp || intl;
+    if (t && !e164) return { error: 'Transfer number must be a valid E.164 phone number' };
     data.transferNumber = e164;
   }
+  if (body.transferEnabled !== undefined) data.transferEnabled = Boolean(body.transferEnabled);
+  if (body.transferConditions !== undefined) data.transferConditions = clip(body.transferConditions, 500);
   if (body.compliance !== undefined) data.compliance = normalizeCompliance(body.compliance);
   if (body.transferMode !== undefined) {
-    if (!['cold', 'warm'].includes(body.transferMode)) return { error: 'Invalid transfer mode' };
-    data.transferMode = body.transferMode;
+    const mode = body.transferMode === 'warm_whisper' ? 'warm_whisper' : body.transferMode;
+    if (!['cold', 'warm', 'warm_whisper'].includes(mode)) return { error: 'Invalid transfer mode' };
+    data.transferMode = mode;
+  }
+  if (body.postCallSmsEnabled !== undefined) data.postCallSmsEnabled = Boolean(body.postCallSmsEnabled);
+  if (body.postCallSmsTemplate !== undefined) data.postCallSmsTemplate = clip(body.postCallSmsTemplate, 800);
+  if (body.postCallEmailEnabled !== undefined) data.postCallEmailEnabled = Boolean(body.postCallEmailEnabled);
+  if (body.replyToEmail !== undefined) {
+    const em = clip(body.replyToEmail, 120);
+    if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return { error: 'Reply-to email is invalid' };
+    data.replyToEmail = em;
+  }
+  if (body.calendarProvider !== undefined) {
+    if (!['none', 'calcom', 'webhook'].includes(body.calendarProvider)) return { error: 'Invalid calendar provider' };
+    data.calendarProvider = body.calendarProvider;
+  }
+  if (body.calEventTypeId !== undefined) data.calEventTypeId = clip(body.calEventTypeId, 40);
+  if (body.bookingLink !== undefined) data.bookingLink = clip(body.bookingLink, 300);
+  if (body.calApiKey !== undefined) {
+    const key = String(body.calApiKey || '').trim();
+    if (key && key !== '********' && !key.includes('...')) data.calApiKeyEnc = encryptSecret(key);
+    if (!key) data.calApiKeyEnc = '';
+  }
+  if (body.bookingWebhookUrl !== undefined) data.bookingWebhookUrl = clip(body.bookingWebhookUrl, 500);
+  if (body.bookingWebhookSecret !== undefined) {
+    const key = String(body.bookingWebhookSecret || '').trim();
+    if (key && key !== '********' && !key.includes('...')) data.bookingWebhookSecretEnc = encryptSecret(key);
+    if (!key) data.bookingWebhookSecretEnc = '';
   }
   if (body.transferFallback !== undefined) {
     if (!['resume_ai', 'end_call'].includes(body.transferFallback)) return { error: 'Invalid transfer fallback' };
@@ -216,10 +251,11 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
     for (const [i, d] of list.entries()) {
       const name = clip(d?.name, 40);
       const raw = String(d?.number || '').replace(/[^\d+]/g, '');
-      const num = /^\+1[2-9]\d{9}$/.test(raw) ? raw : /^[2-9]\d{9}$/.test(raw) ? '+1' + raw : /^1[2-9]\d{9}$/.test(raw) ? '+' + raw : '';
+      const nanp = /^\+1[2-9]\d{9}$/.test(raw) ? raw : /^[2-9]\d{9}$/.test(raw) ? '+1' + raw : /^1[2-9]\d{9}$/.test(raw) ? '+' + raw : '';
+      const num = nanp || (/^\+[1-9]\d{7,14}$/.test(raw) ? raw : '');
       if (!name && !raw) continue;
       if (!name) return { error: 'Every routing destination needs a name (e.g. Billing)' };
-      if (!num) return { error: `"${name}" needs a US/Canada phone number` };
+      if (!num) return { error: `"${name}" needs a valid E.164 phone number` };
       if (out.some((x) => x.name.toLowerCase() === name.toLowerCase())) return { error: `Duplicate destination "${name}"` };
       out.push({ id: clip(d?.id, 40) || `dest-${i + 1}`, name, number: num, description: clip(d?.description, 200) });
     }
@@ -288,6 +324,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
     providerStatus: providerStatus(),
     recentCalls,
     minutesUsedMonth,
+    concurrency: await import('../services/otovoice/billing/concurrency.js').then((m) => m.concurrencySnapshot(userId)).catch(() => null),
     providerStack,
     ready: providerStack.ready,
     testMode: isTestModeEnabled(wallet),
@@ -331,6 +368,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
 async function agentUrlsSafe(data) {
   try {
     if (data?.postCall && typeof data.postCall === 'object' && data.postCall.webhookUrl) await publicUrlOrEmpty(data.postCall.webhookUrl);
+    if (data?.bookingWebhookUrl) await publicUrlOrEmpty(data.bookingWebhookUrl);
     return true;
   } catch {
     return false;
@@ -1041,5 +1079,6 @@ router.use(otovoiceNumbersRoutes);
 router.use(otovoiceAbTestRoutes);
 router.use(otovoiceWidgetRoutes);
 router.use(otovoiceCrmRoutes);
+router.use(otovoiceFollowupsRoutes);
 
 export default router;

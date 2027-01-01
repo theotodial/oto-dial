@@ -123,6 +123,51 @@ export const OTOVOICE_TOOLS = [
   {
     type: "function",
     function: {
+      name: "transfer_to_human",
+      description: "Transfer the live call to a human agent.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: { type: "string" },
+          summary: { type: "string" },
+        },
+        required: ["reason"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "check_available_slots",
+      description: "Check open appointment slots for a date.",
+      parameters: {
+        type: "object",
+        properties: { date: { type: "string" } },
+        required: ["date"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "book_appointment",
+      description: "Book an appointment for the caller.",
+      parameters: {
+        type: "object",
+        properties: {
+          caller_name: { type: "string" },
+          caller_phone: { type: "string" },
+          caller_email: { type: "string" },
+          start_time: { type: "string" },
+          notes: { type: "string" },
+        },
+        required: ["caller_name", "start_time"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "transfer_call",
       description: "Transfer the call to another destination.",
       parameters: {
@@ -286,6 +331,42 @@ export async function executeTool(
           messageId: null,
           message: "Mock email confirmation simulated.",
         });
+      }
+      case "transfer_to_human": {
+        const result = await executeTransferCall({
+          destination: args.destination || context.agent?.transferNumber,
+          mode: context.agent?.transferMode === "cold" ? "cold" : "warm",
+          context_summary: args.summary || args.reason,
+          fsUuid: context.fsUuid,
+          eslApi: context.eslApi,
+          synthesizeFn: context.synthesizeFn,
+          testMode: context.testMode,
+        });
+        return { ...result, tool: name, args, executedAt };
+      }
+      case "check_available_slots": {
+        const { checkAvailableSlots } = await import("../followups/calendarBooking.js");
+        if (!testMode && context.agent) {
+          const result = await checkAvailableSlots({ agent: context.agent, date: args.date, timezone: args.timezone, fetchImpl: context.fetchImpl });
+          return live(result);
+        }
+        return mock({ slots: ["09:00", "10:00", "14:00"], message: "Mock availability retrieved." });
+      }
+      case "book_appointment": {
+        const { bookAppointment } = await import("../followups/calendarBooking.js");
+        if (!testMode && context.agent) {
+          const result = await bookAppointment({
+            agent: context.agent,
+            callerName: args.caller_name,
+            callerPhone: args.caller_phone,
+            callerEmail: args.caller_email,
+            startTime: args.start_time,
+            notes: args.notes,
+            fetchImpl: context.fetchImpl,
+          });
+          return live(result);
+        }
+        return mock({ booked: true, eventId: "mock_booking_123", message: "Mock appointment booked." });
       }
       case "transfer_call": {
         const result = await executeTransferCall({

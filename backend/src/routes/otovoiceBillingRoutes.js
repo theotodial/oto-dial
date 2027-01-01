@@ -5,9 +5,10 @@ import OtoVoiceWallet from "../models/otovoice/OtoVoiceWallet.js";
 import OtoVoiceWalletLedger from "../models/otovoice/OtoVoiceWalletLedger.js";
 import "../models/otovoice/OtoVoiceCall.js"; // registers OtoVoiceCall for the first_test_call funnel check
 import OtoVoiceUsageLog from "../models/otovoice/OtoVoiceUsageLog.js";
-import { PLANS, TOPUPS, publicCatalog, resolvePrice, priceIdFor, FIRST_DEPOSIT_PRICE_ENV, RELOAD_ONLY_PRICE_ENV, isOtoVoiceWebhookConfigured } from "../services/otovoice/billing/config.js";
+import { PLANS, TOPUPS, publicCatalog, resolvePrice, priceIdFor, FIRST_DEPOSIT_PRICE_ENV, RELOAD_ONLY_PRICE_ENV, isOtoVoiceWebhookConfigured, EXTRA_LINE_ADDON } from "../services/otovoice/billing/config.js";
 import { activePlan, quote, preCallCheck } from "../services/otovoice/billing/metering.js";
 import { isTestModeEnabled, isTestModeAllowed } from "../services/otovoice/utils/billingGuard.js";
+import { concurrencySnapshot, extraLinesOf, includedLinesForWallet, maxConcurrentLines } from "../services/otovoice/billing/concurrency.js";
 
 /**
  * OTO Voice billing API (mounted at /api/billing behind authenticateUser).
@@ -42,6 +43,9 @@ export function walletView(w) {
     hasBillingAccount: Boolean(wallet.stripeCustomerId),
     totalMinutesUsed: Number(wallet.totalMinutesUsed || 0),
     totalSpentUsd: round2(wallet.totalSpentUsd),
+    extraConcurrentLines: extraLinesOf(wallet),
+    includedConcurrentLines: includedLinesForWallet(wallet),
+    maxConcurrentLines: maxConcurrentLines(wallet),
   };
 }
 
@@ -115,8 +119,10 @@ export function createBillingRouter(deps = {}) {
       L.find({ userId }).sort({ createdAt: -1 }).limit(25).lean(),
       U.find({ userId }).sort({ createdAt: -1 }).limit(25).lean(),
     ]);
+    const concurrency = await concurrencySnapshot(userId, { Wallet: W }).catch(() => null);
     res.json({
       wallet: walletView(wallet),
+      concurrency,
       catalog: publicCatalog(env),
       rates: { standard: quote(wallet, "standard"), cartesia: quote(wallet, "cartesia") },
       canCall: { standard: preCallCheck(wallet, "standard"), cartesia: preCallCheck(wallet, "cartesia") },
@@ -183,6 +189,63 @@ export function createBillingRouter(deps = {}) {
     } catch (err) {
       console.error("[OtoVoice Billing] checkout failed:", err.message);
       return res.status(502).json({ error: "checkout_failed", message: "Could not start checkout. Please try again." });
+    }
+  }));
+
+  router.post("/extra-line", h(async (req, res) => {
+    const userId = userIdOf(req);
+    if (!mongoose.isValidObjectId(userId)) return res.status(401).json({ error: "unauthorized" });
+    const stripe = getStripe();
+    const priceId = priceIdFor(EXTRA_LINE_ADDON.priceEnv, env);
+    if (!stripe || !priceId) {
+      console.warn("[OtoVoice Billing] extra line skipped: STRIPE_PRICE_EXTRA_LINE or STRIPE_SECRET_KEY not set");
+      return res.status(503).json({ error: "price_not_configured", message: "Extra concurrent line checkout is being set up. Please try again shortly." });
+    }
+    const wallet = await loadWallet(userId);
+    let customerId = wallet.stripeCustomerId;
+    if (!customerId) {
+      const user = req.user || {};
+      const customer = await stripe.customers.create(
+        { email: user.email || undefined, name: user.name || user.fullName || undefined, metadata: { app: "otovoice", otovoiceUserId: userId } },
+        { idempotencyKey: `otovoice-customer-${userId}` }
+      );
+      customerId = customer.id;
+      await W.updateOne({ _id: wallet._id }, { $set: { stripeCustomerId: customerId } });
+    }
+    const qty = extraLinesOf(wallet) + 1;
+    try {
+      if (wallet.stripeSubscriptionId && activePlan(wallet)) {
+        if (wallet.stripeExtraLineItemId) {
+          await stripe.subscriptionItems.update(wallet.stripeExtraLineItemId, { quantity: qty, proration_behavior: "create_prorations" });
+        } else {
+          const item = await stripe.subscriptionItems.create({
+            subscription: wallet.stripeSubscriptionId,
+            price: priceId,
+            quantity: qty,
+            proration_behavior: "create_prorations",
+          });
+          await W.updateOne({ _id: wallet._id }, { $set: { stripeExtraLineItemId: item.id, extraConcurrentLines: qty } });
+          return res.json({ ok: true, extraConcurrentLines: qty, wallet: walletView({ ...wallet.toObject?.() || wallet, extraConcurrentLines: qty }) });
+        }
+        await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: qty } });
+        return res.json({ ok: true, extraConcurrentLines: qty, wallet: walletView({ ...(wallet.toObject?.() || wallet), extraConcurrentLines: qty }) });
+      }
+      const base = publicBaseUrl(env);
+      const meta = { app: "otovoice", otovoiceUserId: userId, kind: "extra_line", priceId };
+      const session = await stripe.checkout.sessions.create({
+        mode: "subscription",
+        customer: customerId,
+        client_reference_id: userId,
+        line_items: [{ price: priceId, quantity: 1 }],
+        metadata: meta,
+        subscription_data: { metadata: { app: "otovoice", otovoiceUserId: userId, kind: "extra_line", purchaseType: "otovoice_extra_line", isAddon: "true" } },
+        success_url: `${base}/otovoice/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${base}/otovoice/billing?checkout=cancelled`,
+      });
+      return res.json({ url: session.url, id: session.id });
+    } catch (err) {
+      console.error("[OtoVoice Billing] extra line failed:", err.message);
+      return res.status(502).json({ error: "extra_line_failed", message: "Could not add an extra line. Please try again." });
     }
   }));
 

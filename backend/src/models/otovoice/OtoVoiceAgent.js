@@ -32,13 +32,25 @@ const OtoVoiceAgentSchema = new Schema(
       sendFollowUpEmail: { type: Boolean, default: false },
       webhookUrl: { type: String, default: "" },
     },
+    postCallSmsEnabled: { type: Boolean, default: false },
+    postCallSmsTemplate: { type: String, default: "" },
+    postCallEmailEnabled: { type: Boolean, default: false },
+    replyToEmail: { type: String, default: "" },
+    calendarProvider: { type: String, enum: ["none", "calcom", "webhook"], default: "none" },
+    calApiKeyEnc: { type: String, default: "" },
+    calEventTypeId: { type: String, default: "" },
+    bookingWebhookUrl: { type: String, default: "" },
+    bookingWebhookSecretEnc: { type: String, default: "" },
+    bookingLink: { type: String, default: "" },
     silenceThresholdMs: { type: Number, default: 500 },
     // How quickly the caller can cut the agent off: low = needs ~0.6 s of speech, high = ~0.25 s.
     interruptionSensitivity: { type: String, enum: ["low", "medium", "high"], default: "medium" },
     // Live transfer target for real phone calls (E.164, US/Canada). Empty = transfer tool off.
     transferNumber: { type: String, default: "" },
     // cold = blind hand-off; warm = hold the caller, brief the human with the AI's summary, then connect.
-    transferMode: { type: String, enum: ["cold", "warm"], default: "cold" },
+    transferMode: { type: String, enum: ["cold", "warm", "warm_whisper"], default: "cold" },
+    transferEnabled: { type: Boolean, default: false },
+    transferConditions: { type: String, default: "" },
     // Custom function tools (customer HTTPS endpoints). Header values encrypted (headersEnc); see tools/customTools.js.
     customTools: { type: [Schema.Types.Mixed], default: [] },
     // Regulated-industry controls (see compliance/compliance.js): disclosure, recording notice, ID verification, PII redaction, retention.

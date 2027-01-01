@@ -2,10 +2,10 @@ import { buildSpeechShapingInstruction } from "../speech/shaping.js";
 import { buildCallDateContext } from "../tools/registry.js";
 
 const TOOL_MAP = {
-  calendar: ['check_calendar_availability', 'book_calendar_slot', 'reschedule_calendar_slot'],
+  calendar: ['check_calendar_availability', 'book_calendar_slot', 'reschedule_calendar_slot', 'check_available_slots', 'book_appointment'],
   email: ['send_email_confirmation'],
   sheets: ['lookup_sheet_data'],
-  transfer: ['transfer_call'],
+  transfer: ['transfer_call', 'transfer_to_human'],
   dtmf: ['send_dtmf'],
 };
 
