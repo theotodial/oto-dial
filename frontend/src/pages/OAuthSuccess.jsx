@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import API from '../api';
@@ -17,8 +17,12 @@ function OAuthSuccess() {
   const navigate = useNavigate();
   const { setAuthFromToken, refreshUser } = useAuth();
 
+  // refreshUser changes identity once the user loads, so run this flow only once.
+  const startedRef = useRef(false);
+
   useEffect(() => {
-    let cancelled = false;
+    if (startedRef.current) return;
+    startedRef.current = true;
 
     const run = async () => {
       const token = searchParams.get('token');
@@ -33,25 +37,18 @@ function OAuthSuccess() {
         rememberAuthProduct(product);
         setAuthFromToken(token);
         await refreshUser();
-        // The server only stores this for newly created accounts.
-        await persistFirstTouch((url, body) => API.post(url, body), product);
-        if (!cancelled) {
-          const destination = resolvePostAuthPath({ product, next: readOAuthNext() });
-          rememberOAuthNext('');
-          navigate(destination, { replace: true });
-        }
+        // The server only stores this for newly created accounts. Never blocks sign-in.
+        persistFirstTouch((url, body) => API.post(url, body), product);
+        const destination = resolvePostAuthPath({ product, next: readOAuthNext() });
+        rememberOAuthNext('');
+        navigate(destination, { replace: true });
       } catch (e) {
         console.error('Failed to complete OAuth sign-in', e);
-        if (!cancelled) {
-          navigate(`/login?product=${product}`, { replace: true });
-        }
+        navigate(`/login?product=${product}`, { replace: true });
       }
     };
 
     run();
-    return () => {
-      cancelled = true;
-    };
   }, [searchParams, navigate, setAuthFromToken, refreshUser]);
 
   return (
