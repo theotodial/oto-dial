@@ -119,9 +119,11 @@ async function buildKpis(userId, since) {
       $or: [{ outcome: { $in: ["callback", "no_answer"] } }, { "transfer.status": { $in: ["no_answer", "busy", "failed", "missed"] } }],
     }),
   ]);
-  const smsSent = sms.reduce((a, r) => a + r.n, 0);
+  // "Sent" counts only messages that actually left (skipped = channel not configured, failed = provider error).
+  const notSent = new Set(["skipped", "failed"]);
+  const smsSent = sms.filter((r) => !notSent.has(r._id)).reduce((a, r) => a + r.n, 0);
   const smsDelivered = sms.filter((r) => ["delivered", "sent"].includes(r._id)).reduce((a, r) => a + r.n, 0);
-  const emailSent = emails.reduce((a, r) => a + r.n, 0);
+  const emailSent = emails.filter((r) => !notSent.has(r._id)).reduce((a, r) => a + r.n, 0);
   const emailDelivered = emails.filter((r) => ["delivered", "sent", "opened"].includes(r._id)).reduce((a, r) => a + r.n, 0);
   const emailOpened = emails.filter((r) => r._id === "opened").reduce((a, r) => a + r.n, 0);
   return {
