@@ -534,6 +534,17 @@ const userSchema = new mongoose.Schema(
     teamInvite: {
       type: mongoose.Schema.Types.Mixed,
       default: undefined
+    },
+
+    acquisition: {
+      utm_source: { type: String, default: "" },
+      utm_medium: { type: String, default: "" },
+      utm_campaign: { type: String, default: "" },
+      utm_term: { type: String, default: "" },
+      referrer: { type: String, default: "" },
+      landingPath: { type: String, default: "" },
+      productIntent: { type: String, enum: ["otodial", "otovoice", ""], default: "" },
+      capturedAt: { type: Date, default: null }
     }
   },
   { timestamps: true }

@@ -14,9 +14,12 @@ import {
   buildOAuthState,
   parseOAuthState
 } from "../services/affiliateService.js";
+import { normalizeOAuthProduct } from "../utils/oauthProduct.js";
 import { sendEmailSafe } from "../services/email.service.js";
 import { createAdminNotification } from "../services/adminNotificationService.js";
 import { createRateLimiter } from "../middleware/simpleRateLimit.js";
+import authenticateUser from "../middleware/authenticateUser.js";
+import { sanitizeAcquisition } from "../utils/acquisition.js";
 import {
   newDeviceEmail,
   passwordResetSuccessEmail,
@@ -409,6 +412,8 @@ router.get("/google", (req, res, next) => {
     .trim()
     .toUpperCase();
   const statePayload = affiliateCode ? { affiliateCode } : {};
+  const product = normalizeOAuthProduct(req.query.product);
+  if (product) statePayload.product = product;
   // Android app (pt62u): Custom Tab + PKCE. The token never travels in a URL; the app gets a
   // one-time code via its own scheme and exchanges it with the verifier.
   const mobileChallenge = String(req.query.mobile_challenge || "").trim();
@@ -477,8 +482,10 @@ router.get("/google/callback", (req, res, next) => {
     }
 
     const frontendUrl = resolveFrontendUrl(req);
+    const product = normalizeOAuthProduct(oauthState?.product);
+    const productQuery = product ? `&product=${encodeURIComponent(product)}` : "";
     res.redirect(
-      `${frontendUrl}/oauth-success?token=${encodeURIComponent(token)}`
+      `${frontendUrl}/oauth-success?token=${encodeURIComponent(token)}${productQuery}`
     );
   })(req, res, next);
 });
@@ -620,7 +627,7 @@ router.post("/resend-verification", async (req, res) => {
  */
 router.post("/register", authAttemptLimit, async (req, res) => {
   try {
-    const { email, password, firstName, lastName, name, phone, affiliateCode } = req.body;
+    const { email, password, firstName, lastName, name, phone, affiliateCode, attribution } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ error: "Email and password required" });
@@ -642,7 +649,8 @@ router.post("/register", authAttemptLimit, async (req, res) => {
       lastName: lastName || "",
       name: name || `${firstName || ""} ${lastName || ""}`.trim(),
       phone: phone || "",
-      isEmailVerified: false
+      isEmailVerified: false,
+      ...(attribution && typeof attribution === "object" ? { acquisition: sanitizeAcquisition(attribution) } : {})
     });
 
     schedulePricingOnboardingEmail(user._id);
@@ -721,6 +729,26 @@ router.post("/register", authAttemptLimit, async (req, res) => {
  * Email / Password Login
  * =========================================
  */
+router.post("/attribution", authenticateUser, async (req, res) => {
+  try {
+    const userId = req.userId || req.user?._id;
+    if (!userId) return res.status(401).json({ error: "Unauthorized" });
+    // First touch only: new accounts (Google sign-in also calls this for returning users).
+    const result = await User.updateOne(
+      {
+        _id: userId,
+        createdAt: { $gte: new Date(Date.now() - 60 * 60 * 1000) },
+        "acquisition.landingPath": { $in: [null, ""] }
+      },
+      { $set: { acquisition: sanitizeAcquisition(req.body?.attribution || {}) } }
+    );
+    return res.json({ success: true, stored: result.modifiedCount > 0 });
+  } catch (err) {
+    console.error("ATTRIBUTION ERROR:", err);
+    return res.status(500).json({ error: "Server error" });
+  }
+});
+
 router.post("/login", authAttemptLimit, async (req, res) => {
   try {
     const { email, password } = req.body;

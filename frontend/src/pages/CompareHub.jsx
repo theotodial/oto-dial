@@ -127,7 +127,7 @@ export default function CompareHub() {
             <h2 className="text-3xl font-bold tracking-tight text-white md:text-4xl">Try the US business phone built for calling</h2>
             <p className="mx-auto mt-3 max-w-xl text-base text-teal-50">Unlimited US/Canada calling, a US number, free recordings and free post-call transcripts.</p>
             <div className="mt-8 flex justify-center">
-              <Link to="/signup" onClick={() => trackCtaClick('compare_hub_cta', '/compare')} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Create your account <ArrowRight className="h-5 w-5" aria-hidden /></Link>
+              <Link to="/signup?product=otodial" onClick={() => trackCtaClick('compare_hub_cta', '/compare')} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Create your account <ArrowRight className="h-5 w-5" aria-hidden /></Link>
             </div>
           </div>
         </Section>

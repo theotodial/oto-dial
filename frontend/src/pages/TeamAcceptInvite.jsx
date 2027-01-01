@@ -60,7 +60,7 @@ export default function TeamAcceptInvite() {
           <div className="text-center">
             <h1 className="text-xl font-bold text-gray-900 dark:text-white">Invite link expired</h1>
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">This invite link is invalid or has expired. Ask the account owner to send you a new one.</p>
-            <Link to="/login" className="mt-5 inline-block rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Go to login</Link>
+            <Link to="/login?product=otodial" className="mt-5 inline-block rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Go to login</Link>
           </div>
         ) : null}
         {state === 'ready' ? (
@@ -92,7 +92,7 @@ export default function TeamAcceptInvite() {
           <div className="text-center">
             <h1 className="text-xl font-bold text-gray-900 dark:text-white">You're in</h1>
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">Log in with {doneEmail} and the password you just set.</p>
-            <Link to="/login" className="mt-5 inline-block rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Log in</Link>
+            <Link to="/login?product=otodial" className="mt-5 inline-block rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Log in</Link>
           </div>
         ) : null}
       </div>

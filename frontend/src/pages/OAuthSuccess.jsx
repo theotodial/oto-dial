@@ -1,6 +1,16 @@
 import { useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import API from '../api';
+import { persistFirstTouch } from '../utils/firstTouchAttribution';
+import {
+  normalizeProduct,
+  readOAuthNext,
+  readStoredAuthProduct,
+  rememberAuthProduct,
+  rememberOAuthNext,
+  resolvePostAuthPath,
+} from '../utils/authProduct';
 
 function OAuthSuccess() {
   const [searchParams] = useSearchParams();
@@ -12,22 +22,28 @@ function OAuthSuccess() {
 
     const run = async () => {
       const token = searchParams.get('token');
+      const product = normalizeProduct(searchParams.get('product')) || readStoredAuthProduct() || 'otovoice';
 
       if (!token) {
-        navigate('/login', { replace: true });
+        navigate(`/login?product=${product}`, { replace: true });
         return;
       }
 
       try {
+        rememberAuthProduct(product);
         setAuthFromToken(token);
         await refreshUser();
+        // The server only stores this for newly created accounts.
+        await persistFirstTouch((url, body) => API.post(url, body), product);
         if (!cancelled) {
-          navigate('/recents', { replace: true });
+          const destination = resolvePostAuthPath({ product, next: readOAuthNext() });
+          rememberOAuthNext('');
+          navigate(destination, { replace: true });
         }
       } catch (e) {
         console.error('Failed to complete OAuth sign-in', e);
         if (!cancelled) {
-          navigate('/login', { replace: true });
+          navigate(`/login?product=${product}`, { replace: true });
         }
       }
     };
@@ -39,10 +55,10 @@ function OAuthSuccess() {
   }, [searchParams, navigate, setAuthFromToken, refreshUser]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900">
+    <div className="min-h-screen flex items-center justify-center bg-[#FFFFFF] dark:bg-[#09090B]">
       <div className="text-center">
-        <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-        <p className="text-gray-700 dark:text-gray-300 font-medium">
+        <div className="w-12 h-12 border-4 border-teal-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+        <p className="text-[#0F172A] dark:text-[#FAFAFA] font-medium">
           Signing you in with Google...
         </p>
       </div>

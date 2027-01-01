@@ -42,21 +42,22 @@ const INPUT_OK = 'border-oto-stroke dark:border-oto-night-stroke';
 const INPUT_ERR = 'border-red-500 dark:border-red-400 focus:border-red-500 focus:ring-red-500/30';
 
 /** Page canvas + centered card with the logo mark and a heading. */
-export function AuthShell({ title, subtitle, children, footer }) {
+export function AuthShell({ title, subtitle, children, footer, wide = false, toolbar = null }) {
   return (
-    <div className="min-h-screen pt-20 pb-10 px-4 flex items-start sm:items-center justify-center bg-oto-bg dark:bg-oto-night-bg">
-      <div className="w-full max-w-[26rem]">
-        <div className="rounded-3xl border border-oto-stroke dark:border-oto-night-stroke bg-oto-card dark:bg-oto-night-card shadow-[0_10px_40px_-12px_rgba(42,45,107,0.18)] dark:shadow-none px-6 py-7 sm:px-8 sm:py-8">
+    <div className="min-h-screen overflow-x-hidden pt-20 pb-10 px-4 flex items-start sm:items-center justify-center bg-[#FFFFFF] dark:bg-[#09090B]">
+      <div className={`w-full min-w-0 ${wide ? 'max-w-3xl' : 'max-w-[26rem]'}`}>
+        {toolbar ? <div className="mb-3 flex justify-end">{toolbar}</div> : null}
+        <div className="rounded-3xl border border-[#E2E8F0] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#111114] shadow-[0_10px_40px_-12px_rgba(15,23,42,0.12)] dark:shadow-none px-4 py-6 sm:px-8 sm:py-8">
           <div className="flex flex-col items-center text-center mb-6">
-            <h1 className="text-[22px] font-bold tracking-tight text-oto-ink dark:text-oto-night-ink">{title}</h1>
+            <h1 className="text-[22px] font-bold tracking-tight text-[#0F172A] dark:text-[#FAFAFA]">{title}</h1>
             {subtitle ? (
-              <p className="mt-1 text-sm text-oto-soft dark:text-oto-night-soft">{subtitle}</p>
+              <p className="mt-1 text-sm text-slate-600 dark:text-zinc-300">{subtitle}</p>
             ) : null}
           </div>
           {children}
         </div>
         {footer ? (
-          <p className="mt-5 text-center text-sm text-oto-soft dark:text-oto-night-soft">{footer}</p>
+          <p className="mt-5 text-center text-sm text-slate-600 dark:text-zinc-300">{footer}</p>
         ) : null}
       </div>
     </div>

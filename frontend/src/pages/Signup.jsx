@@ -5,7 +5,21 @@ import { trackSignUp } from '../utils/analytics';
 import { trackSignupCompleted, rememberAttribution } from '../lib/analytics';
 import { track } from '../utils/analyticsClient';
 import { ANALYTICS_EVENTS } from '../constants/analyticsEvents';
+import { readFirstTouch, withProductIntent } from '../utils/firstTouchAttribution';
 import { normalizeViteApiBaseUrl } from '../utils/viteApiBase';
+import ThemeToggle from '../components/dialer-landing/ThemeToggle';
+import ProductSelector from '../components/auth/ProductSelector';
+import {
+  authHref,
+  authTargets,
+  holdAuthRedirect,
+  initialProductForLocation,
+  isAuthRedirectHeld,
+  productLabel,
+  rememberAuthProduct,
+  rememberOAuthNext,
+  resolvePostAuthPath,
+} from '../utils/authProduct';
 
 import { AuthShell, AuthAlert, AuthField, PasswordField, GoogleButton, AuthDivider, PrimaryButton, FieldLabel, INPUT_BASE } from '../components/auth/AuthUI';
 
@@ -100,20 +114,31 @@ function Signup() {
   const [loading, setLoading] = useState(false);
   const [showCountryDropdown, setShowCountryDropdown] = useState(false);
   const [affiliateCode, setAffiliateCode] = useState('');
+  const [product, setProduct] = useState(() => initialProductForLocation(location));
+  const destination = resolvePostAuthPath({ product, ...authTargets(location) });
 
-  const buildGoogleOAuthUrl = (refCode = '') => {
+  const buildGoogleOAuthUrl = (refCode = '', chosen = product) => {
     const apiBase = normalizeViteApiBaseUrl(import.meta.env.VITE_API_URL || '');
     const baseUrl = apiBase ? `${apiBase}/api/auth/google` : '/api/auth/google';
-    if (!refCode) {
-      return baseUrl;
-    }
-    return `${baseUrl}?affiliateCode=${encodeURIComponent(refCode)}`;
+    const q = new URLSearchParams();
+    q.set('product', chosen);
+    if (refCode) q.set('affiliateCode', refCode);
+    return `${baseUrl}?${q.toString()}`;
   };
 
-  useEffect(() => { rememberAttribution(); }, []);
+  const chooseProduct = (next) => {
+    const chosen = rememberAuthProduct(next) || next;
+    setProduct(chosen);
+    rememberAttribution(chosen);
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.set('product', chosen);
+    navigate({ pathname: '/signup', search: `?${nextParams.toString()}` }, { replace: true });
+  };
+
+  useEffect(() => { rememberAttribution(product); rememberAuthProduct(product); }, [product]);
   useEffect(() => {
-    if (isAuthenticated) navigate('/dashboard');
-  }, [isAuthenticated, navigate]);
+    if (isAuthenticated && !isAuthRedirectHeld()) navigate(destination, { replace: true });
+  }, [isAuthenticated, navigate, destination]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -155,23 +180,27 @@ function Signup() {
         throw new Error('Email is required');
       }
 
+      holdAuthRedirect(true);
       const result = await signup(formData.email, formData.password, {
         firstName: formData.firstName,
         lastName: formData.lastName,
         phone: formData.countryCode + formData.phone,
         name: `${formData.firstName} ${formData.lastName}`.trim(),
-        affiliateCode: affiliateCode || undefined
+        affiliateCode: affiliateCode || undefined,
+        attribution: withProductIntent(readFirstTouch(), product)
       });
       if (!result.success) throw new Error(result.error);
 
       // Track signup event
       if (result.user?.id) {
-        await trackSignUp(result.user.id);
+        try { await trackSignUp(result.user.id); } catch (_) { /* analytics never blocks signup */ }
       }
-      try { trackSignupCompleted(result.user?.id || result.user?._id); } catch (_) { /* analytics never blocks signup */ }
+      try { trackSignupCompleted(result.user?.id || result.user?._id, product); } catch (_) { /* analytics never blocks signup */ }
 
-      navigate('/dashboard');
+      holdAuthRedirect(false);
+      navigate(destination, { replace: true });
     } catch (err) {
+      holdAuthRedirect(false);
       setError(err.message);
     } finally {
       setLoading(false);
@@ -179,7 +208,9 @@ function Signup() {
   };
 
   const handleGoogleSignup = () => {
-    window.location.href = buildGoogleOAuthUrl(affiliateCode);
+    rememberAuthProduct(product);
+    rememberOAuthNext(destination);
+    window.location.href = buildGoogleOAuthUrl(affiliateCode, product);
   };
 
   const flag = countries.find((c) => c.code === formData.countryCode)?.flag || '🇺🇸';
@@ -187,17 +218,20 @@ function Signup() {
 
   return (
     <AuthShell
+      wide
+      toolbar={<ThemeToggle />}
       title="Create your account"
-      subtitle="Get a number and start calling in minutes"
+      subtitle={`Start with ${productLabel(product)}. The other product stays separately billed.`}
       footer={
         <>
           Already have an account?{' '}
-          <Link to="/login" className="font-semibold text-oto-brand dark:text-oto-night-brand hover:underline">
+          <Link to={authHref('login', product)} className="font-semibold text-oto-brand dark:text-oto-night-brand hover:underline">
             Sign in
           </Link>
         </>
       }
     >
+      <ProductSelector value={product} onChange={chooseProduct} />
       <AuthAlert tone="error">{error}</AuthAlert>
       {affiliateCode ? (
         <AuthAlert tone="info">
@@ -205,6 +239,7 @@ function Signup() {
         </AuthAlert>
       ) : null}
 
+      <div className="mx-auto w-full max-w-[26rem]">
       <GoogleButton onClick={handleGoogleSignup} disabled={loading} label="Sign up with Google" />
       <AuthDivider>or use email</AuthDivider>
 
@@ -296,8 +331,10 @@ function Signup() {
           </span>
         </label>
 
-        <PrimaryButton loading={loading} loadingLabel="Creating account…">Create account</PrimaryButton>
+        <PrimaryButton loading={loading} loadingLabel="Creating account…">Create {productLabel(product)} account</PrimaryButton>
       </form>
+      <p className="mt-3 text-center text-xs text-slate-500 dark:text-zinc-400">After signup you will open {destination}.</p>
+      </div>
     </AuthShell>
   );
 }

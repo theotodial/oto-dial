@@ -1,10 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import PrefetchLink from '../PrefetchLink';
 import ThemeToggle from '../dialer-landing/ThemeToggle';
 import { cn } from '../../lib/utils';
 import { canonicalPath } from '../../lib/canonicalPath';
 import { trackCtaClick } from '../../utils/analytics';
+import { authHref, productForPath } from '../../utils/authProduct';
 import logo from '../../assets/otodial-logo.png';
 import { COMPARISONS, comparisonLabel } from '../../pages/compareCatalog';
 import { SEO_LANDING_PAGES } from '../../pages/seoLandingPages';
@@ -55,8 +56,8 @@ const COLUMNS = [
       { to: '/contact', label: 'Contact' },
       { to: '/blog', label: 'Blog' },
       { to: '/affiliate', label: 'Affiliate program' },
-      { to: '/login', label: 'Sign in' },
-      { to: '/signup', label: 'Create account' },
+      { to: '/login', label: 'Sign in', auth: 'login' },
+      { to: '/signup', label: 'Create account', auth: 'signup' },
     ],
   },
 ];
@@ -97,7 +98,13 @@ function Column({ col }) {
 }
 
 /** Shared footer for the public marketing pages (OTO Voice home, /dialer, /compare, landing and use-case pages). */
-export default function MarketingFooter({ mobilePad = false }) {
+export default function MarketingFooter({ mobilePad = false, product: fixedProduct = '' }) {
+  const location = useLocation();
+  const product = fixedProduct || (productForPath(location.pathname) === 'otodial' ? 'otodial' : 'otovoice');
+  const columns = COLUMNS.map((col) => ({
+    ...col,
+    links: col.links?.map((link) => (link.auth ? { ...link, to: authHref(link.auth, product) } : link)),
+  }));
   return (
     <footer className={cn('w-full border-t border-slate-200 bg-[#F8FAFC] dark:border-white/10 dark:bg-[#0b0b0e]', mobilePad && 'pb-20 md:pb-0')}>
       <div className="mx-auto grid w-full max-w-7xl min-w-0 gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,3.7fr)] lg:gap-14 lg:py-16">
@@ -111,8 +118,8 @@ export default function MarketingFooter({ mobilePad = false }) {
           </p>
           <div className="mt-5 flex items-center gap-2">
             <PrefetchLink
-              to="/signup"
-              onClick={() => trackCtaClick('footer_start_free', typeof location !== 'undefined' ? location.pathname : '')}
+              to={authHref('signup', product)}
+              onClick={() => trackCtaClick('footer_start_free', location.pathname)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-500"
             >
               Start free <ArrowRight className="h-4 w-4" aria-hidden />
@@ -121,7 +128,7 @@ export default function MarketingFooter({ mobilePad = false }) {
           </div>
         </div>
         <div className="grid min-w-0 grid-cols-2 gap-x-6 gap-y-9 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-6">
-          {COLUMNS.map((c) => <Column key={c.title} col={c} />)}
+          {columns.map((c) => <Column key={c.title} col={c} />)}
         </div>
       </div>
       <div className="border-t border-slate-200 dark:border-white/10">

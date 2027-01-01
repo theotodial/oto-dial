@@ -92,7 +92,7 @@ export default function InsuranceDialerPage() {
                 OTO DIAL is an insurance dialer for life, health and final expense agents and agencies. Call US leads and clients from your browser or the Android app with a local US number, keep free recordings and post-call transcripts of every conversation, and let OTO Voice AI agents handle follow-ups and appointment setting.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-                <Link to="/signup" onClick={() => trackCtaClick('insurance_get_started', PATH)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
+                <Link to="/signup?product=otodial" onClick={() => trackCtaClick('insurance_get_started', PATH)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
                   Start calling today <ArrowRight className="h-5 w-5" aria-hidden />
                 </Link>
                 <Link to="/dialer/#pricing" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">

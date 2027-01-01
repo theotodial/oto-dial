@@ -159,7 +159,7 @@ export default function LeadsSection() {
       </div>
 
       <motion.div variants={reveal} initial="hidden" whileInView="show" viewport={VIEWPORT} className="mt-10 flex justify-center">
-        <Link to="/signup" onClick={() => trackCtaClick('leads_get_started', '/dialer')} className="dl-btn-primary inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-base font-bold text-white">
+        <Link to="/signup?product=otodial" onClick={() => trackCtaClick('leads_get_started', '/dialer')} className="dl-btn-primary inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-base font-bold text-white">
           Start managing leads <ArrowRight className="h-5 w-5" aria-hidden />
         </Link>
       </motion.div>

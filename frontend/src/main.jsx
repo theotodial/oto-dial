@@ -9,8 +9,10 @@ import {
   runtimeStage,
 } from './utils/otodialRuntime';
 import './styles/index.css';
+import { captureFirstTouch } from './utils/firstTouchAttribution';
 
 installOtodialRuntimeGuards();
+captureFirstTouch();
 runtimeStage('js_bundle_executing');
 
 if (import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {

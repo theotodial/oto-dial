@@ -356,7 +356,7 @@ function FreeUsVirtualNumber() {
                 ))}
               </div>
               <div className="flex flex-col sm:flex-row gap-3 justify-center lg:justify-start pt-1">
-                <PrefetchLink to="/signup" className="inline-flex items-center justify-center px-7 py-3.5 bg-indigo-600 text-white font-semibold rounded-xl shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 hover:-translate-y-0.5 transition-all duration-200">
+                <PrefetchLink to="/signup?product=otodial" className="inline-flex items-center justify-center px-7 py-3.5 bg-indigo-600 text-white font-semibold rounded-xl shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 hover:-translate-y-0.5 transition-all duration-200">
                   Claim your free US number
                   <svg className="w-5 h-5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
                 </PrefetchLink>
@@ -395,7 +395,7 @@ function FreeUsVirtualNumber() {
                 or{' '}
                 <PrefetchLink to="/billing" className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline">view pricing</PrefetchLink>.
               </p>
-              <PrefetchLink to="/signup" className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-indigo-600 text-white font-semibold shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 hover:-translate-y-0.5 transition-all">
+              <PrefetchLink to="/signup?product=otodial" className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-indigo-600 text-white font-semibold shadow-lg shadow-indigo-500/20 hover:bg-indigo-700 hover:-translate-y-0.5 transition-all">
                 Get your bundled US line
               </PrefetchLink>
             </div>
@@ -481,7 +481,7 @@ function FreeUsVirtualNumber() {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <PrefetchLink to="/signup" className="inline-flex items-center justify-center px-7 py-3.5 bg-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/20 hover:bg-emerald-700 hover:-translate-y-0.5 transition-all">
+            <PrefetchLink to="/signup?product=otodial" className="inline-flex items-center justify-center px-7 py-3.5 bg-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-emerald-500/20 hover:bg-emerald-700 hover:-translate-y-0.5 transition-all">
               Activate from abroad — no VPN
             </PrefetchLink>
             <PrefetchLink to="/" className="inline-flex items-center justify-center px-7 py-3.5 bg-white dark:bg-slate-800 text-gray-900 dark:text-white font-semibold rounded-xl border border-gray-200 dark:border-slate-700 hover:border-emerald-500 transition-all">
@@ -554,7 +554,7 @@ function FreeUsVirtualNumber() {
                 </div>
                 <h3 className="text-sm font-bold text-gray-900 dark:text-white mb-2 leading-snug">{alt.keyword}</h3>
                 <p className="text-xs md:text-sm text-gray-600 dark:text-gray-400 leading-relaxed mb-4">{alt.note}</p>
-                <PrefetchLink to="/signup" className="inline-flex items-center text-xs font-semibold text-indigo-600 dark:text-indigo-400 group-hover:text-indigo-500 transition-colors">
+                <PrefetchLink to="/signup?product=otodial" className="inline-flex items-center text-xs font-semibold text-indigo-600 dark:text-indigo-400 group-hover:text-indigo-500 transition-colors">
                   Try OTODIAL free
                   <svg className="w-3.5 h-3.5 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
                 </PrefetchLink>
@@ -623,7 +623,7 @@ function FreeUsVirtualNumber() {
             or start now.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <PrefetchLink to="/signup" className="inline-flex items-center justify-center px-8 py-4 bg-white text-indigo-800 font-semibold rounded-xl hover:bg-indigo-50 transition-all duration-200 shadow-xl">
+            <PrefetchLink to="/signup?product=otodial" className="inline-flex items-center justify-center px-8 py-4 bg-white text-indigo-800 font-semibold rounded-xl hover:bg-indigo-50 transition-all duration-200 shadow-xl">
               Start Calling Now
               <svg className="w-5 h-5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
             </PrefetchLink>

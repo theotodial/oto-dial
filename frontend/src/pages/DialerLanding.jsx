@@ -181,7 +181,7 @@ function Hero() {
           Get a US number, call US &amp; Canada with unlimited calling, and keep free call recordings and free post-call transcripts. From $19.99/mo.
         </motion.p>
         <motion.div custom={3} variants={reveal} initial="hidden" animate="show" className="mt-9 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
-          <Link to="/signup" onClick={() => trackCtaClick('hero_get_started', '/dialer')} className="dl-btn-primary inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-base font-bold text-white">
+          <Link to="/signup?product=otodial" onClick={() => trackCtaClick('hero_get_started', '/dialer')} className="dl-btn-primary inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-base font-bold text-white">
             Get started <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>
           <a href="#download" className="dl-glass inline-flex items-center justify-center gap-2 rounded-2xl px-7 py-4 text-base font-bold text-slate-800 transition-transform hover:-translate-y-0.5 dark:text-white">
@@ -532,7 +532,7 @@ export function Pricing() {
                   <li key={f} className="flex items-start gap-2.5 text-[15px] text-slate-700 dark:text-slate-200"><Check className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden /> {f}</li>
                 ))}
               </ul>
-              <Link to="/signup" onClick={() => trackCtaClick('pricing_' + p.name.toLowerCase(), '/dialer')} className={cn('mt-8 inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-base font-bold', p.popular ? 'dl-btn-primary text-white' : 'border border-slate-300 text-slate-800 transition-colors hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5')}>
+              <Link to="/signup?product=otodial" onClick={() => trackCtaClick('pricing_' + p.name.toLowerCase(), '/dialer')} className={cn('mt-8 inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-base font-bold', p.popular ? 'dl-btn-primary text-white' : 'border border-slate-300 text-slate-800 transition-colors hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5')}>
                 Get {p.name} <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
@@ -617,7 +617,7 @@ export function CtaBand({ title = 'Start calling the US today', secondary }) {
         <h2 className="relative text-4xl font-extrabold tracking-tight text-white md:text-5xl">{title}</h2>
         <p className="relative mx-auto mt-4 max-w-xl text-base text-slate-300 md:text-lg">Unlimited US/Canada calling, a US number, free recordings and free post-call transcripts.</p>
         <div className="relative mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-          <Link to="/signup" onClick={() => trackCtaClick('footer_cta_get_started', '/dialer')} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-bold text-slate-900 shadow-lg transition-transform hover:-translate-y-0.5">
+          <Link to="/signup?product=otodial" onClick={() => trackCtaClick('footer_cta_get_started', '/dialer')} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-bold text-slate-900 shadow-lg transition-transform hover:-translate-y-0.5">
             Create your account <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>
           {secondary ? <Link to={canonicalPath(secondary.to)} className="inline-flex items-center justify-center rounded-2xl border border-white/30 px-7 py-3.5 text-base font-bold text-white hover:bg-white/10">{secondary.label}</Link> : null}

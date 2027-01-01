@@ -59,7 +59,7 @@ export function VoiceHeader() {
         </nav>
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle />
-          <PrefetchLink to="/login" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 sm:inline-flex">
+          <PrefetchLink to="/login?product=otovoice" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 sm:inline-flex">
             Sign in
           </PrefetchLink>
           <PrefetchLink
@@ -89,7 +89,7 @@ export function VoiceHeader() {
               </a>
             ))}
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <PrefetchLink to="/login" className="rounded-xl border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">Sign in</PrefetchLink>
+              <PrefetchLink to="/login?product=otovoice" className="rounded-xl border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">Sign in</PrefetchLink>
               <PrefetchLink to="/signup?product=otovoice" onClick={() => trackCtaClick('otovoice_mobile_menu_start_free', '/')} className="rounded-xl bg-teal-600 px-3 py-2.5 text-center text-sm font-semibold text-white">Start free</PrefetchLink>
             </div>
           </nav>
@@ -100,7 +100,7 @@ export function VoiceHeader() {
 }
 
 export function VoiceFooter() {
-  return <MarketingFooter mobilePad />;
+  return <MarketingFooter mobilePad product="otovoice" />;
 }
 
 function LegacyVoiceFooter() {
@@ -142,8 +142,8 @@ function LegacyVoiceFooter() {
         { to: '/contact', label: 'Contact' },
         { to: '/blog', label: 'Blog' },
         { to: '/affiliate', label: 'Affiliate' },
-        { to: '/login', label: 'Sign in' },
-        { to: '/signup', label: 'Create account' },
+        { to: '/login?product=otovoice', label: 'Sign in' },
+        { to: '/signup?product=otovoice', label: 'Create account' },
         { to: '/privacy', label: 'Privacy Policy' },
         { to: '/terms', label: 'Terms of Service' },
       ],

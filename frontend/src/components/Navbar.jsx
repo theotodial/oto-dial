@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import logo from '../assets/otodial-logo.png';
+import { authHref } from '../utils/authProduct';
+import { productIntentFromPath } from '../utils/firstTouchAttribution';
 
 // Theme toggle icons
 const SunIcon = () => (
@@ -24,6 +26,7 @@ function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isAuthenticated, logout } = useAuth();
   const { isDarkMode, toggleTheme } = useTheme();
+  const navProduct = productIntentFromPath(location.pathname, location.search);
 
   const handleLogout = async () => {
     await logout();
@@ -79,13 +82,13 @@ function Navbar() {
             ) : (
               <>
                 <PrefetchLink
-                  to="/login"
+                  to={authHref('login', navProduct)}
                   className="text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium transition-colors"
                 >
                   Login
                 </PrefetchLink>
                 <PrefetchLink
-                  to="/signup"
+                  to={authHref('signup', navProduct)}
                   className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium transition-colors shadow-sm hover:shadow-md"
                 >
                   Get Started
@@ -176,14 +179,14 @@ function Navbar() {
             ) : (
               <div className="flex flex-col space-y-4 items-center">
                 <PrefetchLink
-                  to="/login"
+                  to={authHref('login', navProduct)}
                   className="px-6 py-2 text-gray-700 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium text-center"
                   onClick={() => setMobileMenuOpen(false)}
                 >
                   Login
                 </PrefetchLink>
                 <PrefetchLink
-                  to="/signup"
+                  to={authHref('signup', navProduct)}
                   className="px-8 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-center inline-block"
                   onClick={() => setMobileMenuOpen(false)}
                 >

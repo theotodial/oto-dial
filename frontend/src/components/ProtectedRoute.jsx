@@ -10,8 +10,13 @@ function ProtectedRoute({ children }) {
   const location = useLocation();
 
   if (!isAuthenticated) {
-    const qs = location.search || '';
-    return <Navigate to={`/login${qs}`} state={{ from: location }} replace />;
+    const qs = new URLSearchParams(location.search || '');
+    if (!qs.get('product')) {
+      if (location.pathname.startsWith('/otovoice')) qs.set('product', 'otovoice');
+      else if (!location.pathname.startsWith('/adminbobby')) qs.set('product', 'otodial');
+    }
+    const search = qs.toString();
+    return <Navigate to={`/login${search ? `?${search}` : ''}`} state={{ from: location }} replace />;
   }
 
   return children;

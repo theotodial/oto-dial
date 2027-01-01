@@ -212,7 +212,7 @@ export default function Billing() {
   }, [location.hash]);
 
   const requireLogin = () => {
-    navigate('/login', { state: { from: { pathname: '/billing', search: location.search || '' } } });
+    navigate('/login?product=otodial', { state: { from: { pathname: '/billing', search: location.search || '' } } });
   };
 
   // Never offer a second checkout to someone who already has a plan (fair-use or legacy).

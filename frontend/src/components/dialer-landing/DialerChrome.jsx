@@ -53,11 +53,11 @@ export function DialerHeader() {
         </nav>
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle />
-          <PrefetchLink to="/login" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 sm:inline-flex">
+          <PrefetchLink to="/login?product=otodial" className="hidden rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 sm:inline-flex">
             Sign in
           </PrefetchLink>
           <PrefetchLink
-            to="/signup"
+            to="/signup?product=otodial"
             onClick={() => trackCtaClick('header_get_started', '/dialer')}
             className="hidden items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-500 sm:inline-flex"
           >
@@ -83,8 +83,8 @@ export function DialerHeader() {
               </a>
             ))}
             <div className="mt-2 grid grid-cols-2 gap-2">
-              <PrefetchLink to="/login" className="rounded-xl border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">Sign in</PrefetchLink>
-              <PrefetchLink to="/signup" onClick={() => trackCtaClick('mobile_menu_get_started', '/dialer')} className="rounded-xl bg-teal-600 px-3 py-2.5 text-center text-sm font-semibold text-white">Get started</PrefetchLink>
+              <PrefetchLink to="/login?product=otodial" className="rounded-xl border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">Sign in</PrefetchLink>
+              <PrefetchLink to="/signup?product=otodial" onClick={() => trackCtaClick('mobile_menu_get_started', '/dialer')} className="rounded-xl bg-teal-600 px-3 py-2.5 text-center text-sm font-semibold text-white">Get started</PrefetchLink>
             </div>
           </nav>
         </div>
@@ -94,7 +94,7 @@ export function DialerHeader() {
 }
 
 export function DialerFooter() {
-  return <MarketingFooter />;
+  return <MarketingFooter product="otodial" />;
 }
 
 function LegacyDialerFooter() {
@@ -142,8 +142,8 @@ function LegacyDialerFooter() {
     {
       title: 'Support',
       links: [
-        { to: '/login', label: 'Sign in' },
-        { to: '/signup', label: 'Create account' },
+        { to: '/login?product=otodial', label: 'Sign in' },
+        { to: '/signup?product=otodial', label: 'Create account' },
         { to: '/privacy', label: 'Privacy Policy' },
         { to: '/terms', label: 'Terms of Service' },
       ],

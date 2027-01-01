@@ -61,7 +61,7 @@ export default function ComparePage({ data }) {
               {data.intro}
             </motion.p>
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.2 }} className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link to="/signup" onClick={() => trackCtaClick('compare_get_started', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
+              <Link to="/signup?product=otodial" onClick={() => trackCtaClick('compare_get_started', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
                 Try OTO DIAL <ArrowRight className="h-5 w-5" aria-hidden />
               </Link>
               <Link to="/dialer/" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">
@@ -250,7 +250,7 @@ export default function ComparePage({ data }) {
             <h2 className="text-3xl font-bold tracking-tight text-white md:text-4xl">{data.ctaTitle}</h2>
             <p className="mx-auto mt-3 max-w-xl text-base text-teal-50">Unlimited US/Canada calling, a US number, free recordings and free post-call transcripts.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link to="/signup" onClick={() => trackCtaClick('compare_bottom_cta', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Create your account <ArrowRight className="h-5 w-5" aria-hidden /></Link>
+              <Link to="/signup?product=otodial" onClick={() => trackCtaClick('compare_bottom_cta', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Create your account <ArrowRight className="h-5 w-5" aria-hidden /></Link>
               <Link to="/compare/" className="inline-flex items-center justify-center rounded-2xl border border-white/60 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10">See all comparisons</Link>
             </div>
           </div>
