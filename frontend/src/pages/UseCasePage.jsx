@@ -51,7 +51,7 @@ export default function UseCasePage() {
               <p className="mt-5 text-base leading-relaxed text-slate-600 dark:text-slate-300 md:text-lg">{d.intro}</p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link to="/signup?product=otovoice" onClick={() => { rememberAttribution('otovoice'); trackDemoStarted('use_case_' + d.navLabel); trackCtaClick('otovoice_usecase_start', d.path); }} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-bold text-white hover:bg-teal-500">
-                  Start Free <ArrowRight className="h-5 w-5" aria-hidden />
+                  Get started <ArrowRight className="h-5 w-5" aria-hidden />
                 </Link>
                 <Link to="/#pricing" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-bold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">See Plans</Link>
               </div>

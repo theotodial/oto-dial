@@ -1,8 +1,15 @@
 import logo from '../assets/otodial-logo.png';
+import { RouteSeo, breadcrumbLd, SITE } from '../components/dialer-landing/Seo';
 
 function Privacy() {
   return (
     <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900">
+      <RouteSeo
+        title="Privacy Policy | OTODIAL — OTO Voice and OTO DIAL"
+        description="Privacy Policy for OTODIAL, covering OTO Voice AI calling and OTO DIAL US business phone accounts, payments, call metadata and recordings."
+        canonical={SITE + '/privacy'}
+        jsonLd={[breadcrumbLd([{ name: 'OTODIAL', path: '/' }, { name: 'Privacy', path: '/privacy' }])]}
+      />
       <div className="max-w-4xl mx-auto p-6 lg:p-8">
         {/* Header */}
         <div className="text-center mb-8">
@@ -33,10 +40,10 @@ function Privacy() {
         <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg p-8 lg:p-12 space-y-8">
           <div className="prose prose-lg dark:prose-invert max-w-none">
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-              OTO DIAL ("we", "our", "us") is committed to protecting your privacy and personal data. This Privacy Policy explains how we collect, use, process, and protect your information when you use our website, applications, and communication services (collectively, the "Service").
+              OTODIAL ("we", "our", "us") is committed to protecting your privacy and personal data. This Privacy Policy explains how we collect, use, process, and protect your information when you use our website, applications, and communication services (collectively, the "Service"). The Service includes OTO Voice, a 24/7 AI voice receptionist and outbound calling platform, and OTO DIAL, a US business phone for human teams. The two products are billed separately.
             </p>
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-              OTO DIAL is based in Stavanger, Norway, and complies with the General Data Protection Regulation (GDPR) and applicable telecommunications and payment regulations.
+              OTODIAL is based in Stavanger, Norway, and complies with the General Data Protection Regulation (GDPR) and applicable telecommunications and payment regulations.
             </p>
 
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-8 mb-4">1. Information We Collect</h2>
@@ -116,6 +123,8 @@ function Privacy() {
               <li>Process payments and wallet top-ups</li>
               <li>Assign and manage phone numbers</li>
               <li>Enable voice calls and messaging</li>
+              <li>Operate OTO Voice agents, including call recordings, transcripts, Test Lab sessions and signed webhooks you configure</li>
+              <li>Operate OTO DIAL calling, recordings, post-call transcripts, SMS on Super, and lead lists you import</li>
               <li>Maintain system security and fraud prevention</li>
               <li>Comply with legal, financial, and telecom regulations</li>
               <li>Improve service reliability and performance</li>

@@ -73,7 +73,7 @@ export default function VoiceComparePage({ data }) {
             </motion.p>
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.2 }} className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link to="/signup?product=otovoice" onClick={() => trackCtaClick('otovoice_compare_get_started', data.path)} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-6 py-3.5 text-base font-semibold text-white hover:bg-teal-500">
-                Start free <ArrowRight className="h-5 w-5" aria-hidden />
+                Get started <ArrowRight className="h-5 w-5" aria-hidden />
               </Link>
               <Link to="/#pricing" className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-6 py-3.5 text-base font-semibold text-slate-800 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5">
                 See OTO Voice plans

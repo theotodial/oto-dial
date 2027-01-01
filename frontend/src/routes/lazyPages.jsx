@@ -84,3 +84,5 @@ export const OtoVoiceApp = lazy(() => import('../otovoice/OtoVoiceApp.jsx'));
 
 export const UseCasePage = lazy(() => import('../pages/UseCasePage.jsx'));
 export const InsuranceDialerPage = lazy(() => import('../pages/InsuranceDialerPage.jsx'));
+export const About = lazy(() => import('../pages/About.jsx'));
+export const SolutionsHub = lazy(() => import('../pages/SolutionsHub.jsx'));

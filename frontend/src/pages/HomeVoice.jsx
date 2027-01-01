@@ -142,7 +142,7 @@ function Hero() {
               <Mic className="h-5 w-5" aria-hidden /> Talk to an AI Agent
             </Link>
             <Link to="/signup?product=otovoice" onClick={() => { rememberAttribution('otovoice'); trackCtaClick('otovoice_hero_start_free', '/'); }} className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-base font-bold text-slate-900 hover:bg-slate-50 dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
-              Start Free <ArrowRight className="h-5 w-5" aria-hidden />
+              Get started <ArrowRight className="h-5 w-5" aria-hidden />
             </Link>
             <a href="#pricing" onClick={() => trackCtaClick('otovoice_hero_see_plans', '/')} className="inline-flex items-center justify-center rounded-2xl px-4 py-3.5 text-base font-bold text-slate-700 hover:text-teal-700 dark:text-slate-200 dark:hover:text-teal-300">
               See Plans
@@ -270,7 +270,7 @@ function Pricing() {
               {p.items.map((t) => <li key={t} className="flex gap-2 text-sm text-slate-700 dark:text-slate-200"><Check className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden />{t}</li>)}
             </ul>
             <Link to="/signup?product=otovoice" onClick={() => { rememberAttribution('otovoice'); trackCtaClick('otovoice_pricing_' + p.name.toLowerCase().replace(/\s+/g, '_'), '/'); }} className={cn('mt-6 inline-flex items-center justify-center rounded-2xl px-5 py-3 text-sm font-bold', p.featured ? 'bg-teal-600 text-white hover:bg-teal-500' : 'border border-slate-300 text-slate-900 hover:bg-slate-50 dark:border-white/15 dark:text-white dark:hover:bg-white/5')}>
-              Start Free
+              Get started
             </Link>
           </motion.div>
         ))}
@@ -400,7 +400,7 @@ export default function HomeVoice() {
             <h2 className="text-3xl font-bold tracking-tight text-white md:text-4xl">Put an AI receptionist on your calls</h2>
             <p className="mx-auto mt-3 max-w-xl text-base text-teal-50">Start from a template, test it in your browser, then go live.</p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-              <Link to="/signup?product=otovoice" onClick={() => { rememberAttribution('otovoice'); trackCtaClick('otovoice_bottom_start_free', '/'); }} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Start Free <ArrowRight className="h-5 w-5" aria-hidden /></Link>
+              <Link to="/signup?product=otovoice" onClick={() => { rememberAttribution('otovoice'); trackCtaClick('otovoice_bottom_start_free', '/'); }} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-7 py-3.5 text-base font-semibold text-teal-700 hover:bg-teal-50">Get started <ArrowRight className="h-5 w-5" aria-hidden /></Link>
               <a href="#pricing" className="inline-flex items-center justify-center rounded-2xl border border-white/60 px-7 py-3.5 text-base font-semibold text-white hover:bg-white/10">See Plans</a>
             </div>
           </div>

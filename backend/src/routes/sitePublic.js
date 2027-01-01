@@ -133,6 +133,12 @@ router.get("/robots.txt", async (_req, res) => {
     const fallback = [
       "User-agent: *",
       "Allow: /",
+      "Disallow: /adminbobby",
+      "Disallow: /recents",
+      "Disallow: /dashboard",
+      "Disallow: /otovoice",
+      "Disallow: /billing",
+      "Disallow: /login",
       sitemapUrl ? `Sitemap: ${sitemapUrl}` : ""
     ]
       .filter(Boolean)
@@ -162,43 +168,38 @@ router.get("/sitemap.xml", async (_req, res) => {
       return res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>`);
     }
 
+    const NOINDEX_BLOG_SLUGS = new Set([
+      "best-dialer-for-call-centers-remote-workers",
+      "best-cloud-dialer-for-call-centers-remote-workers",
+      "cold-calling-mastery-in-2026-proven-scripts-psychology-tactics-why-smart-callers-use-otodial"
+    ]);
     const posts = await Blog.find({ status: "published" }).select("slug updatedAt publishedAt").lean();
     const urls = [
       { loc: `${baseUrl}/`, changefreq: "daily", priority: "1.0" },
-      {
-        loc: `${baseUrl}/free-us-virtual-number/`,
-        changefreq: "weekly",
-        priority: "0.9",
-        lastmod: new Date().toISOString()
-      },
-      { loc: `${baseUrl}/blog/`, changefreq: "daily", priority: "0.8" },
-      // OTO DIAL marketing pages (prerendered by frontend/scripts/prerender-public.mjs)
       { loc: `${baseUrl}/dialer/`, changefreq: "weekly", priority: "0.9" },
       { loc: `${baseUrl}/compare/`, changefreq: "monthly", priority: "0.8" },
-      { loc: `${baseUrl}/compare/openphone/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/ringcentral/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/google-voice/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/numero/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/dialpad/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/grasshopper/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/nextiva/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/aircall/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/vonage/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/8x8/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/zoom-phone/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/justcall/`, changefreq: "monthly", priority: "0.7" },
-      { loc: `${baseUrl}/compare/ooma/`, changefreq: "monthly", priority: "0.7" }
+      { loc: `${baseUrl}/solutions/`, changefreq: "weekly", priority: "0.8" },
+      { loc: `${baseUrl}/about/`, changefreq: "monthly", priority: "0.6" },
+      { loc: `${baseUrl}/free-us-virtual-number/`, changefreq: "weekly", priority: "0.8" },
+      { loc: `${baseUrl}/blog/`, changefreq: "daily", priority: "0.8" },
+      { loc: `${baseUrl}/signup/`, changefreq: "monthly", priority: "0.7" },
+      { loc: `${baseUrl}/contact/`, changefreq: "monthly", priority: "0.5" },
+      { loc: `${baseUrl}/privacy/`, changefreq: "yearly", priority: "0.3" },
+      { loc: `${baseUrl}/terms/`, changefreq: "yearly", priority: "0.3" }
     ];
-    const seen = new Set(urls.map((u) => u.loc.replace(/\/+$/, "")));
+    const seen = new Set(urls.map((u) => (u.loc === `${baseUrl}/` ? `${baseUrl}` : u.loc.replace(/\/+$/, ""))));
     for (let loc of prerenderedSitemapUrls()) {
-      const key = loc.replace(/\/+$/, "");
-      if (seen.has(key)) continue;
+      let key = loc.replace(/\/+$/, "");
+      if (key === `${baseUrl}/` || key === baseUrl) key = baseUrl;
+      if (seen.has(key) || seen.has(key.replace(/\/+$/, ""))) continue;
+      if ([...NOINDEX_BLOG_SLUGS].some((slug) => key.endsWith(`/blog/${slug}`))) continue;
       seen.add(key);
-      loc = key + "/";
+      loc = key === baseUrl ? `${baseUrl}/` : `${key}/`;
       urls.push({ loc, changefreq: "weekly", priority: "0.7" });
     }
     for (const post of posts || []) {
       if (!post?.slug) continue;
+      if (NOINDEX_BLOG_SLUGS.has(post.slug)) continue;
       if (seen.has(`${baseUrl}/blog/${encodeURIComponent(post.slug)}`)) continue;
       urls.push({
         loc: `${baseUrl}/blog/${encodeURIComponent(post.slug)}/`,

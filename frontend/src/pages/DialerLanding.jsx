@@ -11,7 +11,7 @@ import { BrowserMockup, PhoneMockup, PhoneCarousel } from '../components/dialer-
 import LeadsSection from '../components/dialer-landing/LeadsSection';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
 import { COMPARISONS } from './compareCatalog';
-import { RouteSeo, softwareApplicationLd, faqLd } from '../components/dialer-landing/Seo';
+import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd } from '../components/dialer-landing/Seo';
 import { PLANS, DIALER_FAQ } from './dialerLandingContent';
 import { cn } from '../lib/utils';
 import { trackCtaClick, trackPageView } from '../utils/analytics';
@@ -635,10 +635,14 @@ export default function DialerLanding() {
     <div className="dl-root min-h-screen w-full min-w-0 overflow-x-clip bg-white text-slate-900 dark:bg-[#09090B] dark:text-white">
       <RouteSeo
         title="OTO DIAL — US Business Phone System in the Browser | Free Recordings & Transcripts"
-        description="OTO DIAL is a browser-based US business phone system and power dialer with CRM-style lead management. US number, unlimited US/Canada calling, lead import, callback scheduler, free recordings and transcripts. From $19.99/mo."
+        description="OTO DIAL is a browser-based US business phone system with a US number, unlimited US/Canada calling, lead import, a callback scheduler, free recordings and transcripts. From $19.99/mo."
         canonical="https://otodial.com/dialer"
-        keywords={['US business phone system', 'browser calling', 'US virtual number', 'free call recording', 'free call transcripts', 'no VPN US number', 'power dialer with CRM', 'lead management', 'callback scheduler', 'lead import dialer']}
-        jsonLd={[softwareApplicationLd(), faqLd(DIALER_FAQ)]}
+        keywords={['US business phone system', 'browser calling', 'US virtual number', 'free call recording', 'free call transcripts', 'no VPN US number', 'lead management', 'callback scheduler', 'lead import dialer']}
+        jsonLd={[
+          breadcrumbLd([{ name: 'OTODIAL', path: '/' }, { name: 'OTO DIAL', path: '/dialer' }]),
+          softwareApplicationLd(),
+          faqLd(DIALER_FAQ),
+        ]}
       />
       <DialerHeader />
       <main className="min-w-0">

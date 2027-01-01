@@ -37,7 +37,7 @@ function NewFooter() {
             </ul>
             <div className="flex space-x-3">
               <a
-                href="https://www.x.com/otodial"
+                href="https://x.com/otodial"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="OTODIAL on X"
