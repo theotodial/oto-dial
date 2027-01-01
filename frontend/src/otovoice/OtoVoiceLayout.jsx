@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { BarChart3, Code2,
+  LogOut,
   LayoutDashboard,
   Bot,
   Mic,
@@ -28,6 +29,7 @@ import logo from "../assets/otodial-logo.png";
 import { getProviderStatus, getRecentsEligibility, setTestMode as apiSetTestMode } from "./api";
 import ProductLockCard from "../components/ProductLockCard";
 import API from "../api";
+import { useAuth } from "../context/AuthContext";
 
 const navGroups = [
   {
@@ -92,6 +94,8 @@ function ModeSwitch({ testMode, allowed, busy, onChange }) {
 
 export default function OtoVoiceLayout({ children }) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { logout, user } = useAuth();
   const [status, setStatus] = useState(null);
   const [modeBusy, setModeBusy] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("otovoice_theme") || "dark");
@@ -140,6 +144,11 @@ export default function OtoVoiceLayout({ children }) {
       localStorage.setItem("otovoice_sidebar", c ? "expanded" : "collapsed");
       return !c;
     });
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login?product=otovoice", { replace: true });
   };
 
   const testMode = status ? status.testMode !== false : true;
@@ -237,6 +246,16 @@ export default function OtoVoiceLayout({ children }) {
                   <span>Back to OTO DIAL</span>
                 </NavLink>
               </>
+            )}
+            {isCollapsed ? (
+              <button type="button" className="ov-icon-btn" style={{ margin: "0 auto" }} onClick={handleLogout} aria-label="Log out" title="Log out">
+                <LogOut />
+              </button>
+            ) : (
+              <button type="button" className="ov-nav-link" style={{ margin: 0, width: "100%", border: 0, textAlign: "left", cursor: "pointer" }} onClick={handleLogout} title={user?.email ? `Log out of ${user.email}` : "Log out"}>
+                <LogOut />
+                <span>Log out</span>
+              </button>
             )}
           </div>
         </aside>
