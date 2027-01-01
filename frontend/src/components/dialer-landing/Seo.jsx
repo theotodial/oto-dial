@@ -14,14 +14,17 @@ export function finalUrl(url) {
   return url.endsWith('/') ? url : url + '/';
 }
 
-export function RouteSeo({ title, description, canonical: canonicalProp, keywords = [], jsonLd = [], image = 'https://otodial.com/assets/dialer/web-recents-light.webp' }) {
+export function RouteSeo({ title, description, canonical: canonicalProp, keywords = [], jsonLd = [], image = 'https://otodial.com/assets/dialer/web-recents-light.webp', robots = 'index, follow' }) {
   const canonical = finalUrl(canonicalProp);
+  const schemas = jsonLd.some((obj) => obj && obj['@type'] === 'Organization')
+    ? jsonLd
+    : [organizationLd(), ...jsonLd];
   return (
     <Helmet>
       <title>{title}</title>
       <meta name="description" content={description} />
       {keywords.length ? <meta name="keywords" content={keywords.join(', ')} /> : null}
-      <meta name="robots" content="index, follow" />
+      <meta name="robots" content={robots} />
       <link rel="canonical" href={canonical} />
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -33,10 +36,11 @@ export function RouteSeo({ title, description, canonical: canonicalProp, keyword
       <meta property="og:description" content={description} />
       <meta property="og:image" content={image} />
       <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:url" content={canonical} />
       <meta name="twitter:title" content={title} />
       <meta name="twitter:description" content={description} />
       <meta name="twitter:image" content={image} />
-      {jsonLd.map((obj, i) => (
+      {schemas.map((obj, i) => (
         <script key={i} type="application/ld+json">{JSON.stringify(obj)}</script>
       ))}
     </Helmet>
@@ -44,6 +48,17 @@ export function RouteSeo({ title, description, canonical: canonicalProp, keyword
 }
 
 export const SITE = 'https://otodial.com';
+
+export function organizationLd() {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'OTODIAL',
+    url: SITE + '/',
+    logo: SITE + '/logo.svg',
+    sameAs: ['https://x.com/otodial'],
+  };
+}
 
 export function softwareApplicationLd() {
   return {

@@ -3,6 +3,7 @@ import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import API from '../api';
 import Navbar from '../components/Navbar';
+import { RouteSeo, breadcrumbLd, SITE } from '../components/dialer-landing/Seo';
 import BlogCoverImage from '../components/BlogCoverImage';
 import { resolveBlogFeaturedImage } from '../utils/blogImageUrl';
 
@@ -101,6 +102,12 @@ function Blog() {
 
   return (
     <>
+      <RouteSeo
+        title="OTODIAL Blog — AI receptionists, US numbers and cloud calling"
+        description="Guides on AI receptionists, US virtual numbers, remote calling and using OTO Voice or OTO DIAL for business calls."
+        canonical={SITE + '/blog'}
+        jsonLd={[breadcrumbLd([{ name: 'OTODIAL', path: '/' }, { name: 'Blog', path: '/blog' }])]}
+      />
       <Navbar />
       <div className="min-h-screen bg-white dark:bg-slate-900">
         {/* Header */}

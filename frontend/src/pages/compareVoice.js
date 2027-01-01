@@ -16,7 +16,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Retell AI: an AI receptionist alternative",
+    "h1": "A Retell AI alternative for AI receptionists",
     "intro": "Retell AI is a developer platform priced by the minute across a range of configurations. OTO Voice is a ready-to-use AI receptionist and outbound calling app with a browser Test Lab, templates and published plans. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Pay as you go, listed as $0.07–$0.44/min for AI voice agents depending on configuration; Enterprise is custom",
     "source": {
@@ -160,7 +160,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Vapi: an AI receptionist alternative",
+    "h1": "A Vapi alternative for AI receptionists",
     "intro": "Vapi is built for developers who assemble the transcriber, model and voice themselves and pay each cost. OTO Voice bundles the voice stack into one product with one per-minute rate per voice tier. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Usage-based platform fee plus provider costs for transcriber, model and voice; Success Packages: Core $29/month, Pro $999/mo minimum",
     "source": {
@@ -304,7 +304,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Bland AI: an AI receptionist alternative",
+    "h1": "A Bland AI alternative for AI receptionists",
     "intro": "Bland AI lists $0.14/min on its Start plan and $0.12/min plus a $299/month platform fee on Build. OTO Voice pay as you go is $0.09/min for Standard voices and $0.12/min for Cartesia voices. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Start: $0.14/min with $0 platform fee. Build: $0.12/min plus $299/month platform fee. Enterprise: custom",
     "source": {
@@ -448,7 +448,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Synthflow: an AI receptionist alternative",
+    "h1": "A Synthflow alternative for AI receptionists",
     "intro": "Synthflow now sells Enterprise agreements on a custom annual contract with no public per-minute pricing. OTO Voice publishes pay-as-you-go rates and monthly plans. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Enterprise: custom annual agreement. No free plan, self-serve trial or public per-minute pricing listed",
     "source": {
@@ -592,7 +592,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Air.ai: an AI receptionist alternative",
+    "h1": "An Air.ai alternative for AI receptionists",
     "intro": "Air.ai was known for AI phone agents. As of Jan 2027, air.ai shows different content and no public AI agent pricing, so check the vendor site before comparing. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Check vendor site. As of Jan 2027, air.ai shows a defense readiness site rather than AI phone agent pricing",
     "source": {
@@ -734,7 +734,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs PolyAI: an AI receptionist alternative",
+    "h1": "A PolyAI alternative for AI receptionists",
     "intro": "PolyAI lists Essentials at $49/month with 250 minutes. OTO Voice Starter is $25/mo with 200 Standard voice minutes, and pay as you go starts with a $15 top-up. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Essentials $49/month, Plus $199/month, Scale $299/month per location, Enterprise custom",
     "source": {
@@ -878,7 +878,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Smith.ai: an AI receptionist alternative",
+    "h1": "A Smith.ai alternative for AI receptionists",
     "intro": "Smith.ai prices its AI Receptionist per call, starting at $50/mo for 25 calls. OTO Voice prices by the minute, with pay as you go or monthly plans. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "AI Receptionist Basic $50/mo for 25 calls ($2.00/call); Pro from $150/mo for 75 calls; Custom from $500/mo for 300 calls",
     "source": {
@@ -1022,7 +1022,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Ruby Receptionists: an AI receptionist alternative",
+    "h1": "A Ruby Receptionists alternative for AI receptionists",
     "intro": "Ruby provides live human virtual receptionists. OTO Voice is an AI voice agent that answers calls, qualifies leads and books appointments, and can warm transfer to your team. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Live receptionist plans; bundled chat plans listed from $115 for 10 chats. Receptionist minute prices: check vendor site",
     "source": {
@@ -1166,7 +1166,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Goodcall: an AI receptionist alternative",
+    "h1": "A Goodcall alternative for AI receptionists",
     "intro": "Goodcall charges per unique customer with no per-minute charges, from $79/month. OTO Voice charges per minute or by monthly plan, starting at $25/mo. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Starter $79/month, Growth $129/month, Scale $299/month; no per-minute charges",
     "source": {
@@ -1184,7 +1184,7 @@ export const VOICE_COMPARISONS = [
       [
         "How you start",
         "Pay-as-you-go wallet; first top-up $15, reloads $10, $25, $50 or $100",
-        "Start free with a demo agent"
+        "Get started with a demo agent"
       ],
       [
         "Included minutes",
@@ -1310,7 +1310,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs My AI Front Desk: an AI receptionist alternative",
+    "h1": "A My AI Front Desk alternative for AI receptionists",
     "intro": "My AI Front Desk lists Business-in-a-Box at $99/mo with 200 voice minutes. OTO Voice Starter is $25/mo with 200 Standard voice minutes. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Business-in-a-Box $99/mo, or $79/mo billed annually",
     "source": {
@@ -1453,7 +1453,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Dialzara: an AI receptionist alternative",
+    "h1": "A Dialzara alternative for AI receptionists",
     "intro": "Dialzara starts at $29/month with 60 minutes and $0.48/min overage. OTO Voice Starter is $25/mo with 200 Standard voice minutes and $0.08/min Standard overage. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Business Lite $29/month, Business Pro $99/month, Business Plus $199/month",
     "source": {
@@ -1596,7 +1596,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Rosie: an AI receptionist alternative",
+    "h1": "A Rosie alternative for AI receptionists",
     "intro": "Rosie Professional is $49/month with 250 minutes. OTO Voice Starter is $25/mo with 200 Standard voice minutes, and pay as you go starts with a $15 top-up. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Professional $49/month, Scale $149, Growth $299",
     "source": {
@@ -1739,7 +1739,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Voiceflow: an AI receptionist alternative",
+    "h1": "A Voiceflow alternative for AI receptionists",
     "intro": "Voiceflow is an agent-building platform for chat and voice. OTO Voice focuses on phone calls: answering, qualifying, booking and outbound campaigns. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Separate offers for agencies and businesses; public dollar prices not listed. Check vendor site",
     "source": {
@@ -1883,7 +1883,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs ElevenLabs Agents: an AI receptionist alternative",
+    "h1": "An ElevenLabs Agents alternative for AI receptionists",
     "intro": "ElevenLabs Agents charges voice calls by duration from credits, with LLM costs passed through separately. OTO Voice charges one per-minute rate per voice tier. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Voice calls charged by call duration from subscription credits or pay-as-you-go credits; LLM costs passed through separately. Per-minute dollar rate: check vendor site",
     "source": {
@@ -2025,7 +2025,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Lindy: an AI receptionist alternative",
+    "h1": "A Lindy alternative for AI receptionists",
     "intro": "Lindy is a general AI assistant billed in credits. OTO Voice is built specifically for phone calls, with a Test Lab, call logs and phone numbers. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Free with $50 in credits for 7 days; Team $49.99/mo for 5,000 credits per user; Enterprise custom",
     "source": {
@@ -2167,7 +2167,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Sierra: an AI receptionist alternative",
+    "h1": "A Sierra alternative for AI receptionists",
     "intro": "Sierra sells enterprise customer-service AI and does not publish pricing. OTO Voice is self-serve with published pay-as-you-go and monthly prices. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "No public pricing page found. Check vendor site",
     "source": {
@@ -2309,7 +2309,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Aircall AI Voice Agent: an AI receptionist alternative",
+    "h1": "An Aircall AI Voice Agent alternative",
     "intro": "Aircall offers an AI Voice Agent alongside its cloud phone system. OTO Voice is a standalone AI receptionist and outbound calling product with its own numbers and billing. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Check vendor site",
     "source": {
@@ -2451,7 +2451,7 @@ export const VOICE_COMPARISONS = [
       "AI voice receptionist",
       "AI receptionist pricing"
     ],
-    "h1": "OTO Voice vs Dialpad AI agents: an AI receptionist alternative",
+    "h1": "A Dialpad AI agents alternative",
     "intro": "Dialpad offers AI agents within its communications suite. OTO Voice is a standalone AI receptionist and outbound calling product. Competitor details come from the vendor's own pages, as of Jan 2027.",
     "card": "Check vendor site",
     "source": {

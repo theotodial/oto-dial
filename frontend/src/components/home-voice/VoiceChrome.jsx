@@ -67,7 +67,7 @@ export function VoiceHeader() {
             onClick={() => trackCtaClick('otovoice_header_start_free', '/')}
             className="hidden items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-500 sm:inline-flex"
           >
-            Start free <ArrowRight className="h-4 w-4" aria-hidden />
+            Get started <ArrowRight className="h-4 w-4" aria-hidden />
           </PrefetchLink>
           <button
             type="button"
@@ -90,7 +90,7 @@ export function VoiceHeader() {
             ))}
             <div className="mt-2 grid grid-cols-2 gap-2">
               <PrefetchLink to="/login?product=otovoice" className="rounded-xl border border-slate-200 px-3 py-2.5 text-center text-sm font-semibold text-slate-700 dark:border-white/10 dark:text-slate-200">Sign in</PrefetchLink>
-              <PrefetchLink to="/signup?product=otovoice" onClick={() => trackCtaClick('otovoice_mobile_menu_start_free', '/')} className="rounded-xl bg-teal-600 px-3 py-2.5 text-center text-sm font-semibold text-white">Start free</PrefetchLink>
+              <PrefetchLink to="/signup?product=otovoice" onClick={() => trackCtaClick('otovoice_mobile_menu_start_free', '/')} className="rounded-xl bg-teal-600 px-3 py-2.5 text-center text-sm font-semibold text-white">Get started</PrefetchLink>
             </div>
           </nav>
         </div>

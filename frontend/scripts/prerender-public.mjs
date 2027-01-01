@@ -247,9 +247,9 @@ export const PRERENDER_ROUTES = [
   },
   {
     path: "/us-number-without-vpn",
-    title: "US Phone Number Without a VPN — Sign Up From Anywhere | OTO DIAL",
-    description: "Get a US business phone number without a VPN. OTO DIAL lets you sign up from anywhere and call US & Canada with unlimited calling, in the browser or on Android. From $19.99/mo.",
-    h1: "Get a US phone number without a VPN",
+    title: "Google Voice Alternative Outside the US — US Number Without a VPN | OTO DIAL",
+    description: "A Google Voice alternative outside the US: get a US business phone number without a VPN. OTO DIAL lets you sign up from anywhere and call US & Canada with unlimited calling, in the browser or on Android. From $19.99/mo.",
+    h1: "A Google Voice alternative outside the US",
     intro: "Many US phone apps are limited by country. OTO DIAL is built for global signup: create an account from anywhere, get a US number, and call US and Canadian numbers from your browser or Android phone. No VPN is needed.",
   },
   {
@@ -281,8 +281,20 @@ export const PRERENDER_ROUTES = [
     intro: "OTO DIAL is a browser and Android dialer for cold callers and small sales teams. Call US and Canadian numbers with unlimited calling, record calls for free, and read post-call transcripts to improve your pitch.",
   },
   { path: '/dialer-for-insurance-agents', title: 'Dialer for Insurance Agents — Life, Health & Final Expense | OTO DIAL', description: 'An insurance dialer for life, health and final expense agents: unlimited US/Canada calling from $19.99/mo, browser and Android, local US numbers, free call recordings and post-call transcripts, plus OTO Voice AI follow-ups.' },
-  { path: '/free-us-virtual-number', title: 'Free US Virtual Number | Included with Every Calling Plan', description: 'Claim your free US virtual phone number. No setup friction, no documentation, and no VPN required. Try the ultimate browser dialer for freelancers now.' },
-  { path: '/blog', title: 'Blog - OTO DIAL | Virtual Phone Numbers & Cloud Calling', description: 'Read our blog about virtual phone numbers, cloud calling, international SMS, and remote work tips. Learn how to use OTO DIAL for your business.' },];
+  { path: '/us-phone-number-for-freelancers', title: 'US Phone Number for Freelancers — Call US Clients | OTO DIAL', description: 'A US phone number for freelancers who call US clients. Unlimited US/Canada calling, free recordings and post-call transcripts, browser and Android, global signup, no VPN. From $19.99/mo.', h1: 'A US phone number for freelancers', intro: 'Freelancers who work with US clients can get a US number with OTO DIAL and call from the browser or Android.' },
+  { path: '/us-number-for-remote-workers', title: 'US Number for Remote Workers & Virtual Assistants | OTO DIAL', description: 'A US number for remote workers and virtual assistants calling US clients. Unlimited US/Canada calling, free recordings and transcripts, browser and Android, no VPN. From $19.99/mo.', h1: 'A US number for remote workers and virtual assistants', intro: 'Remote workers and virtual assistants who support US businesses can call and receive calls on a US number with OTO DIAL.' },
+  { path: '/call-us-clients-from-abroad', title: 'Call US Clients From Abroad — US Number, No VPN | OTO DIAL', description: 'Call US clients from abroad with your own US number. Unlimited US/Canada calling, free recordings and post-call transcripts, browser and Android, no VPN. From $19.99/mo.', h1: 'Call US clients from abroad with a US number', intro: 'OTO DIAL lets you call US clients from a US number in the browser or on Android, with no VPN needed.' },
+  { path: '/us-number-while-traveling', title: 'US Number While Traveling — Call US Clients From Anywhere | OTO DIAL', description: 'Keep a US business number while traveling. Call US & Canada from the browser or Android, with unlimited calling, free recordings and transcripts, and no VPN. From $19.99/mo.', h1: 'A US number you can use while traveling', intro: 'Travelers, remote workers and freelancers can keep calling US clients from a US number with OTO DIAL.' },
+  { path: '/skype-replacement', title: 'Skype Replacement for Calling US Numbers | OTO DIAL', description: 'A Skype replacement for calling US numbers. Skype was retired in 2025. OTO DIAL gives you a US business number, unlimited US/Canada calling, free recordings and transcripts, in the browser and on Android. From $19.99/mo.', h1: 'A Skype replacement for calling US numbers', intro: 'Skype was retired on May 5, 2025. OTO DIAL is a current way to call US numbers from a US business phone.' },
+  { path: '/free-us-virtual-number', title: 'US Virtual Number Included With Every OTO DIAL Plan', description: 'Every paid OTO DIAL plan includes 1 US virtual number, unlimited US/Canada calling, free recordings and free post-call transcripts. Sign up from anywhere, no VPN needed. From $19.99/mo.' },
+  { path: '/blog', title: 'OTODIAL Blog — AI receptionists, US numbers and cloud calling', description: 'Guides on AI receptionists, US virtual numbers, remote calling and using OTO Voice or OTO DIAL for business calls.' },
+  { path: '/about', title: 'About OTODIAL — OTO Voice and OTO DIAL', description: 'OTODIAL builds two separately billed products: OTO Voice, a 24/7 AI voice receptionist and outbound calling platform, and OTO DIAL, a US business phone for human teams.', h1: 'About OTODIAL', intro: 'OTODIAL builds OTO Voice and OTO DIAL.' },
+  { path: '/solutions', title: 'OTODIAL Solutions, Use Cases and Alternatives', description: 'Browse every OTODIAL page: OTO Voice use cases, OTO DIAL landing pages, and alternatives to OpenPhone, Retell AI, Google Voice, Smith.ai and more.', h1: 'Solutions, use cases and alternatives', intro: 'Every public OTODIAL page is linked here.' },
+  { path: '/privacy', title: 'Privacy Policy | OTODIAL — OTO Voice and OTO DIAL', description: 'Privacy Policy for OTODIAL, covering OTO Voice AI calling and OTO DIAL US business phone accounts, payments, call metadata and recordings.', h1: 'Privacy Policy', intro: 'How OTODIAL collects, uses and protects personal data for OTO Voice and OTO DIAL.' },
+  { path: '/terms', title: 'Terms of Service | OTODIAL — OTO Voice and OTO DIAL', description: 'Terms of Service for OTODIAL, covering OTO Voice AI receptionist plans and OTO DIAL US business phone plans, billing, numbers and acceptable use.', h1: 'Terms of Service', intro: 'Terms covering OTO Voice and OTO DIAL.' },
+  { path: '/contact', title: 'Contact OTODIAL — OTO Voice and OTO DIAL', description: 'Contact OTODIAL about OTO Voice, the 24/7 AI receptionist, or OTO DIAL, the US business phone for teams.', h1: 'Contact Sales', intro: 'Contact OTODIAL about OTO Voice or OTO DIAL.' },
+  { path: '/signup', title: 'Get started with OTODIAL — Create an OTO Voice or OTO DIAL account', description: 'Create an OTODIAL account for OTO Voice, the 24/7 AI receptionist, or OTO DIAL, the US business phone. Calling on OTO DIAL requires a paid plan.', h1: 'Create your account', intro: 'Create an OTODIAL account for OTO Voice or OTO DIAL.' },
+];
 
 if (process.env.OTODIAL_SKIP_PRERENDER === '1') {
   console.log('[prerender] skipped (OTODIAL_SKIP_PRERENDER=1)');
@@ -392,7 +404,7 @@ function writeRoute(route, html) {
 
 function writeSitemap() {
   const today = new Date().toISOString().slice(0, 10);
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PRERENDER_ROUTES.map((r) => `<url><loc>${SITE}${r.path}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PRERENDER_ROUTES.filter((r) => !r.noindex).map((r) => `<url><loc>${r.path === '/' ? SITE + '/' : SITE + r.path + '/'}</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`).join('')}</urlset>\n`;
   writeFileSync(join(dist, 'sitemap-dialer.xml'), xml);
 }
 
@@ -406,6 +418,7 @@ try {
   console.warn('[prerender] could not list OTO Voice comparisons:', e?.message || e);
 }
 
+
 // Published blog posts: prerender each one so crawlers get its content and a self canonical.
 try {
   const r = await fetch('https://otodial.com/api/blog?limit=200');
@@ -414,9 +427,13 @@ try {
     if (!b?.slug) continue;
     PRERENDER_ROUTES.push({
       path: '/blog/' + b.slug,
-      title: ((BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].metaTitle) || b.metaTitle || b.title || 'Blog') + ' | OTO DIAL Blog',
+      title: (() => {
+        const t = (BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].metaTitle) || b.metaTitle || b.title || 'Blog';
+        return /oto\s*dial/i.test(t) ? t : t + ' | OTODIAL Blog';
+      })(),
       description: (BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].metaDescription) || b.metaDescription || b.excerpt || '',
       canonicalSlug: (BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].canonicalSlug) || null,
+      noindex: Boolean(BLOG_SEO_OVERRIDES[b.slug] && BLOG_SEO_OVERRIDES[b.slug].noindex),
       h1: b.title || '',
       intro: b.excerpt || '',
     });
@@ -487,6 +504,10 @@ if (pw && chrome) {
       }
       if (!/<meta name="description"/.test(html) && route.description) {
         html = html.replace('</head>', '    <meta name="description" content="' + esc(route.description) + '">\n  </head>');
+      }
+      if (route.noindex) {
+        html = html.replace(/<meta[^>]*name="robots"[^>]*>\s*/g, '');
+        html = html.replace('</head>', '    <meta name="robots" content="noindex, follow">\n  </head>');
       }
       if (!/property="og:title"/.test(html)) {
         html = html.replace('</head>', '    <meta property="og:title" content="' + esc(route.title) + '">\n    <meta property="og:description" content="' + esc(route.description || '') + '">\n    <meta property="og:url" content="' + SITE + route.path + '">\n  </head>');

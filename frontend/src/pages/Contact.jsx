@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import API from '../api';
 import logo from '../assets/otodial-logo.png';
+import { RouteSeo, breadcrumbLd, SITE } from '../components/dialer-landing/Seo';
 
 function Contact() {
   const { user, token, isAuthenticated } = useAuth();
@@ -161,6 +162,12 @@ function Contact() {
 
   return (
     <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900">
+      <RouteSeo
+        title="Contact OTODIAL — OTO Voice and OTO DIAL"
+        description="Contact OTODIAL about OTO Voice, the 24/7 AI receptionist, or OTO DIAL, the US business phone for teams. Sales and product questions welcome."
+        canonical={SITE + '/contact'}
+        jsonLd={[breadcrumbLd([{ name: 'OTODIAL', path: '/' }, { name: 'Contact', path: '/contact' }])]}
+      />
       <div className="max-w-3xl mx-auto p-6 lg:p-8">
         {/* Header */}
         <div className="text-center mb-8">

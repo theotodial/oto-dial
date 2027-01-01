@@ -85,7 +85,10 @@ import {
   CompareSlug,
   UseCasePage,
   InsuranceDialerPage,
+  About,
+  SolutionsHub,
 } from '../routes/lazyPages';
+import { SEO_LANDING_PAGES } from '../pages/seoLandingPages';
 
 function DialerRoute() {
   const { token } = useAuth();
@@ -367,16 +370,12 @@ export default function AppShell() {
         />
         <Route path="/dashboard" element={<ProtectedRoute><DashboardLayout><Dashboard /></DashboardLayout></ProtectedRoute>} />
         <Route path="/analytics" element={<ProtectedRoute><DashboardLayout><Analytics /></DashboardLayout></ProtectedRoute>} />
-        <Route path="/us-number-pakistan" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/us-number-india" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/us-number-philippines" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/us-number-turkey" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/us-number-without-vpn" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/call-usa-online" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/virtual-us-number" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/us-number-for-recruiters" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
-        <Route path="/cold-calling-dialer" element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        {SEO_LANDING_PAGES.map((p) => (
+          <Route key={p.path} path={p.path} element={<Suspense fallback={<RouteFallback />}><SeoLandingPage /></Suspense>} />
+        ))}
         <Route path="/dialer-for-insurance-agents" element={<Suspense fallback={<RouteFallback />}><InsuranceDialerPage /></Suspense>} />
+        <Route path="/about" element={<Suspense fallback={<RouteFallback />}><About /></Suspense>} />
+        <Route path="/solutions" element={<Suspense fallback={<RouteFallback />}><SolutionsHub /></Suspense>} />
         {/* Logged-in users keep the old /dialer -> /recents redirect; logged-out visitors see the OTO DIAL landing. */}
         <Route path="/dialer" element={<DialerRoute />} />
         <Route

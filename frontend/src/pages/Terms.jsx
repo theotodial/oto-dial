@@ -1,8 +1,15 @@
 import logo from '../assets/otodial-logo.png';
+import { RouteSeo, breadcrumbLd, SITE } from '../components/dialer-landing/Seo';
 
 function Terms() {
   return (
     <div className="h-full overflow-auto bg-gray-50 dark:bg-slate-900">
+      <RouteSeo
+        title="Terms of Service | OTODIAL — OTO Voice and OTO DIAL"
+        description="Terms of Service for OTODIAL, covering OTO Voice AI receptionist plans and OTO DIAL US business phone plans, billing, numbers and acceptable use."
+        canonical={SITE + '/terms'}
+        jsonLd={[breadcrumbLd([{ name: 'OTODIAL', path: '/' }, { name: 'Terms', path: '/terms' }])]}
+      />
       <div className="max-w-4xl mx-auto p-6 lg:p-8">
         {/* Header */}
         <div className="text-center mb-8">
@@ -33,15 +40,15 @@ function Terms() {
         <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg p-8 lg:p-12 space-y-8">
           <div className="prose prose-lg dark:prose-invert max-w-none">
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-              These Terms of Service ("Terms") govern your access to and use of the OTO DIAL website, applications, and services (collectively, the "Service").
+              These Terms of Service ("Terms") govern your access to and use of the OTODIAL website, applications, and services (collectively, the "Service"). The Service includes OTO Voice and OTO DIAL, which are billed separately.
             </p>
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed font-semibold">
-              By creating an account or using OTO DIAL, you agree to these Terms. If you do not agree, you must not use the Service.
+              By creating an account or using OTODIAL, you agree to these Terms. If you do not agree, you must not use the Service.
             </p>
 
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-8 mb-4">1. About OTO DIAL</h2>
+            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-8 mb-4">1. About OTODIAL</h2>
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-              OTO DIAL ("we", "our", "us") is a communications platform providing virtual phone numbers, voice calling, messaging, and wallet-based payments.
+              OTODIAL ("we", "our", "us") provides two products. OTO Voice is a 24/7 AI voice receptionist and outbound calling platform. OTO DIAL is a US business phone system with US numbers, voice calling, and SMS on the Super plan. Some OTO Voice usage is billed from a prepaid wallet.
             </p>
             <ul className="list-disc list-inside space-y-2 text-gray-700 dark:text-gray-300 ml-4 mt-4">
               <li>Company location: Stavanger, Norway</li>
@@ -83,14 +90,14 @@ function Terms() {
 
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white mt-8 mb-4">5. Services Provided</h2>
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
-              OTO DIAL provides:
+              OTODIAL provides:
             </p>
             <ul className="list-disc list-inside space-y-2 text-gray-700 dark:text-gray-300 ml-4">
               <li>User accounts and authentication</li>
-              <li>Wallet-based credit system</li>
-              <li>Phone number purchase and management</li>
-              <li>Voice calling services</li>
-              <li>Messaging services</li>
+              <li>OTO Voice AI agents, Test Lab, campaigns, recordings, transcripts and signed webhooks</li>
+              <li>OTO DIAL US numbers, browser and Android calling, recordings and post-call transcripts</li>
+              <li>SMS on the OTO DIAL Super plan</li>
+              <li>Prepaid wallet top-ups for OTO Voice pay-as-you-go usage</li>
               <li>Service dashboards and usage reporting</li>
             </ul>
             <p className="text-gray-700 dark:text-gray-300 leading-relaxed mt-4">

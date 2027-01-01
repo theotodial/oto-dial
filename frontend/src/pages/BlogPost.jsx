@@ -4,6 +4,7 @@ import { applyBlogSeoOverride } from '../lib/blogSeoOverrides';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import API from '../api';
 import Navbar from '../components/Navbar';
+import { RouteSeo, SITE } from '../components/dialer-landing/Seo';
 import BlogCoverImage from '../components/BlogCoverImage';
 import '../styles/blog.css';
 import {
@@ -38,7 +39,9 @@ function BlogPost() {
       ...rawBlog,
       featuredImage: resolveBlogFeaturedImage(rawBlog),
       ogImage: resolveBlogImageUrl(rawBlog.ogImage),
-      content: normalizeHtmlAssetUrls(rawBlog.content)
+      content: String(normalizeHtmlAssetUrls(rawBlog.content) || '')
+        .replace(/<h1(\s|>)/gi, '<h2$1')
+        .replace(/<\/h1>/gi, '</h2>')
     };
   };
 
@@ -122,7 +125,7 @@ function BlogPost() {
   useEffect(() => {
     if (blog) {
       const metaTitle = blog.metaTitle || blog.title;
-      document.title = `${metaTitle} | OTO DIAL Blog`;
+      document.title = /oto\s*dial/i.test(metaTitle) ? metaTitle : `${metaTitle} | OTODIAL Blog`;
       
       // Update meta description
       let metaDesc = document.querySelector('meta[name="description"]');
@@ -157,6 +160,13 @@ function BlogPost() {
         document.head.appendChild(canonicalEl);
       }
       canonicalEl.setAttribute('href', `https://otodial.com/blog/${blog.seoCanonicalSlug || blog.slug}/`);
+      let robotsEl = document.querySelector('meta[name="robots"]');
+      if (!robotsEl) {
+        robotsEl = document.createElement('meta');
+        robotsEl.setAttribute('name', 'robots');
+        document.head.appendChild(robotsEl);
+      }
+      robotsEl.setAttribute('content', blog.seoNoindex ? 'noindex, follow' : 'index, follow');
     }
   }, [blog]);
 
@@ -240,6 +250,12 @@ function BlogPost() {
 
   return (
     <>
+      <RouteSeo
+        title={/oto\s*dial/i.test(metaTitle) ? metaTitle : `${metaTitle} | OTODIAL Blog`}
+        description={metaDescription}
+        canonical={`${SITE}/blog/${blog.seoCanonicalSlug || blog.slug}`}
+        robots={blog.seoNoindex ? 'noindex, follow' : 'index, follow'}
+      />
       {/* Structured Data */}
       <script
         type="application/ld+json"
@@ -295,6 +311,11 @@ function BlogPost() {
                 <h1 className="text-4xl md:text-5xl font-bold text-gray-900 dark:text-white mb-4">
                   {blog.title}
                 </h1>
+                {blog.seoCorrection ? (
+                  <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
+                    {blog.seoCorrection} See current product details on <Link to="/dialer/" className="font-semibold underline">OTO DIAL</Link> and <Link to="/" className="font-semibold underline">OTO Voice</Link>.
+                  </div>
+                ) : null}
                 {blog.excerpt && (
                   <p className="text-xl text-gray-600 dark:text-gray-400 mb-6">
                     {blog.excerpt}

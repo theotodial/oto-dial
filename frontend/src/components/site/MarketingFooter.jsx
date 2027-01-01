@@ -53,6 +53,8 @@ const COLUMNS = [
   {
     title: 'Company',
     links: [
+      { to: '/about', label: 'About' },
+      { to: '/solutions', label: 'All solutions & alternatives' },
       { to: '/contact', label: 'Contact' },
       { to: '/blog', label: 'Blog' },
       { to: '/affiliate', label: 'Affiliate program' },
@@ -122,7 +124,7 @@ export default function MarketingFooter({ mobilePad = false, product: fixedProdu
               onClick={() => trackCtaClick('footer_start_free', location.pathname)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-500"
             >
-              Start free <ArrowRight className="h-4 w-4" aria-hidden />
+              Get started <ArrowRight className="h-4 w-4" aria-hidden />
             </PrefetchLink>
             <ThemeToggle />
           </div>
@@ -136,8 +138,9 @@ export default function MarketingFooter({ mobilePad = false, product: fixedProdu
           <span>© 2027 OTODIAL. All rights reserved.</span>
           <span className="sm:text-right">Competitor names are trademarks of their respective owners.</span>
           <div className="flex items-center gap-5">
-            <PrefetchLink to="/privacy" className="hover:text-slate-900 dark:hover:text-white">Privacy</PrefetchLink>
-            <PrefetchLink to="/terms" className="hover:text-slate-900 dark:hover:text-white">Terms</PrefetchLink>
+            <a href="https://x.com/otodial" target="_blank" rel="noopener noreferrer" className="hover:text-slate-900 dark:hover:text-white">X</a>
+            <PrefetchLink to="/privacy/" className="hover:text-slate-900 dark:hover:text-white">Privacy</PrefetchLink>
+            <PrefetchLink to="/terms/" className="hover:text-slate-900 dark:hover:text-white">Terms</PrefetchLink>
           </div>
         </div>
       </div>

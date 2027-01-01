@@ -22,6 +22,7 @@ import {
 } from '../utils/authProduct';
 
 import { AuthShell, AuthAlert, AuthField, PasswordField, GoogleButton, AuthDivider, PrimaryButton, FieldLabel, INPUT_BASE } from '../components/auth/AuthUI';
+import { RouteSeo, SITE } from '../components/dialer-landing/Seo';
 
 // Country codes with flags (emoji) - extended global & European coverage
 const countries = [
@@ -217,6 +218,12 @@ function Signup() {
   const mismatch = formData.confirmPassword.length > 0 && formData.password !== formData.confirmPassword;
 
   return (
+    <>
+    <RouteSeo
+      title="Get started with OTODIAL — Create an OTO Voice or OTO DIAL account"
+      description="Create an OTODIAL account for OTO Voice, the 24/7 AI receptionist, or OTO DIAL, the US business phone. Calling on OTO DIAL requires a paid plan."
+      canonical={SITE + '/signup'}
+    />
     <AuthShell
       wide
       toolbar={<ThemeToggle />}
@@ -336,6 +343,7 @@ function Signup() {
       <p className="mt-3 text-center text-xs text-slate-500 dark:text-zinc-400">After signup you will open {destination}.</p>
       </div>
     </AuthShell>
+    </>
   );
 }
 
