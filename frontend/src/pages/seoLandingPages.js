@@ -178,9 +178,10 @@ const SEO_LANDING_PAGES_BASE = [
     keywords: ['cold calling dialer', 'cheap cold calling dialer', 'sales dialer', 'outbound calling software', 'cloud dialer'],
     eyebrow: 'For sales teams',
     h1: 'A cold calling dialer with your own US number',
-    intro: 'OTO DIAL is a browser and Android dialer for cold callers and small sales teams. Call US and Canadian numbers with unlimited calling, record calls for free, and read post-call transcripts to improve your pitch.',
+    intro: 'OTO DIAL is a browser and Android dialer for cold callers and small sales teams. Call US and Canadian numbers with unlimited calling, import lead lists, schedule callbacks, record calls for free, and read post-call transcripts to improve your pitch.',
     sections: [
       { h2: 'Built for daily outbound calling', body: 'Dial from the keypad, see your call history, and keep notes on every contact.', bullets: ['US caller ID', 'Unlimited US/Canada calling', 'Free recordings and transcripts', 'Second line, hold and call waiting on Super'] },
+      { h2: 'Import lead lists and schedule callbacks', body: 'Upload your prospect list from CSV, Excel or a Google Sheets link, and OTO DIAL matches the columns for you. Assign leads to one caller or split them evenly across the team, then schedule callbacks in each lead’s local time. Overdue, Due today and Upcoming lists and in-app reminders keep follow-ups on track, and a warning appears before you call outside 8am–9pm local time. Included on Basic and Super.', bullets: ['CSV, Excel and Google Sheets import', 'Split leads evenly across the team', 'Callbacks in the lead’s local time', 'One-click call from any lead'] },
       { h2: 'Predictable pricing', body: 'Basic is $19.99/mo for 1 user. Super is $29.99/mo for 2 users and 2 concurrent lines with 250 SMS segments per month. Extra seats are $12/mo.' },
       { h2: 'Compare dialers', body: 'See detailed comparisons with Aircall, JustCall, Kixie, CloudTalk and other dialers on the comparison pages.' },
     ],

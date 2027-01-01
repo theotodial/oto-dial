@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom';
 import { motion, AnimatePresence, useScroll, useTransform, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight, Check, Globe, PhoneCall, Mic, FileText, Layers, Smartphone, Download,
-  Users, MessageSquare, ChevronDown, Sparkles, PhoneIncoming, PhoneOutgoing,
+  Users, MessageSquare, ClipboardList, ChevronDown, Sparkles, PhoneIncoming, PhoneOutgoing,
   Pause, Grid3x3, Play, Search, Zap,
 } from 'lucide-react';
 import { BrowserMockup, PhoneMockup, PhoneCarousel } from '../components/dialer-landing/Mockups';
+import LeadsSection from '../components/dialer-landing/LeadsSection';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
 import { COMPARISONS } from './compareCatalog';
 import { RouteSeo, softwareApplicationLd, faqLd } from '../components/dialer-landing/Seo';
@@ -144,6 +145,7 @@ const MARQUEE = [
   [MessageSquare, 'SMS on Super'],
   [Smartphone, 'Android app'],
   [Users, 'Team seats $12/mo'],
+  [ClipboardList, 'Lead import & callbacks'],
 ];
 
 function Marquee() {
@@ -272,6 +274,14 @@ function Bento() {
             </span>
             <span className="ml-4 text-sm font-semibold text-slate-600 dark:text-slate-300">2 users included on Super</span>
           </div>
+        </BentoTile>
+        <BentoTile i={7} className="md:col-span-6" icon={ClipboardList} title="Leads & callbacks" body="Import leads from CSV, Excel or Google Sheets, split them across your team, and schedule callbacks in each lead's local time. Included on Basic and Super.">
+          <div className="mt-5 flex flex-wrap gap-2">
+            {['CSV, Excel & Google Sheets', 'Split evenly across the team', 'Overdue, Due today, Upcoming', 'Callback reminders', 'Local-time warnings'].map((t) => (
+              <span key={t} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">{t}</span>
+            ))}
+          </div>
+          <a href="#leads" className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-teal-700 dark:text-teal-300">See how it works <ArrowRight className="h-4 w-4" aria-hidden /></a>
         </BentoTile>
       </div>
     </Section>
@@ -625,9 +635,9 @@ export default function DialerLanding() {
     <div className="dl-root min-h-screen w-full min-w-0 overflow-x-clip bg-white text-slate-900 dark:bg-[#09090B] dark:text-white">
       <RouteSeo
         title="OTO DIAL — US Business Phone System in the Browser | Free Recordings & Transcripts"
-        description="OTO DIAL is a browser-based US business phone system. Get a US number, unlimited US/Canada calling, free call recordings and free post-call transcripts. Global signup, no VPN needed. From $19.99/mo."
+        description="OTO DIAL is a browser-based US business phone system and power dialer with CRM-style lead management. US number, unlimited US/Canada calling, lead import, callback scheduler, free recordings and transcripts. From $19.99/mo."
         canonical="https://otodial.com/dialer"
-        keywords={['US business phone system', 'browser calling', 'US virtual number', 'free call recording', 'free call transcripts', 'no VPN US number']}
+        keywords={['US business phone system', 'browser calling', 'US virtual number', 'free call recording', 'free call transcripts', 'no VPN US number', 'power dialer with CRM', 'lead management', 'callback scheduler', 'lead import dialer']}
         jsonLd={[softwareApplicationLd(), faqLd(DIALER_FAQ)]}
       />
       <DialerHeader />
@@ -635,6 +645,7 @@ export default function DialerLanding() {
         <Hero />
         <Marquee />
         <Bento />
+        <LeadsSection />
         <LiveDemo />
         <Showcase />
         <AndroidSection />

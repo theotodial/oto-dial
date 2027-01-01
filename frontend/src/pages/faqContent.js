@@ -16,6 +16,9 @@ export const HOME_FAQ_EXTRA = [
 ];
 
 export const DIALER_FAQ_EXTRA = [
+  { q: 'Can I import leads into OTO DIAL?', a: 'Yes. The Leads page on Basic and Super lets you import leads from a CSV file, an Excel (.xlsx) file or a Google Sheets link. Columns are matched to lead fields automatically, and you can save a mapping to reuse. Duplicates are matched by phone number, and only US and Canada numbers are imported.' },
+  { q: 'Can I schedule callbacks with OTO DIAL?', a: 'Yes. You can schedule a callback on any lead in the lead’s own local time, based on the area code. Callbacks are grouped into Overdue, Due today and Upcoming, and an in-app reminder lets you call now or snooze. OTO DIAL also warns you before calling outside 8am–9pm in the lead’s local time.' },
+  { q: 'Can I split leads across my team?', a: 'Yes. When you import leads, you can assign them to one person or split them evenly across your team. Each teammate can switch to a "My leads" view, and one click on Call opens the lead in the normal OTO DIAL dialer.' },
   { q: 'What is a virtual phone number?', a: 'A virtual phone number is a real phone number that works over the internet instead of a SIM card or landline. With OTO DIAL, your US number works in the web browser and the Android app, shows as your caller ID on outbound calls, and receives inbound calls and callbacks from your US contacts.' },
   { q: 'Does OTO DIAL include a US phone number?', a: 'Yes. Every OTO DIAL plan includes 1 US number, which you use for outbound calls with a US caller ID and for inbound calls. If you need more numbers, for example for different teams or campaigns, extra US numbers are $3.99/mo each.' },
   { q: 'Can I call US numbers online from my computer?', a: 'Yes. OTO DIAL is a web based dialer: open otodial.com in Chrome, Edge or Safari, allow microphone access and dial from the keypad. There is nothing to install on desktop, and your call history, contacts and notes stay in one place.' },
@@ -291,6 +294,7 @@ export const LANDING_FAQ_EXTRA = {
     { q: 'How much does a US number for recruiters cost?', a: DIAL_PRICE },
   ],
   '/cold-calling-dialer': [
+    { q: 'Can I upload a lead list and schedule callbacks?', a: 'Yes. OTO DIAL has a Leads page on Basic and Super where you can import prospects from CSV, Excel (.xlsx) or a Google Sheets link, split them across your team, and schedule callbacks in each lead’s local time. Callbacks are grouped into Overdue, Due today and Upcoming, with in-app reminders.' },
     { q: 'What is a cold calling dialer?', a: 'A cold calling dialer is software that helps sales teams call prospects, usually from a business number, with call history and notes. OTO DIAL is a browser and Android dialer for cold callers and small sales teams, with your own US number, unlimited US/Canada calling, free recordings and free post-call transcripts.' },
     { q: 'How much does a cold calling dialer cost?', a: DIAL_PRICE + ' Both plans include unlimited US/Canada calling.' },
     { q: 'Can I review cold calls after they end?', a: 'Yes. Call recordings and post-call transcripts are free on both Basic and Super, so you can review conversations and improve your pitch. Recordings are kept on our servers for up to 12 hours, and auto-download saves them to your device.' },

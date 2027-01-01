@@ -5,14 +5,14 @@ export const PLANS = [
     name: 'Basic',
     price: '19.99',
     tagline: 'For a solo caller.',
-    features: ['Unlimited US/Canada calling', '1 user · 1 line', '1 US number included', 'Free call recordings', 'Free post-call transcripts', 'SMS not included'],
+    features: ['Unlimited US/Canada calling', '1 user · 1 line', '1 US number included', 'Free call recordings', 'Free post-call transcripts', 'Leads import & scheduled callbacks', 'SMS not included'],
   },
   {
     name: 'Super',
     price: '29.99',
     tagline: 'For two people calling side by side.',
     popular: true,
-    features: ['Unlimited US/Canada calling', '2 users · 2 concurrent lines', '1 US number included', '250 SMS segments/mo (inbound + outbound)', 'Extra seat $12/mo: +1 user and +1 concurrent line', 'Free call recordings', 'Free post-call transcripts'],
+    features: ['Unlimited US/Canada calling', '2 users · 2 concurrent lines', '1 US number included', '250 SMS segments/mo (inbound + outbound)', 'Extra seat $12/mo: +1 user and +1 concurrent line', 'Free call recordings', 'Free post-call transcripts', 'Leads import & scheduled callbacks'],
   },
 ];
 

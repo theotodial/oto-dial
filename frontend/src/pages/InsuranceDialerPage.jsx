@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { canonicalPath } from '../lib/canonicalPath';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowRight, Check, PhoneCall, Smartphone, Mic, MapPin, Bot, Users } from 'lucide-react';
+import { ArrowRight, Check, PhoneCall, Smartphone, Mic, MapPin, Bot, Users, ClipboardList } from 'lucide-react';
 import { DialerHeader, DialerFooter } from '../components/dialer-landing/DialerChrome';
 import { BrowserMockup, PhoneMockup } from '../components/dialer-landing/Mockups';
 import { RouteSeo, softwareApplicationLd, faqLd, breadcrumbLd, SITE } from '../components/dialer-landing/Seo';
@@ -21,6 +21,7 @@ const FEATURES = [
   { icon: Mic, title: 'Free recordings and transcripts', text: 'Call recordings and post-call transcripts are free on both plans. Review what was said on a sales call, check disclosures with your compliance team, and coach new agents from real conversations.' },
   { icon: MapPin, title: 'Local US numbers', text: 'Every plan includes a US number. Search by area code to pick a local number for the market you work, and add extra US numbers for $3.99/mo for another state, brand or team.' },
   { icon: Users, title: 'Team seats for $12/mo', text: 'Super includes 2 agents and 2 concurrent lines. Each extra seat is $12/mo and adds 1 agent and 1 concurrent line, so a growing agency can add producers without per-seat dialer pricing.' },
+  { icon: ClipboardList, title: 'Lead lists and scheduled callbacks', text: 'Import insurance leads from CSV, Excel or a Google Sheets link, split them across your agents, and schedule callbacks in each lead’s local time. Overdue, Due today and Upcoming lists plus in-app reminders help make sure no follow-up is missed. Included on Basic and Super.' },
   { icon: Bot, title: 'OTO Voice AI follow-ups', text: 'OTO Voice, a separate OTODIAL product, runs outbound AI campaigns with a scheduler and calling windows, can drop a voicemail when nobody answers, and can book appointments on templates set up for it.' },
 ];
 
@@ -47,6 +48,7 @@ const FAQ = [
   { q: 'Can I get a local US number for my market?', a: 'Yes. Every plan includes a US number, and you can search by area code when choosing it. Extra US numbers are $3.99/mo.' },
   { q: 'Is there an Android app for insurance agents on the go?', a: 'Yes. The OTO DIAL Android app is available as an APK download from otodial.com/dialer, and the same account works in the browser. Google Play and App Store versions are coming soon.' },
   { q: 'Can AI follow up with insurance leads and book appointments?', a: 'Yes, with OTO Voice, a separate OTODIAL product. OTO Voice runs outbound AI campaigns with a scheduler and calling windows, can leave a voicemail when nobody answers, and can book appointments on templates set up for it. Pay as you go is $0.09/min, and plans start at $25/mo.' },
+  { q: 'Can I import insurance leads and schedule callbacks?', a: 'Yes. On Basic and Super, the Leads page imports leads from CSV, Excel (.xlsx) or a Google Sheets link, matches columns automatically and skips duplicates by phone number. You can split leads evenly across your agents and schedule callbacks in each lead’s local time, with reminders when a callback is due.' },
   { q: 'Does OTO DIAL include SMS?', a: 'SMS is available on the Super plan, which includes 250 SMS segments per month. Basic does not include SMS. Both plans include unlimited US/Canada calling.' },
   { q: 'Do I need to follow calling rules when dialing insurance leads?', a: 'Yes. You are responsible for following the telemarketing, consent and Do Not Call rules that apply to your calls, including TCPA requirements. Only call people who have agreed to be contacted where consent is required.' },
 ];
