@@ -71,10 +71,15 @@ async function findWallet(W, { userId, subscriptionId, customerId }) {
   return null;
 }
 
-async function downgrade(W, L, wallet, { status, eventId, objectId, reason }) {
+async function downgrade(W, L, wallet, { status, eventId, objectId, reason, subscriptionId = "" }) {
   const paused = Number(wallet.balanceUsd || 0) <= 0;
   const set = { subscriptionStatus: status, includedMinutesRemaining: 0, includedNumbersQuota: 0, aiRoutingPaused: paused };
   if (status === "canceled") Object.assign(set, { plan: "none", stripeSubscriptionId: "", billingMode: "payg", includedMinutesTotal: 0 });
+  // Extra lines billed on this plan subscription stop with it (restored by customer.subscription.updated when it is healthy again).
+  if (extraLinesRideOn(wallet, subscriptionId || wallet.stripeSubscriptionId)) {
+    set.extraConcurrentLines = 0;
+    if (status === "canceled") Object.assign(set, { stripeExtraLineItemId: "", stripeExtraLineSubscriptionId: "" });
+  }
   await W.updateOne({ _id: wallet._id }, { $set: set });
   await L.create({ userId: wallet.userId, type: "subscription_change", plan: status === "canceled" ? "none" : wallet.plan, stripeEventId: eventId, stripeObjectId: objectId, note: reason + (paused ? "; AI routing paused (wallet <= 0)" : "") });
   return { downgraded: true, paused };
@@ -155,13 +160,45 @@ export function isExtraLineEvent(event, env = process.env) {
   return false;
 }
 
-async function extraLineQtyFromSub(sub, env) {
+/** Extra-line quantity and the subscription item that carries it. */
+export function extraLineFromSub(sub, env = process.env) {
   let qty = 0;
+  let itemId = "";
   for (const item of sub?.items?.data || []) {
     const pid = typeof item?.price === "string" ? item.price : item?.price?.id;
-    if (resolvePrice(pid, env)?.kind === "extra_line") qty += Math.max(0, Number(item.quantity) || 0);
+    if (resolvePrice(pid, env)?.kind === "extra_line") {
+      qty += Math.max(0, Number(item.quantity) || 0);
+      if (!itemId && item.id) itemId = String(item.id);
+    }
   }
-  return qty;
+  return { qty, itemId };
+}
+
+async function extraLineQtyFromSub(sub, env) {
+  return extraLineFromSub(sub, env).qty;
+}
+
+const LIVE_SUB_STATUSES = ["active", "trialing"];
+
+/** Wallet for a standalone extra-line subscription event: metadata user, then the stored add-on subscription, then the customer. */
+async function findExtraLineWallet(W, { userId, subscriptionId, customerId }) {
+  if (isOid(userId)) {
+    const w = await W.findOne({ userId });
+    if (w) return w;
+  }
+  if (subscriptionId) {
+    const w = await W.findOne({ stripeExtraLineSubscriptionId: subscriptionId });
+    if (w) return w;
+  }
+  if (customerId) return W.findOne({ stripeCustomerId: customerId });
+  return null;
+}
+
+/** True when the wallet's extra lines ride on this (plan) subscription rather than a separate add-on subscription. */
+function extraLinesRideOn(wallet, subscriptionId) {
+  const extraSub = String(wallet?.stripeExtraLineSubscriptionId || "");
+  if (extraSub) return extraSub === String(subscriptionId || "");
+  return Boolean(wallet?.stripeExtraLineItemId) || Number(wallet?.extraConcurrentLines || 0) > 0;
 }
 
 async function processExtraLineEvent(event, ctx, deps = {}) {
@@ -174,29 +211,64 @@ async function processExtraLineEvent(event, ctx, deps = {}) {
       const meta = obj.metadata || {};
       if (!isOid(meta.otovoiceUserId)) return { skipped: "no_user" };
       const subId = typeof obj.subscription === "string" ? obj.subscription : obj.subscription?.id || "";
+      if (obj.status && obj.status !== "complete") return { skipped: "session_not_complete" };
       let qty = 1;
+      let itemId = "";
       if (subId) {
         try {
           const sub = await stripe.subscriptions.retrieve(subId);
-          qty = Math.max(1, await extraLineQtyFromSub(sub, env));
+          const ex = extraLineFromSub(sub, env);
+          qty = Math.max(1, ex.qty);
+          itemId = ex.itemId;
         } catch {
           qty = 1;
         }
       }
       await W.findOneAndUpdate(
         { userId: meta.otovoiceUserId },
-        { $set: { extraConcurrentLines: qty, stripeExtraLineSubscriptionId: subId, ...(obj.customer ? { stripeCustomerId: String(obj.customer) } : {}) }, $setOnInsert: { balanceUsd: 0, billingMode: "payg" } },
+        { $set: { extraConcurrentLines: qty, stripeExtraLineSubscriptionId: subId, stripeExtraLineItemId: itemId, ...(obj.customer ? { stripeCustomerId: String(obj.customer) } : {}) }, $setOnInsert: { balanceUsd: 0, billingMode: "payg" } },
         { upsert: true }
       );
       return { extraConcurrentLines: qty };
     }
     case "customer.subscription.updated":
     case "customer.subscription.deleted": {
-      const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId: obj.id, customerId: obj.customer });
+      const wallet = await findExtraLineWallet(W, { userId: ctx.userId, subscriptionId: obj.id, customerId: obj.customer });
       if (!wallet) return { skipped: "wallet_not_found" };
-      const qty = event.type.endsWith("deleted") ? 0 : await extraLineQtyFromSub(obj, env);
-      await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: qty, stripeExtraLineSubscriptionId: event.type.endsWith("deleted") ? "" : obj.id } });
-      return { extraConcurrentLines: qty };
+      if (wallet.stripeExtraLineSubscriptionId && wallet.stripeExtraLineSubscriptionId !== obj.id) return { skipped: "other_extra_line_subscription" };
+      if (event.type.endsWith("deleted") || ["canceled", "incomplete_expired"].includes(String(obj.status || ""))) {
+        await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: 0, stripeExtraLineSubscriptionId: "", stripeExtraLineItemId: "" } });
+        return { extraConcurrentLines: 0, cleared: true };
+      }
+      const ex = extraLineFromSub(obj, env);
+      // past_due / unpaid / paused / incomplete: no paid extra lines until Stripe reports the subscription healthy again.
+      const qty = LIVE_SUB_STATUSES.includes(String(obj.status || "")) ? ex.qty : 0;
+      await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: qty, stripeExtraLineSubscriptionId: obj.id, stripeExtraLineItemId: ex.itemId } });
+      return { extraConcurrentLines: qty, status: obj.status || "" };
+    }
+    case "invoice.payment_failed": {
+      const subId = invoiceSubscriptionId(obj);
+      const wallet = await findExtraLineWallet(W, { userId: ctx.userId, subscriptionId: subId, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      if (subId && wallet.stripeExtraLineSubscriptionId && wallet.stripeExtraLineSubscriptionId !== subId) return { skipped: "other_extra_line_subscription" };
+      await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: 0 } });
+      return { extraConcurrentLines: 0, reason: "payment_failed" };
+    }
+    case "invoice.paid": {
+      const subId = invoiceSubscriptionId(obj);
+      if (!subId) return { skipped: "not_subscription_invoice" };
+      const wallet = await findExtraLineWallet(W, { userId: ctx.userId, subscriptionId: subId, customerId: obj.customer });
+      if (!wallet) return { skipped: "wallet_not_found" };
+      if (wallet.stripeExtraLineSubscriptionId && wallet.stripeExtraLineSubscriptionId !== subId) return { skipped: "other_extra_line_subscription" };
+      try {
+        const sub = await stripe.subscriptions.retrieve(subId);
+        if (!LIVE_SUB_STATUSES.includes(String(sub?.status || ""))) return { skipped: "subscription_not_live" };
+        const ex = extraLineFromSub(sub, env);
+        await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: ex.qty, stripeExtraLineSubscriptionId: subId, stripeExtraLineItemId: ex.itemId } });
+        return { extraConcurrentLines: ex.qty, restored: true };
+      } catch {
+        return { skipped: "subscription_lookup_failed" };
+      }
     }
     default:
       return { skipped: "extra_line_event" };
@@ -289,14 +361,14 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
       const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId, customerId: obj.customer });
       if (!wallet) return { skipped: "wallet_not_found" };
       if (wallet.stripeSubscriptionId && wallet.stripeSubscriptionId !== subscriptionId) return { skipped: "other_subscription" };
-      return downgrade(W, L, wallet, { status: "past_due", eventId: event.id, objectId: obj.id, reason: "Invoice payment failed" });
+      return downgrade(W, L, wallet, { status: "past_due", eventId: event.id, objectId: obj.id, reason: "Invoice payment failed", subscriptionId });
     }
 
     case "customer.subscription.deleted": {
       const wallet = await findWallet(W, { userId: ctx.userId, subscriptionId: obj.id, customerId: obj.customer });
       if (!wallet) return { skipped: "wallet_not_found" };
       if (wallet.stripeSubscriptionId && wallet.stripeSubscriptionId !== obj.id) return { skipped: "other_subscription" };
-      return downgrade(W, L, wallet, { status: "canceled", eventId: event.id, objectId: obj.id, reason: "Subscription canceled" });
+      return downgrade(W, L, wallet, { status: "canceled", eventId: event.id, objectId: obj.id, reason: "Subscription canceled", subscriptionId: obj.id });
     }
 
     case "customer.subscription.updated": {
@@ -305,7 +377,7 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
       if (wallet.stripeSubscriptionId && wallet.stripeSubscriptionId !== obj.id) return { skipped: "other_subscription" };
       const status = String(obj.status || "");
       if (["past_due", "unpaid", "incomplete_expired", "canceled", "paused"].includes(status)) {
-        return downgrade(W, L, wallet, { status: status === "incomplete_expired" ? "canceled" : status, eventId: event.id, objectId: obj.id, reason: `Subscription ${status}` });
+        return downgrade(W, L, wallet, { status: status === "incomplete_expired" ? "canceled" : status, eventId: event.id, objectId: obj.id, reason: `Subscription ${status}`, subscriptionId: obj.id });
       }
       if (!["active", "trialing"].includes(status)) return { skipped: `status_${status}` };
       const planKey = subscriptionPriceIds(obj).map((id) => resolvePrice(id, env)).find((d) => d?.kind === "plan")?.planKey;
@@ -318,8 +390,11 @@ export async function processOtoVoiceEvent(event, ctx, deps = {}) {
         Object.assign(set, { plan: plan.key, includedMinutesTotal: plan.includedMinutes, includedMinutesRemaining: Math.max(0, plan.includedMinutes - used), includedNumbersQuota: Number(wallet.numberLimitOverride || 0) > 0 ? Number(wallet.numberLimitOverride) : 1 });
         await L.create({ userId: wallet.userId, type: "subscription_change", plan: plan.key, stripeEventId: event.id, stripeObjectId: obj.id, note: `Plan changed ${wallet.plan} -> ${plan.key}; ${used} min already used this cycle` });
       }
-      const extraQty = await extraLineQtyFromSub(obj, env);
-      if (extraQty > 0) set.extraConcurrentLines = extraQty;
+      // Extra lines on the plan subscription follow its item quantity both ways (added, reduced, or removed).
+      if (!wallet.stripeExtraLineSubscriptionId || wallet.stripeExtraLineSubscriptionId === obj.id) {
+        const ex = extraLineFromSub(obj, env);
+        Object.assign(set, { extraConcurrentLines: ex.qty, stripeExtraLineItemId: ex.itemId, stripeExtraLineSubscriptionId: ex.qty > 0 ? obj.id : "" });
+      }
       await W.updateOne({ _id: wallet._id }, { $set: set });
       return { updated: true, plan: set.plan || wallet.plan, status };
     }

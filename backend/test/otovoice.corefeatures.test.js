@@ -36,9 +36,10 @@ describe("OTO Voice recents gate", () => {
 });
 
 describe("OTO Voice transfer and follow-up helpers", () => {
-  it("accepts any E.164 transfer number", () => {
+  it("accepts US/Canada transfer numbers only (cost guard)", () => {
     assert.equal(isTransferTarget("+14155550123"), true);
-    assert.equal(isTransferTarget("+442071838750"), true);
+    assert.equal(isTransferTarget("+442071838750"), false);
+    assert.equal(isTransferTarget("+923001234567"), false);
     assert.equal(isTransferTarget("123"), false);
   });
 

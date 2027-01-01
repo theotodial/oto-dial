@@ -384,7 +384,7 @@ app.use("/api/webhooks", stripeEmailWebhook);
 // OTO Voice Stripe webhook: own endpoint + secret (STRIPE_WEBHOOK_SECRET_OTOVOICE), raw body, before JSON parsing.
 const otovoiceStripeWebhook = createOtoVoiceStripeWebhookHandler();
 app.post("/api/otovoice/webhooks/stripe", express.raw({ type: "application/json" }), (req, res) => otovoiceStripeWebhook(req, res).catch(() => { if (!res.headersSent) res.status(500).end(); }));
-app.post("/api/otovoice/webhooks/telnyx-email", express.json({ limit: "1mb" }), (req, res) => handleTelnyxEmailWebhook(req, res).catch(() => { if (!res.headersSent) res.status(200).json({ ok: true }); }));
+app.post("/api/otovoice/webhooks/telnyx-email", express.raw({ type: "*/*", limit: "1mb" }), (req, res) => handleTelnyxEmailWebhook(req, res).catch(() => { if (!res.headersSent) res.status(200).json({ ok: true }); }));
 
 app.use(
   express.json({

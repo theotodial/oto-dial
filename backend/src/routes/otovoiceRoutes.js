@@ -202,9 +202,9 @@ const normalizeAgentInput = (body, { isUpdate = false } = {}) => {
   if (body.transferNumber !== undefined) {
     const t = String(body.transferNumber || '').replace(/[^\d+]/g, '');
     const nanp = /^\+1[2-9]\d{9}$/.test(t) ? t : /^[2-9]\d{9}$/.test(t) ? '+1' + t : /^1[2-9]\d{9}$/.test(t) ? '+' + t : '';
-    const intl = /^\+[1-9]\d{7,14}$/.test(t) ? t : '';
-    const e164 = nanp || intl;
-    if (t && !e164) return { error: 'Transfer number must be a valid E.164 phone number' };
+    // US/Canada only: transfers dial out at OTO Voice's cost (international/premium destinations are blocked).
+    const e164 = nanp;
+    if (t && !e164) return { error: 'Transfer number must be a US/Canada phone number' };
     data.transferNumber = e164;
   }
   if (body.transferEnabled !== undefined) data.transferEnabled = Boolean(body.transferEnabled);

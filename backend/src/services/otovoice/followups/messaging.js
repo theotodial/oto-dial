@@ -76,8 +76,8 @@ export async function sendOtoVoiceEmail({
         from: { email: cfg.fromEmail, name: "OTO Voice" },
         to: [{ email: dest }],
         subject: subj,
-        text: body,
-        html: "<pre style=\"font-family:inherit;white-space:pre-wrap\">" + body.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])) + "</pre>",
+        text_body: body,
+        html_body: "<pre style=\"font-family:inherit;white-space:pre-wrap\">" + body.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])) + "</pre>",
       };
       if (replyTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) payload.reply_to = { email: replyTo };
       const res = await fetchImpl("https://api.telnyx.com/v2/email_messages", {

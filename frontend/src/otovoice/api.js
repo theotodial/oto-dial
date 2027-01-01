@@ -574,7 +574,7 @@ export async function getFollowup(id) {
 }
 
 export async function patchFollowup(id, payload) {
-  const { data } = await axiosInstance.patch(`${BASE}/followups/${encodeURIComponent(id)}`, payload);
+  const { data } = await axiosInstance.put(`${BASE}/followups/${encodeURIComponent(id)}`, payload);
   return asObject(data);
 }
 

@@ -141,8 +141,9 @@ function phoneSessionConfig(agent, base, cfg) {
 }
 
 export function isTransferTarget(raw) {
+  // Cost guard: live transfers dial out on OTO Voice's bill, so only US/Canada (NANP) targets are allowed.
   const e164 = toE164(raw) || String(raw || "");
-  return /^\+[1-9]\d{7,14}$/.test(e164);
+  return /^\+1[2-9]\d{9}$/.test(e164);
 }
 
 export function transferEnabledFor(agent) {

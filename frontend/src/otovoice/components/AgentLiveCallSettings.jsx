@@ -102,7 +102,7 @@ export function TransferSettings({ form, handleChange }) {
         Enable transfer to a human on any phone number (mobile, landline, or VoIP)
       </label>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Field label="Transfer number" help="E.164 number the agent can hand live phone calls to. Any country. Leave empty to use departments only.">
+        <Field label="Transfer number" help="US/Canada number the agent can hand live phone calls to. Leave empty to use departments only.">
           <input type="tel" className="ov-input ov-mono" placeholder="+1 415 555 0123" value={form.transferNumber || ""} onChange={(e) => handleChange("transferNumber", e.target.value)} disabled={!form.transferEnabled} />
         </Field>
         <Field label="Transfer style" help={form.transferMode === "warm_whisper" ? "Caller hears hold music. The human hears a short whisper and presses 1 to connect." : warm ? "Caller hears hold music while the agent rings your team and briefs them, then they are connected." : "The caller is handed straight to the number (no briefing)."}>

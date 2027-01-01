@@ -78,15 +78,18 @@ export function releaseSlot(userId, callId) {
   if (!map.size) slots.delete(uid);
 }
 
-export async function mongoLiveCount(userId, Call = OtoVoiceCall) {
+export async function mongoLiveCount(userId, Call = OtoVoiceCall, excludeCallId = "") {
   const now = Date.now();
+  const q = {
+    userId,
+    mode: { $in: LIVE_MODES },
+    status: { $in: LIVE_STATUSES },
+    startedAt: { $gte: new Date(now - SLOT_TTL_MS) },
+  };
+  // The call being admitted is already saved as queued/ringing; never count it against its own line.
+  if (/^[a-f0-9]{24}$/i.test(String(excludeCallId || ""))) q._id = { $ne: String(excludeCallId) };
   try {
-    return await Call.countDocuments({
-      userId,
-      mode: { $in: LIVE_MODES },
-      status: { $in: LIVE_STATUSES },
-      startedAt: { $gte: new Date(now - SLOT_TTL_MS) },
-    });
+    return await Call.countDocuments(q);
   } catch (err) {
     console.warn("[OtoVoice] live-call count unavailable: " + err.message);
     return 0;
@@ -122,7 +125,7 @@ export async function tryAcquireTenantLine({
 } = {}) {
   const wallet = await Wallet.findOne({ userId }).lean();
   const max = maxConcurrentLines(wallet);
-  const mongo = await mongoLiveCount(userId, Call);
+  const mongo = await mongoLiveCount(userId, Call, callId);
   const memory = memoryActiveCount(userId);
   const active = Math.max(mongo, memory);
   if (active >= max) {

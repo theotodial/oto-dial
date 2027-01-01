@@ -214,21 +214,35 @@ export function createBillingRouter(deps = {}) {
     }
     const qty = extraLinesOf(wallet) + 1;
     try {
-      if (wallet.stripeSubscriptionId && activePlan(wallet)) {
-        if (wallet.stripeExtraLineItemId) {
+      // An existing extra-line item (on the plan subscription or a standalone add-on subscription) only grows in quantity,
+      // so a second purchase never opens a parallel subscription that the webhook would overwrite.
+      if (wallet.stripeExtraLineItemId) {
+        let updated = true;
+        try {
           await stripe.subscriptionItems.update(wallet.stripeExtraLineItemId, { quantity: qty, proration_behavior: "create_prorations" });
-        } else {
-          const item = await stripe.subscriptionItems.create({
-            subscription: wallet.stripeSubscriptionId,
-            price: priceId,
-            quantity: qty,
-            proration_behavior: "create_prorations",
-          });
-          await W.updateOne({ _id: wallet._id }, { $set: { stripeExtraLineItemId: item.id, extraConcurrentLines: qty } });
-          return res.json({ ok: true, extraConcurrentLines: qty, wallet: walletView({ ...wallet.toObject?.() || wallet, extraConcurrentLines: qty }) });
+        } catch (err) {
+          if (err?.code !== "resource_missing") throw err;
+          updated = false;
+          await W.updateOne({ _id: wallet._id }, { $set: { stripeExtraLineItemId: "", stripeExtraLineSubscriptionId: "", extraConcurrentLines: 0 } });
+          wallet.stripeExtraLineItemId = "";
+          wallet.stripeExtraLineSubscriptionId = "";
+          wallet.extraConcurrentLines = 0;
         }
-        await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: qty } });
-        return res.json({ ok: true, extraConcurrentLines: qty, wallet: walletView({ ...(wallet.toObject?.() || wallet), extraConcurrentLines: qty }) });
+        if (updated) {
+          await W.updateOne({ _id: wallet._id }, { $set: { extraConcurrentLines: qty } });
+          return res.json({ ok: true, extraConcurrentLines: qty, wallet: walletView({ ...(wallet.toObject?.() || wallet), extraConcurrentLines: qty }) });
+        }
+      }
+      if (wallet.stripeSubscriptionId && activePlan(wallet)) {
+        const freshQty = extraLinesOf(wallet) + 1;
+        const item = await stripe.subscriptionItems.create({
+          subscription: wallet.stripeSubscriptionId,
+          price: priceId,
+          quantity: freshQty,
+          proration_behavior: "create_prorations",
+        });
+        await W.updateOne({ _id: wallet._id }, { $set: { stripeExtraLineItemId: item.id, stripeExtraLineSubscriptionId: wallet.stripeSubscriptionId, extraConcurrentLines: freshQty } });
+        return res.json({ ok: true, extraConcurrentLines: freshQty, wallet: walletView({ ...(wallet.toObject?.() || wallet), extraConcurrentLines: freshQty }) });
       }
       const base = publicBaseUrl(env);
       const meta = { app: "otovoice", otovoiceUserId: userId, kind: "extra_line", priceId };

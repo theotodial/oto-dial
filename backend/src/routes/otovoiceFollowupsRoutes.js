@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import express from "express";
+import { verifyTelnyxSignature } from "../middleware/verifyTelnyxWebhook.js";
 import mongoose from "mongoose";
 import OtoVoiceFollowUp, { FOLLOWUP_STATUS_LIST } from "../models/otovoice/OtoVoiceFollowUp.js";
 import OtoVoiceMessageLog from "../models/otovoice/OtoVoiceMessageLog.js";
@@ -147,7 +149,7 @@ router.get("/followups/:id", h(async (req, res) => {
   res.json({ item, calls, messages });
 }));
 
-router.patch("/followups/:id", h(async (req, res) => {
+const updateFollowup = h(async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
   const body = req.body || {};
   const set = {};
@@ -169,7 +171,9 @@ router.patch("/followups/:id", h(async (req, res) => {
     ).catch(() => {});
   }
   res.json({ item });
-}));
+});
+router.patch("/followups/:id", updateFollowup);
+router.put("/followups/:id", updateFollowup);
 
 router.post("/followups/:id/sms", h(async (req, res) => {
   if (!isId(req.params.id)) return res.status(400).json({ error: "invalid_id" });
@@ -211,7 +215,24 @@ router.post("/followups/:id/email", h(async (req, res) => {
   res.json({ ok: Boolean(sent.ok), skipped: Boolean(sent.skipped), reason: sent.reason || sent.error || "", log });
 }));
 
-export async function handleTelnyxEmailWebhook(req, res) {
+/** Telnyx Email webhook auth: a valid Ed25519 signature (TELNYX_PUBLIC_KEY) or the shared ?token= (OTOVOICE_EMAIL_WEBHOOK_TOKEN). */
+export function telnyxEmailWebhookAuthorized(req, env = process.env) {
+  const token = String(env.OTOVOICE_EMAIL_WEBHOOK_TOKEN || "").trim();
+  const given = String(req.query?.token || "");
+  if (token && given.length === token.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token))) return true;
+  const header = (n) => (typeof req.get === "function" ? req.get(n) : req.headers?.[n]);
+  return verifyTelnyxSignature({ rawBody: req.rawBody, signature: header("telnyx-signature-ed25519"), timestamp: header("telnyx-timestamp"), env }).ok === true;
+}
+
+export async function handleTelnyxEmailWebhook(req, res, env = process.env) {
+  if (Buffer.isBuffer(req.body) || typeof req.body === "string") {
+    req.rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body, "utf8");
+    try { req.body = JSON.parse(req.rawBody.toString("utf8") || "{}"); } catch { req.body = {}; }
+  }
+  if (!telnyxEmailWebhookAuthorized(req, env)) {
+    console.warn("[OtoVoice Email webhook] rejected: signature/token not verified");
+    return res.status(401).json({ error: "unauthorized" });
+  }
   try {
     const ev = req.body?.data || req.body || {};
     const type = String(ev.event_type || ev.type || req.body?.event_type || "");
